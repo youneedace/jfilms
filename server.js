@@ -566,4 +566,12 @@ app.get('*', (req, res) => {
   res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
 });
 
+console.log('__dirname:', __dirname);
+console.log('cwd:', process.cwd());
+if (fs.existsSync(path.resolve(__dirname, 'dist/index.html'))) {
+  console.log('Frontend dist/index.html found');
+} else {
+  console.log('Frontend dist/index.html NOT FOUND');
+}
+
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
