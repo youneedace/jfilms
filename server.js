@@ -1,5 +1,4 @@
 import fs from 'fs';
-
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
@@ -7,17 +6,39 @@ import fetch from 'node-fetch';
 import * as cheerio from 'cheerio';
 import https from 'https';
 import http from 'http';
+import crypto from 'crypto';
 import Database from 'better-sqlite3';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import Stripe from 'stripe';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { spawn, execSync, execFileSync } from 'child_process';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET || 'jflix-secret-key';
+
+// URL encryption — hides upstream URLs from the browser
+const URL_KEY = crypto.createHash('sha256').update(JWT_SECRET + '-url-enc').digest().slice(0, 32);
+function encryptUrl(plainUrl) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', URL_KEY, iv);
+  const enc = Buffer.concat([cipher.update(plainUrl, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, enc]).toString('base64url');
+}
+function decryptUrl(token) {
+  const buf = Buffer.from(token, 'base64url');
+  const iv = buf.slice(0, 12);
+  const tag = buf.slice(12, 28);
+  const enc = buf.slice(28);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', URL_KEY, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+}
 const stripe = process.env.STRIPE_SECRET_KEY?.startsWith('sk_')
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
   : null;
@@ -50,10 +71,9 @@ const contentRequiresVip = (year) => {
   const y = parseInt(year);
   const now = new Date();
   const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1;
-  if (y < currentYear - 1) return true;
-  if (y === currentYear - 1 && currentMonth >= 6) return true;
-  return false;
+  // Allow content from last 2 years to be free
+  if (y >= currentYear - 1) return false;
+  return true;
 };
 
 // --- Auth middleware (optional — attaches user if token present) ---
@@ -66,38 +86,57 @@ const authenticate = (req, res, next) => {
 
 const FLIXTOR = 'https://flixtor.to';
 const IMG_BASE = 'https://img.xcdn.to/t/p/w500';
-const TMDB_BASE = 'https://api.themoviedb.org/3';
-const TMDB_IMG = 'https://image.tmdb.org/t/p';
-const TMDB_KEY = 'f89018e692f8d10b749d643d922989c4';
 
-const tmdb = async (path) => {
-  const sep = path.includes('?') ? '&' : '?';
-  const r = await fetch(`${TMDB_BASE}${path}${sep}api_key=${TMDB_KEY}`);
-  if (!r.ok) throw new Error(`TMDB ${r.status}`);
-  return r.json();
-};
-
-const formatTmdb = (item) => {
-  const isTV = !!item.first_air_date;
-  return {
-    id: item.id,
-    tmdbId: item.id,
-    title: item.title || item.name,
-    type: isTV ? 'tv' : 'movie',
-    poster: item.poster_path ? `${TMDB_IMG}/w342${item.poster_path}` : null,
-    backdrop: item.backdrop_path ? `${TMDB_IMG}/w1280${item.backdrop_path}` : null,
-    rating: item.vote_average ? item.vote_average.toFixed(1) : 'N/A',
-    year: (item.release_date || item.first_air_date || '').substring(0, 4),
-    overview: item.overview || '',
-  };
-};
-
-const HEADERS = {
+const HEADERS_BASE = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  'Accept': 'application/json, text/javascript, */*; q=0.01',
+  'Accept-Language': 'en-US,en;q=0.9',
   'X-Requested-With': 'XMLHttpRequest',
+  'Origin': 'https://flixtor.to',
   'Referer': 'https://flixtor.to/',
-  'Cookie': '_clrnc=3abba7c177d070ecb1238eadf3308262',
 };
+
+function getFlixtorCookie() {
+  try {
+    const data = JSON.parse(fs.readFileSync('./cookies.json', 'utf8'));
+    return data.cookieString || '';
+  } catch (e) {
+    return '_clrnc=3abba7c177d070ecb1238eadf3308262';
+  }
+}
+
+const HEADERS = new Proxy({ ...HEADERS_BASE }, {
+  get(target, prop) {
+    if (prop === 'Cookie') return getFlixtorCookie();
+    return target[prop];
+  },
+  ownKeys(target) {
+    return [...Object.keys(target), 'Cookie'];
+  },
+  getOwnPropertyDescriptor(target, prop) {
+    if (prop === 'Cookie') return { configurable: true, enumerable: true, value: getFlixtorCookie() };
+    return Object.getOwnPropertyDescriptor(target, prop);
+  },
+});
+
+function curlFetch(url, extraHeaders = {}) {
+  const cookie = getFlixtorCookie();
+  const allHeaders = { ...HEADERS_BASE, Cookie: cookie, ...extraHeaders };
+  const args = ['-s', '-L', '--compressed', '--max-time', '15'];
+  for (const [k, v] of Object.entries(allHeaders)) {
+    args.push('-H', `${k}: ${v}`);
+  }
+  args.push(url);
+  try {
+    const result = execFileSync('curl', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
+    return result;
+  } catch (e) {
+    console.error(`[curlFetch] Error for ${url.substring(0, 60)}: ${e.message}`);
+    throw new Error(`curlFetch failed: ${e.message}`);
+  }
+}
+
+const TMDB_BASE = 'https://api.themoviedb.org/3';
 
 app.use(cors({ origin: '*' }));
 
@@ -238,23 +277,81 @@ app.get('/api/status', (req, res) => {
 app.get('/api/info/:type/:id', async (req, res) => {
   try {
     const { type, id } = req.params;
-    const typeChar = type === 'tv' ? 't' : 'm';
-    const url = `${FLIXTOR}/ajax/info/${typeChar}/${id}`;
-    const resp = await fetch(url, {
-      headers: { ...HEADERS, 'X-Requested-With': 'XMLHttpRequest', 'Referer': 'https://flixtor.to/' },
-    });
-    const html = await resp.text();
+    const url = type === 'tv'
+      ? `${FLIXTOR}/watch/tv/${id}/any-slug/season-1/episode-1`
+      : `${FLIXTOR}/watch/movie/${id}/any-slug`;
+    
+    console.log(`[Scraper] Fetching info from: ${url}`);
+    const html = curlFetch(url, { 'Referer': 'https://flixtor.to/' });
     const $ = cheerio.load(html);
-    const description = $('.d-flex.mt-1.mx-2').text().trim();
-    const title = $('.poptitle').text().trim();
+    
+    const title = $('.poptitle, h1, .movie-title').first().text().trim() || $('title').text().replace(' - Flixtor.to', '').trim();
+    
+    // Improved description scraping with multiple fallbacks
+    let description = '';
+    const descSelectors = [
+      '.d-flex.mt-1.mx-2', 
+      '.description', 
+      '#description', 
+      '.desc', 
+      '.text-muted.mt-2',
+      '.p-3.lh-lg',
+      '.col-12.mt-2'
+    ];
+    
+    for (const selector of descSelectors) {
+      const text = $(selector).text().trim();
+      if (text && text.length > 10) {
+        description = text;
+        break;
+      }
+    }
+
     const dateText = $('.fa-calendar').parent().text().trim();
     const yearMatch = dateText.match(/\b(19|20)\d{2}\b/);
     const year = yearMatch ? yearMatch[0] : '';
     const ratingText = $('.fa-star').parent().text().trim();
     const rating = ratingText.match(/[\d.]+/)?.[0] || '';
     const country = $('.popcountry').text().replace(/\s+/g, ' ').trim();
-    res.json({ success: true, title, description, year, rating, country });
+    const genres = $('.popgenre, .genres').text().split(',').map(g => g.trim()).filter(Boolean);
+
+    console.log(`[Scraper] Info success for ${title}: desc=${description.substring(0, 30)}...`);
+    const info = { success: true, title, description, year, rating, country, genres };
+
+    if (type === 'tv') {
+      const episodeMap = {};
+      const maxEpisodesPerSeason = {};
+      
+      $('.rowclick.eplist').each((_, el) => {
+        const s = parseInt($(el).attr('data-pes'));
+        const e = parseInt($(el).attr('data-pep'));
+        const epid = $(el).attr('data-epid');
+        if (s && e && epid) {
+          episodeMap[`${s}-${e}`] = epid;
+          maxEpisodesPerSeason[s] = Math.max(maxEpisodesPerSeason[s] || 0, e);
+        }
+      });
+
+      if (Object.keys(episodeMap).length === 0) {
+        const matches = html.matchAll(/data-pes="(\d+)"\s+data-pep="(\d+)"\s+data-epid="([^"]+)"/g);
+        for (const match of matches) {
+          const s = parseInt(match[1]);
+          const e = parseInt(match[2]);
+          const epid = match[3];
+          episodeMap[`${s}-${e}`] = epid;
+          maxEpisodesPerSeason[s] = Math.max(maxEpisodesPerSeason[s] || 0, e);
+        }
+      }
+
+      info.episodeMap = episodeMap;
+      info.maxEpisodesPerSeason = maxEpisodesPerSeason;
+      info.seasons = Object.keys(maxEpisodesPerSeason).length;
+      console.log(`[Scraper] Found ${Object.keys(episodeMap).length} real episodes for ${title} on Flixtor.to`);
+    }
+
+    res.json(info);
   } catch (err) {
+    console.error(`[Scraper Error] ${err.message}`);
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -307,23 +404,43 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     const { type, id } = req.params;
     const { season = 1, episode = 1, year } = req.query;
 
-    if (contentRequiresVip(year)) {
-      const userRow = req.user ? db.prepare('SELECT vip_expires_at FROM users WHERE id = ?').get(req.user.id) : null;
-      if (!isVip(userRow)) {
-        return res.json({ success: false, vipOnly: true, requiresLogin: !req.user });
+    let userIsVip = false;
+    if (req.user) {
+      const userRow = db.prepare('SELECT vip_expires_at FROM users WHERE id = ?').get(req.user.id);
+      userIsVip = isVip(userRow);
+    }
+
+    console.log(`[Source] User VIP Status: ${userIsVip} (User: ${req.user?.email || 'Guest'})`);
+
+    if (contentRequiresVip(year) && !userIsVip) {
+      console.log(`[Source] Content requires VIP (Year: ${year}). User is not VIP.`);
+      return res.json({ success: false, vipOnly: true, requiresLogin: !req.user });
+    }
+
+    const apiType = type === 'tv' ? 'e' : 'm';
+    let { epid } = req.query;
+
+    if (type === 'tv' && !epid) {
+      try {
+        const discoverUrl = `${FLIXTOR}/watch/tv/${id}/any/season-${season}/episode-${episode}`;
+        const discHtml = curlFetch(discoverUrl, { 'Referer': 'https://flixtor.to/' });
+        const $d = cheerio.load(discHtml);
+        const found = $d(`.rowclick.eplist[data-pes="${season}"][data-pep="${episode}"]`).attr('data-epid');
+        if (found) epid = found;
+      } catch (e) {
+        console.error(`[Auto-Discovery] Failed: ${e.message}`);
       }
     }
-    const apiType = type === 'tv' ? 'e' : 'm';
+
     const path = type === 'tv'
       ? `${FLIXTOR}/ajax/v4/${apiType}/${id}/${season}/${episode}`
       : `${FLIXTOR}/ajax/v4/${apiType}/${id}`;
+    
     const watchUrl = type === 'tv'
-      ? `${FLIXTOR}/watch/tv/${id}/season-${season}/episode-${episode}`
-      : `${FLIXTOR}/watch/movie/${id}/`;
-    const resp = await fetch(path, {
-      headers: { ...HEADERS, 'Referer': watchUrl },
-    });
-    const raw = await resp.text();
+      ? `${FLIXTOR}/watch/tv/${id}/any-slug/season-${season}/episode-${episode}`
+      : `${FLIXTOR}/watch/movie/${id}/any-slug`;
+    const raw = curlFetch(path, { 'Referer': watchUrl });
+    
     if (raw.includes('VIP Only') || raw.includes('alert-info')) {
       return res.json({ success: false, vipOnly: true, error: 'VIP only content' });
     }
@@ -331,18 +448,29 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     let parsed;
     try { parsed = JSON.parse(decoded); } catch { parsed = { raw: decoded }; }
 
-    // Fetch HLS master manifest to detect available qualities
     if (parsed.file && parsed.file.includes('.m3u8')) {
       try {
-        const m3u8Resp = await fetch(parsed.file, { headers: { 'Referer': 'https://flixtor.to/' } });
-        const m3u8Text = await m3u8Resp.text();
+        const m3u8Text = curlFetch(parsed.file, { 'Referer': 'https://flixtor.to/' });
         const qualityMatches = [...m3u8Text.matchAll(/NAME=(\d+p)/g)].map(m => m[1]);
         if (qualityMatches.length > 0) {
           const order = ['2160p','1080p','720p','480p','360p','240p'];
           parsed.qualities = qualityMatches;
           parsed.bestQuality = order.find(q => qualityMatches.includes(q)) || qualityMatches[0];
         }
-      } catch { /* quality detection optional */ }
+      } catch (e) {
+        console.error(`[Manifest Error] ${e.message}`);
+      }
+    }
+
+    if (parsed.file) {
+      parsed.file = `/proxy-stream?t=${encryptUrl(parsed.file)}`;
+    }
+
+    if (parsed.tracks && Array.isArray(parsed.tracks)) {
+      parsed.tracks = parsed.tracks.map(t => ({
+        ...t,
+        file: t.file ? `/proxy-subs?t=${encryptUrl(t.file)}` : t.file,
+      }));
     }
 
     res.json({ success: true, data: parsed });
@@ -355,21 +483,35 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
 function parseCatalogHtml(html) {
   const $ = cheerio.load(html);
   const results = [];
-  $('[data-href]').each((_, el) => {
-    const href = $(el).attr('data-href') || '';
+  const seen = new Set();
+  
+  $('[data-href], a[href*="/watch/"]').each((_, el) => {
+    const href = $(el).attr('data-href') || $(el).attr('href') || '';
     const parts = href.split('/').filter(Boolean);
-    if (parts[0] !== 'watch') return;
-    const type = parts[1] === 'tv' ? 'tv' : 'movie';
-    const id = parts[2];
-    const slug = parts[3];
-    const img = $(el).find('img.card-img-top').first();
-    const title = img.attr('alt') || '';
-    const poster = img.attr('src') || '';
-    const year = $(el).find('.badge-info').first().text().trim();
+    if (!parts.includes('watch')) return;
+    
+    // Find ID from parts
+    const watchIdx = parts.indexOf('watch');
+    const type = parts[watchIdx + 1] === 'tv' ? 'tv' : 'movie';
+    const id = parts[watchIdx + 2];
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+
+    const slug = parts[watchIdx + 3] || '';
+    const img = $(el).find('img').first();
+    const title = img.attr('alt') || $(el).find('.title, .card-title, .h5').first().text().trim();
+    const poster = img.attr('src') || img.attr('data-src') || img.attr('data-img') || '';
+    
+    // Improved metadata scraping for catalog
+    const year = $(el).find('.badge-info, .year, .badge').first().text().replace(/\D/g, '').substring(0, 4);
     const ratingText = $(el).find('.fa-star').parent().text().trim();
     const rating = parseFloat(ratingText.match(/[\d.]+/)?.[0]) || 0;
-    if (id && title) results.push({ id, slug, type, title, year, rating, poster: poster || null });
+    
+    if (id && title) {
+      results.push({ id, slug, type, title, year, rating, poster: poster || null });
+    }
   });
+  
   return results;
 }
 
@@ -385,9 +527,8 @@ async function fetchCatalogPage(mediaType, page, sort = 'latest', filters = {}) 
   const rating = filters.rating || 0;
   const genre = filters.genre || 'all';
   const url = `${FLIXTOR}/ajax/show/${mediaType}/all/from/${from}/to/${to}/rating/${rating}/votes/0/language/all/type/all/genre/${genre}/${sortKey}/page/${page}`;
-  const resp = await fetch(url, { headers: CATALOG_HEADERS });
-  if (!resp.ok) throw new Error(`Catalog fetch failed: ${resp.status}`);
-  return parseCatalogHtml(await resp.text());
+  const html = curlFetch(url, { 'Referer': 'https://flixtor.to/' });
+  return parseCatalogHtml(html);
 }
 
 // Parse home page listhome HTML (cflip card structure)
@@ -408,20 +549,15 @@ function parseListhomeHtml(html) {
     const title = img.attr('alt') || $(el).find('.card-footer, .h4, .h5, .m-0.h5').first().text().trim();
     const poster = img.attr('src') || '';
     const year = $(el).find('.badge-info, .badge').first().text().replace(/\D/g, '').substring(0, 4);
-    const ratingMatch = $(el).text().match(/Rated:\s*([\d.]+)/);
-    const rating = ratingMatch ? parseFloat(ratingMatch[1]) : 0;
-    if (id && title) results.push({ id, slug, type, title, year, rating, poster: poster || null });
+    if (id && title) results.push({ id, slug, type, title, year, poster: poster || null });
   });
   return results;
 }
 
 async function fetchListhome(section, tab) {
   const url = `${FLIXTOR}/ajax/listhome/${section}/${tab}`;
-  const resp = await fetch(url, {
-    headers: { ...CATALOG_HEADERS, 'Referer': 'https://flixtor.to/home' },
-  });
-  if (!resp.ok) throw new Error(`listhome ${resp.status}`);
-  return parseListhomeHtml(await resp.text());
+  const html = curlFetch(url, { 'Referer': 'https://flixtor.to/home' });
+  return parseListhomeHtml(html);
 }
 
 // Home sections — mirrors Flixtor's home page exactly
@@ -496,44 +632,29 @@ const chromeAgent = new https.Agent({
   minVersion: 'TLSv1.2',
 });
 
-// Stream proxy — fetches m3u8/segments from CDN with proper headers, rewrites URLs
+// Stream proxy
 app.get('/proxy-stream', async (req, res) => {
-  const url = req.query.url;
-  if (!url) return res.status(400).send('Missing url');
-
-  const streamHeaders = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    'Accept': '*/*',
-    'Accept-Language': 'en-US,en;q=0.9',
-    'Accept-Encoding': 'gzip, deflate, br',
-    'Referer': 'https://flixtor.to/',
-    'Origin': 'https://flixtor.to',
-    'sec-ch-ua': '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
-    'sec-ch-ua-mobile': '?0',
-    'sec-ch-ua-platform': '"Windows"',
-    'sec-fetch-dest': 'empty',
-    'sec-fetch-mode': 'cors',
-    'sec-fetch-site': 'cross-site',
-  };
-
-  const agent = url.startsWith('https') ? chromeAgent : new http.Agent();
+  const token = req.query.t;
+  const directUrl = req.query.url;
+  if (!token && !directUrl) return res.status(400).send('Missing token');
 
   try {
-    const upstream = await fetch(url, { headers: streamHeaders, agent });
-    if (!upstream.ok) return res.status(upstream.status).send(`Upstream ${upstream.status}`);
-
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', '*');
-
-    const ct = upstream.headers.get('content-type') || '';
-    res.setHeader('Content-Type', ct);
-
-    const isM3u8 = url.includes('.m3u8') || ct.includes('mpegurl');
+    const url = token ? decryptUrl(token) : directUrl;
+    const isM3u8 = url.includes('.m3u8');
+    
+    const streamHeaders = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Accept': '*/*',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Referer': 'https://flixtor.to/',
+      'Origin': 'https://flixtor.to',
+    };
 
     if (isM3u8) {
-      const text = await upstream.text();
-      const parsed = new URL(url);
-      const origin = parsed.origin;
+      const text = curlFetch(url, streamHeaders);
+      if (!text) return res.status(403).send('Blocked by Cloudflare');
+
+      const origin = new URL(url).origin;
       const base = url.substring(0, url.lastIndexOf('/') + 1);
 
       const resolveUrl = (line) => {
@@ -545,21 +666,49 @@ app.get('/proxy-stream', async (req, res) => {
       const rewritten = text.split('\n').map(line => {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#')) return line;
-        const host = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
-        return `${host}/proxy-stream?url=${encodeURIComponent(resolveUrl(trimmed))}`;
+        return `/proxy-stream?url=${encodeURIComponent(resolveUrl(trimmed))}`;
       }).join('\n');
 
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
       res.send(rewritten);
     } else {
-      upstream.body.pipe(res);
+      const args = ['-s', '-L', '--max-time', '30'];
+      for (const [k, v] of Object.entries(streamHeaders)) {
+        args.push('-H', `${k}: ${v}`);
+      }
+      args.push(url);
+
+      const child = spawn('curl', args);
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Content-Type', 'video/mp2t');
+      child.stdout.pipe(res);
+      child.stderr.on('data', () => {});
     }
   } catch (err) {
-    res.status(500).send('Proxy error: ' + err.message);
+    console.error(`[Proxy Error] ${err.message}`);
+    res.status(500).send('Proxy error');
+  }
+});
+
+// Subtitle proxy
+app.get('/proxy-subs', async (req, res) => {
+  const token = req.query.t;
+  if (!token) return res.status(400).send('Missing token');
+  try {
+    const url = decryptUrl(token);
+    const args = ['-s', '-L', '--max-time', '15', '-H', `User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36`, '-H', 'Referer: https://flixtor.to/', url];
+    const buffer = execFileSync('curl', args);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Content-Type', 'text/vtt');
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).send('Proxy error');
   }
 });
 
 // Health check
-app.get('/health', (req, res) => res.json({ status: 'ok', version: 'restored-v3-absolute' }));
+app.get('/health', (req, res) => res.json({ status: 'ok', version: 'restored-v4-scraping' }));
 
 
 // Serve React frontend
