@@ -557,7 +557,7 @@ app.get('/proxy-stream', async (req, res) => {
 });
 
 // Health check
-app.get('/health', (req, res) => res.json({ status: 'ok', version: 'restored-v2' }));
+app.get('/health', (req, res) => res.json({ status: 'ok', version: 'restored-v3-absolute' }));
 
 
 // Serve React frontend
