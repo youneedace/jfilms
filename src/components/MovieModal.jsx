@@ -1,14 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { X, Play, Star, Calendar, Globe } from 'lucide-react';
-
-function YoutubeIcon({ size = 16 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-      <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
-    </svg>
-  );
-}
+import { X, Play, Star, Calendar, Globe, Video } from 'lucide-react';
 
 function MovieModal({ movie, onClose }) {
   const navigate = useNavigate();
@@ -46,78 +38,84 @@ function MovieModal({ movie, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" />
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-8 animate-in fade-in duration-300" onClick={onClose}>
+      <div className="absolute inset-0 bg-black/90 backdrop-blur-md" />
       <div
-        className="relative bg-gray-900 rounded-2xl overflow-hidden max-w-2xl w-full shadow-2xl border border-gray-700 max-h-[90vh] flex flex-col"
+        className="relative bg-[#0a0a0a] rounded-[2.5rem] overflow-hidden max-w-4xl w-full shadow-2xl border border-white/5 max-h-[90vh] flex flex-col md:flex-row animate-in zoom-in-95 duration-300"
         onClick={e => e.stopPropagation()}
       >
         {/* Close */}
         <button onClick={onClose}
-          className="absolute top-3 right-3 z-10 bg-black/60 hover:bg-black text-white p-1.5 rounded-full transition">
-          <X size={18} />
+          className="absolute top-6 right-6 z-20 bg-white/5 hover:bg-white/10 text-white p-2.5 rounded-full transition-all border border-white/10 backdrop-blur-md">
+          <X size={20} />
         </button>
 
-        {/* Backdrop image */}
-        <div className="relative h-48 flex-shrink-0 overflow-hidden bg-gray-800">
+        {/* Poster Column */}
+        <div className="w-full md:w-80 flex-shrink-0 relative hidden md:block">
           <img src={movie.poster} alt={movie.title}
-            className="w-full h-full object-cover object-top opacity-50 blur-[2px] scale-110" />
-          <div className="absolute inset-0 bg-gradient-to-t from-gray-900 via-gray-900/60 to-transparent" />
-          <div className="absolute bottom-0 left-0 right-0 flex items-end gap-4 p-4">
-            <img src={movie.poster} alt={movie.title}
-              className="w-24 rounded-lg shadow-xl border border-gray-700 flex-shrink-0 -mb-8" />
-            <div className="pb-1">
-              <h2 className="text-white font-bold text-xl leading-tight">{movie.title}</h2>
-              <div className="flex items-center gap-3 mt-1 flex-wrap">
-                {(info?.year || movie.year) && (
-                  <span className="flex items-center gap-1 text-gray-300 text-xs">
-                    <Calendar size={11} /> {info?.year || movie.year}
+            className="w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-r from-transparent to-[#0a0a0a]" />
+        </div>
+
+        {/* Content Column */}
+        <div className="flex-1 p-8 md:p-12 overflow-y-auto flex flex-col">
+          <div className="space-y-6">
+            <div>
+              <div className="flex items-center gap-3 mb-4">
+                <span className="bg-primary/10 text-primary text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border border-primary/20">
+                   {movie.type === 'tv' ? 'TV Show' : 'Movie'}
+                </span>
+                {info?.country && (
+                  <span className="text-gray-500 text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5">
+                    <Globe size={12} /> {info.country}
                   </span>
+                )}
+              </div>
+              <h2 className="text-4xl md:text-5xl font-black text-white leading-none tracking-tighter uppercase mb-4">{movie.title}</h2>
+              <div className="flex items-center gap-6">
+                {(info?.year || movie.year) && (
+                  <div className="flex items-center gap-2 text-gray-400 font-bold">
+                    <Calendar size={16} />
+                    <span>{info?.year || movie.year}</span>
+                  </div>
                 )}
                 {(info?.rating || movie.rating) && parseFloat(info?.rating || movie.rating) > 0 && (
-                  <span className="flex items-center gap-1 text-yellow-400 text-xs font-semibold">
-                    <Star size={11} className="fill-yellow-400" /> {info?.rating || movie.rating}
-                  </span>
+                  <div className="flex items-center gap-2 text-yellow-400 font-bold bg-yellow-400/5 px-3 py-1 rounded-full border border-yellow-400/10">
+                    <Star size={16} className="fill-yellow-400" />
+                    <span>{info?.rating || movie.rating} IMDB</span>
+                  </div>
                 )}
-                <span className={`text-xs px-2 py-0.5 rounded font-semibold ${movie.type === 'tv' ? 'bg-blue-600/30 text-blue-300' : 'bg-primary/30 text-primary'}`}>
-                  {movie.type === 'tv' ? 'TV Show' : 'Movie'}
-                </span>
               </div>
             </div>
-          </div>
-        </div>
 
-        {/* Body */}
-        <div className="p-4 pt-10 overflow-y-auto flex-1">
-          {loading ? (
-            <div className="space-y-2 animate-pulse">
-              <div className="h-3 bg-gray-800 rounded w-full" />
-              <div className="h-3 bg-gray-800 rounded w-5/6" />
-              <div className="h-3 bg-gray-800 rounded w-4/6" />
+            <div className="h-px bg-white/5 w-full" />
+
+            <div>
+               <h3 className="text-gray-500 text-[10px] font-black uppercase tracking-widest mb-3">Description</h3>
+               {loading ? (
+                <div className="space-y-3">
+                  <div className="h-4 bg-white/5 rounded-full w-full animate-pulse" />
+                  <div className="h-4 bg-white/5 rounded-full w-5/6 animate-pulse" />
+                  <div className="h-4 bg-white/5 rounded-full w-4/6 animate-pulse" />
+                </div>
+              ) : info?.description ? (
+                <p className="text-gray-300 text-lg leading-relaxed font-medium">{info.description}</p>
+              ) : (
+                <p className="text-gray-600 italic font-medium">No description available.</p>
+              )}
             </div>
-          ) : info?.description ? (
-            <p className="text-gray-300 text-sm leading-relaxed">{info.description}</p>
-          ) : (
-            <p className="text-gray-600 text-sm italic">No description available.</p>
-          )}
+          </div>
 
-          {info?.country && (
-            <p className="flex items-center gap-1.5 text-gray-500 text-xs mt-3">
-              <Globe size={11} /> {info.country}
-            </p>
-          )}
-        </div>
-
-        {/* Actions */}
-        <div className="flex gap-3 p-4 border-t border-gray-800 flex-shrink-0">
-          <button onClick={handleWatch}
-            className="flex-1 flex items-center justify-center gap-2 bg-primary hover:bg-teal-600 text-white font-semibold py-2.5 rounded-xl transition text-sm">
-            <Play size={16} className="fill-white" /> Watch Now
-          </button>
-          <a href={trailerUrl} target="_blank" rel="noopener noreferrer"
-            className="flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 text-white font-semibold px-4 py-2.5 rounded-xl transition text-sm">
-            <YoutubeIcon size={16} /> Trailer
-          </a>
+          <div className="mt-auto pt-12 flex flex-wrap gap-4">
+            <button onClick={handleWatch}
+              className="flex-1 min-w-[180px] flex items-center justify-center gap-3 bg-primary hover:bg-teal-600 text-white font-black uppercase tracking-widest py-5 rounded-full transition-all transform hover:scale-105 shadow-xl shadow-primary/20">
+              <Play size={20} className="fill-white" /> Watch Now
+            </button>
+            <a href={trailerUrl} target="_blank" rel="noopener noreferrer"
+              className="flex items-center justify-center gap-3 bg-white/5 hover:bg-white/10 text-white font-black uppercase tracking-widest px-8 py-5 rounded-full transition-all border border-white/10 backdrop-blur-md">
+              <Video size={20} /> Trailer
+            </a>
+          </div>
         </div>
       </div>
     </div>

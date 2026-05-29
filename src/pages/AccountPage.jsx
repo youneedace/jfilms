@@ -1,17 +1,25 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { Crown, User, LogOut, CheckCircle } from 'lucide-react';
+import { Crown, User, LogOut, CheckCircle, Clock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 function AccountPage() {
-  const { user, logout, isVip, vipExpiry, loading } = useAuth();
+  const { user, logout, isVip, vipExpiry, loading, getToken } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const didPurchase = params.get('success') === '1';
+  const [history, setHistory] = useState([]);
 
   useEffect(() => {
     if (!loading && !user) navigate('/login', { state: { from: '/account' } });
   }, [user, loading, navigate]);
+
+  useEffect(() => {
+    const token = getToken();
+    if (!token) return;
+    fetch('/api/history', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.json()).then(d => setHistory(d.items || [])).catch(() => {});
+  }, [user]);
 
   if (loading || !user) return null;
 
@@ -19,6 +27,14 @@ function AccountPage() {
   const daysLeft = expiry ? Math.ceil((expiry - Date.now()) / 86400000) : 0;
 
   const handleLogout = () => { logout(); navigate('/home'); };
+
+  const formatTime = (s) => {
+    if (!s) return '0:00';
+    const m = Math.floor(s / 60);
+    const h = Math.floor(m / 60);
+    if (h > 0) return `${h}h ${m % 60}m`;
+    return `${m}m`;
+  };
 
   return (
     <div className="min-h-screen bg-dark py-12 px-4">
@@ -72,6 +88,37 @@ function AccountPage() {
               <span className="flex items-center gap-2"><Crown size={14} className="text-yellow-400" /> Extend VIP</span>
               <span className="text-gray-600">→</span>
             </Link>
+          </div>
+        )}
+
+        {/* Watch History */}
+        {history.length > 0 && (
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 mb-4">
+            <h3 className="text-white font-semibold text-sm mb-3 flex items-center gap-2"><Clock size={16} /> Watch History</h3>
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {history.slice(0, 20).map(item => (
+                <Link key={`${item.content_type}-${item.content_id}`}
+                  to={`/watch/${item.content_type}/${item.content_id}`}
+                  state={{ title: item.title, poster: item.poster, year: item.year }}
+                  className="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-800 transition">
+                  {item.poster ? (
+                    <img src={item.poster} alt="" className="w-10 h-14 object-cover rounded" />
+                  ) : (
+                    <div className="w-10 h-14 bg-gray-700 rounded" />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-white text-sm truncate">{item.title}</p>
+                    <p className="text-gray-500 text-xs">
+                      {item.content_type === 'tv' && item.season ? `S${item.season} E${item.episode} · ` : ''}
+                      {formatTime(item.progress)} / {formatTime(item.duration)}
+                    </p>
+                  </div>
+                  <div className="w-16 h-1.5 bg-gray-700 rounded-full overflow-hidden flex-shrink-0">
+                    <div className="h-full bg-primary rounded-full" style={{ width: `${item.duration ? Math.min((item.progress / item.duration) * 100, 100) : 0}%` }} />
+                  </div>
+                </Link>
+              ))}
+            </div>
           </div>
         )}
 

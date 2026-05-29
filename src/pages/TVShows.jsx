@@ -4,9 +4,9 @@ import MovieCard from '../components/MovieCard';
 import MovieModal from '../components/MovieModal';
 
 const SORTS = [
-  { key: 'latest', label: 'Latest Release Dates' },
+  { key: 'latest', label: 'Latest' },
   { key: 'rated',  label: 'Best Rated' },
-  { key: 'name',   label: 'Sorted By Name' },
+  { key: 'name',   label: 'Name' },
 ];
 
 const GENRES = ['all','Action','Adventure','Animation','Comedy','Crime','Documentary','Drama','Family','Fantasy','History','Horror','Music','Mystery','Romance','Science-Fiction','Thriller','War','Western'];
@@ -14,7 +14,7 @@ const RATINGS = ['all','5','6','7','8','9'];
 const currentYear = new Date().getFullYear();
 const YEARS = ['all', ...Array.from({ length: currentYear - 1899 }, (_, i) => String(currentYear - i))];
 
-const SELECT_CLS = 'bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-primary cursor-pointer';
+const SELECT_CLS = 'bg-[#1a1a1a] border border-white/5 text-gray-300 text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer transition-all';
 
 function TVShows() {
   const [items, setItems] = useState([]);
@@ -49,82 +49,104 @@ function TVShows() {
   const clearFilters = () => { setGenre('all'); setFromYear('all'); setToYear('all'); setMinRating('all'); setPage(1); };
 
   return (
-    <div className="min-h-screen">
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-bold text-white">TV Shows</h1>
-          <button onClick={() => setShowFilters(v => !v)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition border ${showFilters || hasFilters ? 'bg-primary border-primary text-white' : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'}`}>
-            <SlidersHorizontal size={15} /> Filters {hasFilters && '•'}
-          </button>
+    <div className="min-h-screen pb-20">
+      <div className="max-w-[1600px] mx-auto px-6 lg:px-12 py-6 lg:py-10">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-8 lg:mb-10 gap-6">
+          <h1 className="text-3xl lg:text-4xl font-black text-white tracking-tighter uppercase">TV Shows</h1>
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+             <div className="flex items-center gap-2 p-1 bg-[#1a1a1a] rounded-full overflow-x-auto scrollbar-hide max-w-full">
+              {SORTS.map(s => (
+                <button key={s.key} onClick={() => handleSort(s.key)}
+                  className={`whitespace-nowrap px-5 lg:px-6 py-2 rounded-full text-xs lg:text-sm font-bold transition-all duration-300 ${
+                    sort === s.key 
+                      ? 'bg-white text-black shadow-lg' 
+                      : 'text-gray-500 hover:text-white'
+                  }`}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setShowFilters(v => !v)}
+              className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-all border border-white/5 ${showFilters || hasFilters ? 'bg-primary text-white shadow-lg shadow-primary/20' : 'bg-[#1a1a1a] text-gray-400 hover:text-white'}`}>
+              <SlidersHorizontal size={16} /> Filters {hasFilters && '•'}
+            </button>
+          </div>
         </div>
 
         {showFilters && (
-          <div className="bg-gray-900 border border-gray-700 rounded-xl p-4 mb-6 flex flex-wrap gap-4 items-end">
-            <div className="flex flex-col gap-1">
-              <label className="text-gray-500 text-xs uppercase tracking-wide">Genre</label>
+          <div className="bg-[#1a1a1a] border border-white/5 rounded-2xl lg:rounded-3xl p-6 lg:p-8 mb-10 flex flex-wrap gap-4 lg:gap-6 items-end animate-in slide-in-from-top-4 duration-500">
+            <div className="flex flex-col gap-2 flex-1 min-w-[140px] lg:min-w-[200px]">
+              <label className="text-gray-500 text-[10px] font-black uppercase tracking-widest pl-2">Genre</label>
               <select value={genre} onChange={e => { setGenre(e.target.value); setPage(1); }} className={SELECT_CLS}>
                 {GENRES.map(g => <option key={g} value={g}>{g === 'all' ? 'All Genres' : g}</option>)}
               </select>
             </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-gray-500 text-xs uppercase tracking-wide">From Year</label>
+            <div className="flex flex-col gap-2 flex-1 min-w-[200px]">
+              <label className="text-gray-500 text-[10px] font-black uppercase tracking-widest pl-2">From Year</label>
               <select value={fromYear} onChange={e => { setFromYear(e.target.value); setPage(1); }} className={SELECT_CLS}>
-                {YEARS.map(y => <option key={y} value={y}>{y === 'all' ? 'Any' : y}</option>)}
+                {YEARS.map(y => <option key={y} value={y}>{y === 'all' ? 'Any Year' : y}</option>)}
               </select>
             </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-gray-500 text-xs uppercase tracking-wide">To Year</label>
+            <div className="flex flex-col gap-2 flex-1 min-w-[200px]">
+              <label className="text-gray-500 text-[10px] font-black uppercase tracking-widest pl-2">To Year</label>
               <select value={toYear} onChange={e => { setToYear(e.target.value); setPage(1); }} className={SELECT_CLS}>
-                {YEARS.map(y => <option key={y} value={y}>{y === 'all' ? 'Any' : y}</option>)}
+                {YEARS.map(y => <option key={y} value={y}>{y === 'all' ? 'Any Year' : y}</option>)}
               </select>
             </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-gray-500 text-xs uppercase tracking-wide">Min Rating</label>
+            <div className="flex flex-col gap-2 flex-1 min-w-[200px]">
+              <label className="text-gray-500 text-[10px] font-black uppercase tracking-widest pl-2">Min Rating</label>
               <select value={minRating} onChange={e => { setMinRating(e.target.value); setPage(1); }} className={SELECT_CLS}>
-                {RATINGS.map(r => <option key={r} value={r}>{r === 'all' ? 'Any' : `★ ${r}+`}</option>)}
+                {RATINGS.map(r => <option key={r} value={r}>{r === 'all' ? 'Any Rating' : `★ ${r}+`}</option>)}
               </select>
             </div>
             {hasFilters && (
-              <button onClick={clearFilters} className="flex items-center gap-1 text-gray-400 hover:text-white text-sm transition px-3 py-2 rounded-lg hover:bg-gray-800">
-                <X size={14} /> Clear
+              <button onClick={clearFilters} className="flex items-center gap-2 text-red-400 hover:text-red-300 font-bold text-sm transition px-6 py-2.5 rounded-xl hover:bg-red-400/5">
+                <X size={16} /> Clear Filters
               </button>
             )}
           </div>
         )}
 
-        <div className="flex gap-2 mb-6 flex-wrap">
-          {SORTS.map(s => (
-            <button key={s.key} onClick={() => handleSort(s.key)}
-              className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${sort === s.key ? 'bg-primary text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}>
-              {s.label}
-            </button>
-          ))}
-        </div>
-
         {loading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-            {Array.from({ length: 24 }).map((_, i) => <div key={i} className="aspect-[2/3] bg-gray-800 rounded-lg animate-pulse" />)}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
+            {Array.from({ length: 18 }).map((_, i) => (
+              <div key={i} className="space-y-3">
+                <div className="aspect-[2/3] bg-[#1a1a1a] rounded-2xl animate-pulse" />
+                <div className="h-4 bg-[#1a1a1a] rounded-full w-2/3 animate-pulse" />
+                <div className="h-3 bg-[#1a1a1a] rounded-full w-1/3 animate-pulse" />
+              </div>
+            ))}
           </div>
         ) : items.length === 0 ? (
-          <div className="text-center py-20 text-gray-500">No results found. Try adjusting your filters.</div>
+          <div className="flex flex-col items-center justify-center py-40 bg-[#1a1a1a] rounded-[3rem] border border-white/5">
+            <span className="text-gray-500 text-lg font-medium">No results found. Try adjusting your filters.</span>
+          </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
             {items.map(m => <MovieCard key={m.id} movie={m} onInfo={setSelectedMovie} />)}
           </div>
         )}
 
-        <div className="flex items-center justify-center gap-3 mt-10">
-          <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-            className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-white disabled:opacity-40 transition">
-            <ChevronLeft size={20} />
-          </button>
-          <span className="text-gray-400 text-sm">Page {page} of {totalPages}</span>
-          <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-            className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-white disabled:opacity-40 transition">
-            <ChevronRight size={20} />
-          </button>
-        </div>
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-center gap-6 mt-16">
+            <button onClick={() => { setPage(p => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }} 
+              disabled={page === 1}
+              className="w-12 h-12 rounded-full flex items-center justify-center bg-[#1a1a1a] border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all">
+              <ChevronLeft size={24} />
+            </button>
+            <div className="flex items-center gap-2">
+              <span className="text-white font-black text-lg">{page}</span>
+              <span className="text-gray-600 font-bold">/</span>
+              <span className="text-gray-600 font-bold">{totalPages}</span>
+            </div>
+            <button onClick={() => { setPage(p => Math.min(totalPages, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }} 
+              disabled={page === totalPages}
+              className="w-12 h-12 rounded-full flex items-center justify-center bg-[#1a1a1a] border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all">
+              <ChevronRight size={24} />
+            </button>
+          </div>
+        )}
       </div>
       {selectedMovie && <MovieModal movie={selectedMovie} onClose={() => setSelectedMovie(null)} />}
     </div>

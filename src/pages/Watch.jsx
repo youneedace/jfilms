@@ -104,9 +104,13 @@ function Watch({ type }) {
     setSource(null); // Clear source immediately
     
     try {
+      console.log(`[Watch] Fetching source for ${id} S${s}E${e}...`);
       const epid = info.episodeMap ? info.episodeMap[`${s}-${e}`] : null;
       const params = { ...(type === 'tv' ? { season: s, episode: e } : {}), ...(state.year ? { year: state.year } : {}) };
-      if (epid) params.epid = epid;
+      if (epid) {
+        console.log(`[Watch] Using unique Episode ID: ${epid}`);
+        params.epid = epid;
+      }
       
       const qs = new URLSearchParams(params);
       const token = getToken();
@@ -118,11 +122,13 @@ function Watch({ type }) {
       if (data.serverFull) { setServerFull(true); return; }
       if (data.vipOnly) { setVipOnly(true); setRequiresLogin(!!data.requiresLogin); return; }
       if (data.success && data.data?.file) {
+        console.log(`[Watch] Source loaded successfully!`);
         setTracks(data.data.tracks || []);
         setQuality(data.data.bestQuality || null);
         setSource(data.data.file);
       } else {
-        setError('Could not load video source.');
+        console.error(`[Watch] Source failed:`, data.error);
+        setError(data.error || 'Could not load video source.');
       }
     } catch (err) {
       if (err.name === 'AbortError') return;
@@ -144,6 +150,8 @@ function Watch({ type }) {
   useEffect(() => {
     if (!source || !videoRef.current) return;
     
+    console.log(`[HLS] Setting up player with source: ${source.substring(0, 50)}...`);
+    
     // Rigorous cleanup of previous state
     if (hlsRef.current) {
       hlsRef.current.detachMedia();
@@ -162,30 +170,27 @@ function Watch({ type }) {
       fetch(`/api/history/progress/${type}/${id}${qs}`, { headers: { Authorization: `Bearer ${token}` } })
         .then(r => r.json()).then(d => {
           if (d.progress > 5 && v) {
+            console.log(`[HLS] Resuming from ${d.progress}s`);
             v.currentTime = d.progress;
           }
         }).catch(() => {});
     };
 
     if (Hls.isSupported()) {
+      console.log('[HLS] Using HLS.js for playback');
       const hls = new Hls({
         maxBufferLength: 30,
         maxMaxBufferLength: 60,
         enableWorker: true,
         manifestLoadingMaxRetry: 3,
-        levelLoadingMaxRetry: 3
+        levelLoadingMaxRetry: 3,
+        xhrSetup: (xhr, url) => {
+          xhr.withCredentials = false;
+        }
       });
-      hls.loadSource(source);
-      hls.attachMedia(v);
-      hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
-        const levels = hls.levels.map((l, i) => ({ index: i, height: l.height, label: `${l.height}p` }));
-        setQualityLevels(levels);
-        setCurrentLevel(-1);
-        resumeProgress();
-        v.play().catch(() => {});
-      });
-
+      
       hls.on(Hls.Events.ERROR, (event, data) => {
+        console.error(`[HLS Error] Type: ${data.type}, Details: ${data.details}, Fatal: ${data.fatal}`);
         if (data.fatal) {
           switch (data.type) {
             case Hls.ErrorTypes.NETWORK_ERROR:
@@ -205,16 +210,34 @@ function Watch({ type }) {
         }
       });
 
+      hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+        console.log(`[HLS] Manifest parsed, ${hls.levels.length} quality levels found`);
+        const levels = hls.levels.map((l, i) => ({ index: i, height: l.height, label: `${l.height}p` }));
+        setQualityLevels(levels);
+        setCurrentLevel(-1);
+        resumeProgress();
+        console.log('[HLS] Starting playback');
+        v.play().catch(err => console.error('[HLS] Play failed:', err));
+      });
+
       hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
+        console.log(`[HLS] Switched to quality level ${data.level}`);
         setCurrentLevel(data.level);
       });
+
+      hls.attachMedia(v);
+      hls.loadSource(source);
       hlsRef.current = hls;
     } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
+      console.log('[HLS] Using native HLS playback');
       v.src = source;
       v.addEventListener('loadedmetadata', () => {
         resumeProgress();
-        v.play().catch(() => {});
+        v.play().catch(err => console.error('[HLS] Play failed:', err));
       }, { once: true });
+    } else {
+      console.error('[HLS] No HLS support detected');
+      setError('Your browser does not support HLS playback');
     }
 
     return () => {
@@ -445,6 +468,18 @@ function Watch({ type }) {
                 </div>
               )}
               
+              {vipOnly && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xl text-center px-8 z-20">
+                  <Crown className="text-yellow-400 mb-4" size={48} />
+                  <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">VIP Only</h2>
+                  <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">This content requires a VIP subscription.</p>
+                  <div className="flex gap-4">
+                    {requiresLogin && <button onClick={() => navigate('/login')} className="bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-3 rounded-full border border-white/10">Sign In</button>}
+                    <Link to="/vip" className="bg-primary text-white font-bold px-6 py-3 rounded-full shadow-lg shadow-primary/20 flex items-center gap-2"><Crown size={16} /> Get VIP</Link>
+                  </div>
+                </div>
+              )}
+
               {serverFull && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xl text-center px-8 z-20">
                   <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">Server Is Full</h2>
@@ -453,6 +488,17 @@ function Watch({ type }) {
                     <button onClick={() => fetchSource(season, episode)} className="bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-3 rounded-full border border-white/10">Retry</button>
                     <Link to="/vip" className="bg-primary text-white font-bold px-6 py-3 rounded-full shadow-lg shadow-primary/20 flex items-center gap-2"><Crown size={16} /> VIP</Link>
                   </div>
+                </div>
+              )}
+
+              {error && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xl text-center px-8 z-20">
+                  <AlertCircle className="text-red-400 mb-4" size={48} />
+                  <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">Playback Error</h2>
+                  <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">{error}</p>
+                  <button onClick={() => fetchSource(season, episode)} className="bg-primary hover:bg-primary/80 text-white font-bold px-6 py-3 rounded-full shadow-lg shadow-primary/20">
+                    Retry
+                  </button>
                 </div>
               )}
 
