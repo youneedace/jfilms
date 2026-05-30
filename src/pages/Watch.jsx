@@ -421,7 +421,7 @@ function Watch({ type }) {
                 {info.rating && (
                   <div className="flex items-center gap-2 text-yellow-400 font-bold bg-yellow-400/5 px-3 py-1 rounded-full border border-yellow-400/10">
                     <Star size={16} className="fill-yellow-400" />
-                    <span>{info.rating} IMDB</span>
+                    <span>{info.rating}</span>
                   </div>
                 )}
                 {info.genres && info.genres.length > 0 && (
