@@ -132,6 +132,7 @@ function Home() {
 
   return (
     <div className="min-h-screen pb-20">
+      <div className="bg-red-500 text-white text-center py-2 font-bold">TEST - DEPLOYMENT VERIFICATION</div>
       {/* Hero Banner Section */}
       <section className="relative h-[70vh] lg:h-[85vh] -mx-4 lg:-mx-4 mb-10 lg:mb-16 overflow-hidden rounded-b-[2rem] lg:rounded-b-[3rem] group">
         {hero ? (
