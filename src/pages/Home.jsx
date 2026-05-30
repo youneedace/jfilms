@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, ChevronLeft, ChevronRight, Clock, Bookmark, Info, Star, Share2, X as CloseIcon, MessageCircle, Send, Link2 } from 'lucide-react';
+import { Play, ChevronLeft, ChevronRight, Clock, Bookmark, Info, Star, Share2, X as CloseIcon, MessageCircle, Send, Link2, Video, Home, Tv } from 'lucide-react';
 import MovieCard from '../components/MovieCard';
 import MovieModal from '../components/MovieModal';
 import { useAuth } from '../context/AuthContext';
@@ -14,6 +14,41 @@ const TV_TABS = [
   { key: 'new',  label: 'TV shows' },
   { key: 'p',   label: 'Popular' },
   { key: 'p7',  label: 'Popular 7 Days' },
+];
+
+const COMING_SOON = [
+  {
+    id: 'backrooms',
+    title: 'Backrooms',
+    poster: 'https://placehold.co/300x450/1a1a1a/666?text=Backrooms',
+    year: '2024',
+    type: 'movie',
+    status: 'Coming Soon'
+  },
+  {
+    id: 'obsession',
+    title: 'Obsession',
+    poster: 'https://placehold.co/300x450/1a1a1a/666?text=Obsession',
+    year: '2024',
+    type: 'movie',
+    status: 'Coming Soon'
+  },
+  {
+    id: 'civil-war',
+    title: 'Civil War',
+    poster: 'https://placehold.co/300x450/1a1a1a/666?text=Civil+War',
+    year: '2024',
+    type: 'movie',
+    status: 'Coming Soon'
+  },
+  {
+    id: 'dune-part-two',
+    title: 'Dune: Part Two',
+    poster: 'https://placehold.co/300x450/1a1a1a/666?text=Dune+2',
+    year: '2024',
+    type: 'movie',
+    status: 'Coming Soon'
+  }
 ];
 
 function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo }) {
@@ -132,9 +167,47 @@ function Home() {
 
   return (
     <div className="min-h-screen pb-20">
-      <div className="bg-red-500 text-white text-center py-2 font-bold">TEST - DEPLOYMENT VERIFICATION</div>
-      {/* Hero Banner Section */}
-      <section className="relative h-[70vh] lg:h-[85vh] -mx-4 lg:-mx-4 mb-10 lg:mb-16 overflow-hidden rounded-b-[2rem] lg:rounded-b-[3rem] group">
+      <div className="flex">
+        {/* Left Sidebar Navigation */}
+        <aside className="hidden lg:flex flex-col w-64 min-h-screen bg-[#0a0a0a] border-r border-white/5 p-6 fixed left-0 top-0">
+          <div className="mb-8">
+            <h1 className="text-2xl font-black text-white tracking-tighter">JFilms</h1>
+          </div>
+          
+          <nav className="flex-1 space-y-2">
+            <Link to="/" className="flex items-center gap-3 px-4 py-3 rounded-xl bg-primary/10 text-primary font-bold transition-all">
+              <Home size={20} />
+              Home
+            </Link>
+            <Link to="#movies" className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-400 hover:text-white hover:bg-white/5 font-bold transition-all">
+              <Video size={20} />
+              Movies
+            </Link>
+            <Link to="#tv" className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-400 hover:text-white hover:bg-white/5 font-bold transition-all">
+              <Tv size={20} />
+              TV Shows
+            </Link>
+            <div className="flex items-center gap-3 px-4 py-3 rounded-xl text-yellow-400 hover:bg-yellow-400/10 font-bold transition-all cursor-pointer">
+              <Clock size={20} />
+              Coming Soon
+            </div>
+          </nav>
+          
+          <div className="mt-auto pt-6 border-t border-white/5">
+            <div className="bg-gradient-to-br from-primary/20 to-primary/5 rounded-2xl p-4 border border-primary/20">
+              <h3 className="text-white font-bold mb-2">VIP Access</h3>
+              <p className="text-gray-400 text-xs mb-3">Unlock 4K streaming, downloads, and more</p>
+              <Link to="/vip" className="w-full bg-primary hover:bg-primary/80 text-white font-bold px-4 py-2 rounded-xl text-center block transition-all">
+                Get VIP
+              </Link>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="flex-1 lg:ml-64">
+          {/* Hero Banner Section */}
+          <section className="relative h-[70vh] lg:h-[85vh] -mx-4 lg:-mx-4 mb-10 lg:mb-16 overflow-hidden rounded-b-[2rem] lg:rounded-b-[3rem] group">
         {hero ? (
           <>
             {/* Background Image with Overlay */}
@@ -156,7 +229,7 @@ function Home() {
                       {hero.rating > 0 && (
                         <div className="flex items-center gap-1.5 text-yellow-400 bg-white/5 backdrop-blur-md px-3 py-1 rounded-full border border-white/10">
                           <Star size={14} className="fill-yellow-400" />
-                          <span className="font-bold text-xs lg:text-base">{hero.rating} IMDB</span>
+                          <span className="font-bold text-xs lg:text-base">{hero.rating}</span>
                         </div>
                       )}
                       <span className="text-gray-400 font-bold uppercase tracking-widest text-[10px] lg:text-sm">Newly Added</span>
@@ -226,6 +299,35 @@ function Home() {
       </section>
 
       <div className="max-w-[1600px] mx-auto px-6 lg:px-12 space-y-16 lg:space-y-24">
+        {/* Coming Soon Section - At the top */}
+        <section className="animate-in fade-in duration-700">
+          <div className="flex items-center justify-between mb-8">
+            <h2 className="text-3xl font-bold text-white tracking-tight flex items-center gap-3">
+              <Video className="text-yellow-400" size={28} /> Coming Soon
+            </h2>
+            <span className="text-primary text-sm font-bold uppercase tracking-widest">Stay Tuned</span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 lg:gap-6">
+            {COMING_SOON.map((item) => (
+              <div key={item.id} className="group relative cursor-pointer">
+                <div className="relative aspect-[2/3] overflow-hidden rounded-2xl bg-[#1a1a1a]">
+                  <img
+                    src={item.poster}
+                    alt={item.title}
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110 opacity-60 group-hover:opacity-100"
+                  />
+                  <div className="absolute top-3 left-3 bg-yellow-400 px-3 py-1 rounded-lg text-black text-xs font-bold uppercase tracking-wider shadow-lg">
+                    Coming Soon
+                  </div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-60" />
+                </div>
+                <h3 className="text-white font-bold text-sm mt-3 truncate group-hover:text-primary transition-colors">{item.title}</h3>
+                <p className="text-gray-500 text-xs mt-1">{item.year}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
         {/* Continue Watching Section */}
         {continueWatching.length > 0 && (
           <section className="animate-in slide-in-from-bottom-8 duration-700">
@@ -332,6 +434,8 @@ function Home() {
           </div>
         </div>
       )}
+        </main>
+      </div>
     </div>
   );
 }

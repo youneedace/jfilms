@@ -1,6 +1,6 @@
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { ArrowLeft, Star, AlertCircle, Loader, Crown, ServerCrash, Users, Plus, Check, Download, MessageCircle, Send, Trash2, Video, Play, Info } from 'lucide-react';
+import { ArrowLeft, Star, AlertCircle, Loader, Crown, ServerCrash, Users, Plus, Check, Download, MessageCircle, Send, Trash2, Video, Play, Info, PictureInPicture2 } from 'lucide-react';
 import Hls from 'hls.js';
 import { useAuth } from '../context/AuthContext';
 import MovieCard from '../components/MovieCard';
@@ -279,6 +279,21 @@ function Watch({ type }) {
     }
   };
 
+  const togglePiP = async () => {
+    const v = videoRef.current;
+    if (!v) return;
+    
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else {
+        await v.requestPictureInPicture();
+      }
+    } catch (err) {
+      console.error('PiP error:', err);
+    }
+  };
+
   // Check watchlist status
   useEffect(() => {
     const token = getToken();
@@ -295,13 +310,14 @@ function Watch({ type }) {
     const params = new URLSearchParams({ 
       title: info.title, 
       ...(info.year ? { year: info.year } : {}),
-      ...(genre ? { genre } : {})
+      ...(genre ? { genre } : {}),
+      ...(info.description ? { description: info.description } : {})
     });
     fetch(`/api/recommendations/${type}/${id}?${params}`).then(r => r.json())
       .then(d => setRecommendations(d.results || []))
       .catch(() => setRecommendations([]))
       .finally(() => setRecsLoading(false));
-  }, [id, type, info.title, info.year, info.genres]);
+  }, [id, type, info.title, info.year, info.genres, info.description]);
 
   // Save progress every 10s
   useEffect(() => {
@@ -541,6 +557,15 @@ function Watch({ type }) {
                   ))}
                 </div>
               </div>
+            )}
+
+            {/* Picture-in-Picture Button */}
+            {source && (
+              <button onClick={togglePiP}
+                className="flex items-center gap-2 px-4 lg:px-6 py-2 rounded-full bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-all text-xs font-bold uppercase tracking-widest">
+                <PictureInPicture2 size={14} />
+                Picture-in-Picture
+              </button>
             )}
 
             {/* TV Episode Selector - Netflix/IMDb Hybrid Design */}

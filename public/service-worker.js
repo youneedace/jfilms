@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jfilms-v8';
+const CACHE_NAME = 'jfilms-v10';
 const ASSETS = [
   '/',
   '/index.html',
@@ -53,17 +53,27 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Network First for API-related assets, Cache First for static assets
-  if (url.pathname.includes('.js') || url.pathname.includes('.css')) {
+  // 4. Cache First for static assets (JS, CSS, images) for faster loading
+  if (url.pathname.includes('.js') || url.pathname.includes('.css') || url.pathname.includes('.png') || url.pathname.includes('.jpg') || url.pathname.includes('.jpeg') || url.pathname.includes('.webp')) {
     event.respondWith(
-      fetch(request).then(response => {
-        if (response && response.status === 200) {
-          const responseToCache = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, responseToCache));
+      caches.match(request).then((cachedResponse) => {
+        if (cachedResponse) {
+          // Update cache in background
+          fetch(request).then(response => {
+            if (response && response.status === 200) {
+              caches.open(CACHE_NAME).then(cache => cache.put(request, response));
+            }
+          });
+          return cachedResponse;
         }
-        return response;
-      }).catch(() => {
-        return caches.match(request);
+        
+        return fetch(request).then(response => {
+          if (response && response.status === 200) {
+            const responseToCache = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(request, responseToCache));
+          }
+          return response;
+        });
       })
     );
   } else {
