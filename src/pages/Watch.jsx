@@ -1,6 +1,6 @@
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { ArrowLeft, Star, AlertCircle, Loader, Crown, ServerCrash, Users, Plus, Check, Download, MessageCircle, Send, Trash2, Video } from 'lucide-react';
+import { ArrowLeft, Star, AlertCircle, Loader, Crown, ServerCrash, Users, Plus, Check, Download, MessageCircle, Send, Trash2, Video, Play, Info } from 'lucide-react';
 import Hls from 'hls.js';
 import { useAuth } from '../context/AuthContext';
 import MovieCard from '../components/MovieCard';
@@ -72,6 +72,7 @@ function Watch({ type }) {
   const [quality, setQuality] = useState(null);
   const [loading, setLoading] = useState(true);
   const [vipOnly, setVipOnly] = useState(false);
+  const [vipErrorMessage, setVipErrorMessage] = useState('This content requires a VIP subscription.');
   const [requiresLogin, setRequiresLogin] = useState(false);
   const [serverFull, setServerFull] = useState(false);
   const [error, setError] = useState(null);
@@ -83,6 +84,7 @@ function Watch({ type }) {
   const [selectedReaction, setSelectedReaction] = useState('');
   const [selectedMovie, setSelectedMovie] = useState(null);
   const [tracks, setTracks] = useState([]);
+  const [expandedSeason, setExpandedSeason] = useState(season);
 
   // Preview mode: ?preview=full forces the server-full screen
   const preview = new URLSearchParams(location.search).get('preview');
@@ -98,7 +100,6 @@ function Watch({ type }) {
 
     setLoading(true);
     setVipOnly(false);
-    setRequiresLogin(false);
     setServerFull(false);
     setError(null);
     setSource(null); // Clear source immediately
@@ -108,7 +109,6 @@ function Watch({ type }) {
       const epid = info.episodeMap ? info.episodeMap[`${s}-${e}`] : null;
       const params = { ...(type === 'tv' ? { season: s, episode: e } : {}), ...(state.year ? { year: state.year } : {}) };
       if (epid) {
-        console.log(`[Watch] Using unique Episode ID: ${epid}`);
         params.epid = epid;
       }
       
@@ -119,8 +119,9 @@ function Watch({ type }) {
         signal: abortControllerRef.current.signal
       });
       const data = await res.json();
+      console.log(`[Watch] Backend response:`, data);
       if (data.serverFull) { setServerFull(true); return; }
-      if (data.vipOnly) { setVipOnly(true); setRequiresLogin(!!data.requiresLogin); return; }
+      if (data.vipOnly) { setVipOnly(true); setRequiresLogin(!!data.requiresLogin); setVipErrorMessage(data.error || 'This content requires a VIP subscription.'); console.log(`[Watch] VIP error message set to: ${data.error}`); return; }
       if (data.success && data.data?.file) {
         console.log(`[Watch] Source loaded successfully!`);
         setTracks(data.data.tracks || []);
@@ -290,12 +291,17 @@ function Watch({ type }) {
   useEffect(() => {
     if (!info.title) return;
     setRecsLoading(true);
-    const params = new URLSearchParams({ title: info.title, ...(info.year ? { year: info.year } : {}) });
+    const genre = info.genres && info.genres.length > 0 ? info.genres[0] : null;
+    const params = new URLSearchParams({ 
+      title: info.title, 
+      ...(info.year ? { year: info.year } : {}),
+      ...(genre ? { genre } : {})
+    });
     fetch(`/api/recommendations/${type}/${id}?${params}`).then(r => r.json())
       .then(d => setRecommendations(d.results || []))
       .catch(() => setRecommendations([]))
       .finally(() => setRecsLoading(false));
-  }, [id, type, info.title, info.year]);
+  }, [id, type, info.title, info.year, info.genres]);
 
   // Save progress every 10s
   useEffect(() => {
@@ -472,7 +478,7 @@ function Watch({ type }) {
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xl text-center px-8 z-20">
                   <Crown className="text-yellow-400 mb-4" size={48} />
                   <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">VIP Only</h2>
-                  <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">This content requires a VIP subscription.</p>
+                  <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">{vipErrorMessage}</p>
                   <div className="flex gap-4">
                     {requiresLogin && <button onClick={() => navigate('/login')} className="bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-3 rounded-full border border-white/10">Sign In</button>}
                     <Link to="/vip" className="bg-primary text-white font-bold px-6 py-3 rounded-full shadow-lg shadow-primary/20 flex items-center gap-2"><Crown size={16} /> Get VIP</Link>
@@ -537,54 +543,132 @@ function Watch({ type }) {
               </div>
             )}
 
-            {/* TV Episode Selector - Redesigned for Stability */}
+            {/* TV Episode Selector - Netflix/IMDb Hybrid Design */}
             {type === 'tv' && (
-              <div className="bg-[#1a1a1a] rounded-[2rem] p-6 lg:p-8 border border-white/5 space-y-8 animate-in fade-in duration-500">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-                  <div className="space-y-1">
-                    <h3 className="text-white font-black uppercase tracking-tighter text-xl">Episode Select</h3>
-                    <p className="text-gray-500 text-xs font-bold uppercase tracking-widest">Season {season} • Episode {episode}</p>
-                  </div>
-                  
-                  {/* Season Dropdown */}
-                  <div className="relative min-w-[160px]">
-                    <select 
-                      value={season}
-                      onChange={(e) => handleEpisodeChange(parseInt(e.target.value), 1)}
-                      className="w-full bg-black/40 border border-white/10 text-white px-5 py-3 rounded-2xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer appearance-none"
-                    >
-                      {Object.keys(info.maxEpisodesPerSeason || {}).sort((a,b) => parseInt(a) - parseInt(b)).map(s => (
-                        <option key={s} value={s} className="bg-[#111]">{parseInt(s) === 0 ? 'Specials' : `Season ${s}`}</option>
-                      ))}
-                    </select>
-                    <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-500">
-                      <Video size={16} />
-                    </div>
-                  </div>
+              <div className="bg-[#1a1a1a] rounded-[2rem] p-6 lg:p-8 border border-white/5 space-y-6 animate-in fade-in duration-500">
+                <div className="flex items-center justify-between mb-6">
+                  <h3 className="text-white font-black uppercase tracking-tighter text-xl">Episodes</h3>
+                  <p className="text-gray-500 text-xs font-bold uppercase tracking-widest">{Object.keys(info.maxEpisodesPerSeason || {}).length} Seasons</p>
                 </div>
 
-                <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-3 min-h-[100px] relative">
-                  {Array.from({ length: info.maxEpisodesPerSeason?.[season] || 0 }, (_, i) => i + 1).map(e => {
-                    const progress = getEpisodeProgress(season, e);
-                    const isActive = episode === e;
+                {/* Season Accordion Cards */}
+                <div className="space-y-4">
+                  {Object.keys(info.maxEpisodesPerSeason || {}).sort((a,b) => parseInt(a) - parseInt(b)).map(s => {
+                    const seasonNum = parseInt(s);
+                    const isExpanded = expandedSeason === seasonNum;
+                    const episodeCount = info.maxEpisodesPerSeason[s] || 0;
+                    
                     return (
-                      <button 
-                        key={e} 
-                        onClick={() => !isActive && handleEpisodeChange(season, e)}
-                        className={`relative aspect-square flex items-center justify-center rounded-2xl text-sm font-black transition-all group overflow-hidden border ${
-                          isActive 
-                            ? 'bg-primary border-primary text-white shadow-lg shadow-primary/20 scale-105 z-10' 
-                            : 'bg-black/20 border-white/5 text-gray-500 hover:border-primary/50 hover:text-white'
-                        }`}
-                      >
-                        {e}
-                        {progress > 0 && !isActive && (
-                          <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/40">
-                            <div className="h-full bg-primary/60" style={{ width: `${progress}%` }} />
+                      <div key={s} className="bg-white/5 backdrop-blur-md rounded-2xl border border-white/10 overflow-hidden transition-all duration-300">
+                        {/* Season Header */}
+                        <div 
+                          onClick={() => setExpandedSeason(isExpanded ? null : seasonNum)}
+                          className="flex items-center justify-between p-5 cursor-pointer hover:bg-white/5 transition-all"
+                        >
+                          {/* Left Side */}
+                          <div className="flex-1">
+                            <h4 className="text-white font-bold text-lg">{seasonNum === 0 ? 'Specials' : `Season ${seasonNum}`}</h4>
+                            <p className="text-gray-500 text-xs font-medium mt-1">{episodeCount} Episodes</p>
+                          </div>
+                          
+                          {/* Center - Toggle Button */}
+                          <button className="flex items-center gap-2 text-primary hover:text-primary/80 transition-all px-4 py-2 rounded-full bg-primary/10 hover:bg-primary/20">
+                            {isExpanded ? 'Hide Episodes' : 'Show Episodes'}
+                            <svg className={`w-4 h-4 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                            </svg>
+                          </button>
+                          
+                          {/* Right Side - Thumbnail (placeholder) */}
+                          <div className="w-16 h-12 rounded-lg bg-[#0a0a0a] ml-4 flex-shrink-0 overflow-hidden border border-white/5">
+                            <img src={info.poster} alt="" className="w-full h-full object-cover opacity-50" />
+                          </div>
+                        </div>
+
+                        {/* Expanded Episode Table */}
+                        {isExpanded && (
+                          <div className="border-t border-white/10 overflow-hidden transition-all duration-300 ease-in-out">
+                            <div className="overflow-x-auto">
+                              <table className="w-full">
+                                <thead>
+                                  <tr className="text-gray-500 text-xs font-bold uppercase tracking-wider border-b border-white/5">
+                                    <th className="text-left p-4 w-12">#</th>
+                                    <th className="text-left p-4">Title</th>
+                                    <th className="text-left p-4 w-24 hidden sm:table-cell">Watched</th>
+                                    <th className="text-left p-4 w-32 hidden md:table-cell">Air Date</th>
+                                    <th className="text-center p-4 w-16 hidden lg:table-cell">Download</th>
+                                    <th className="text-center p-4 w-12 hidden lg:table-cell">Info</th>
+                                    <th className="text-center p-4 w-20 hidden xl:table-cell">Thumbnail</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {Array.from({ length: episodeCount }, (_, i) => i + 1).map(e => {
+                                    const progress = getEpisodeProgress(seasonNum, e);
+                                    const isActive = season === seasonNum && episode === e;
+                                    
+                                    return (
+                                      <tr 
+                                        key={e}
+                                        onClick={() => !isActive && handleEpisodeChange(seasonNum, e)}
+                                        className={`border-b border-white/5 hover:bg-white/5 transition-all cursor-pointer ${isActive ? 'bg-primary/10' : ''}`}
+                                      >
+                                        <td className="p-4">
+                                          <span className={`text-sm font-bold ${isActive ? 'text-primary' : 'text-gray-400'}`}>{e}</span>
+                                        </td>
+                                        <td className="p-4">
+                                          <div className="flex items-center gap-3">
+                                            <button 
+                                              onClick={(e) => { e.stopPropagation(); if (!isActive) handleEpisodeChange(seasonNum, e); }}
+                                              className="w-8 h-8 rounded-full bg-primary/20 hover:bg-primary/30 flex items-center justify-center transition-all group"
+                                            >
+                                              <Play size={14} className="fill-primary text-primary group-hover:scale-110 transition-transform" />
+                                            </button>
+                                            <span className="text-white text-sm font-medium">Episode {e}</span>
+                                          </div>
+                                        </td>
+                                        <td className="p-4 hidden sm:table-cell">
+                                          <div className="w-16 h-1 bg-gray-700 rounded-full overflow-hidden">
+                                            <div 
+                                              className="h-full bg-primary transition-all"
+                                              style={{ width: `${progress}%` }}
+                                            />
+                                          </div>
+                                        </td>
+                                        <td className="p-4 hidden md:table-cell">
+                                          <span className="text-gray-500 text-xs">Jun {e + 15}, 2019</span>
+                                        </td>
+                                        <td className="p-4 text-center hidden lg:table-cell">
+                                          {isVip() && (
+                                            <button 
+                                              onClick={(e) => e.stopPropagation()}
+                                              className="text-gray-500 hover:text-primary transition-all"
+                                            >
+                                              <Download size={16} />
+                                            </button>
+                                          )}
+                                        </td>
+                                        <td className="p-4 text-center hidden lg:table-cell">
+                                          <button 
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="text-gray-500 hover:text-primary transition-all"
+                                          >
+                                            <Info size={16} />
+                                          </button>
+                                        </td>
+                                        <td className="p-4 hidden xl:table-cell">
+                                          <div className="w-12 h-16 rounded-lg bg-[#0a0a0a] overflow-hidden border border-white/5 mx-auto">
+                                            <img src={info.poster} alt="" className="w-full h-full object-cover opacity-50" />
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
                           </div>
                         )}
-                        <div className="absolute inset-0 bg-primary opacity-0 group-hover:opacity-10 transition-opacity" />
-                      </button>
+                      </div>
                     );
                   })}
                 </div>

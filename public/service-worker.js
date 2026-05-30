@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jfilms-v3';
+const CACHE_NAME = 'jfilms-v7';
 const ASSETS = [
   '/',
   '/index.html',
@@ -53,22 +53,34 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Cache First strategy for static assets, with Network Fallback
-  event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      if (cachedResponse) return cachedResponse;
-      
-      return fetch(request).then(response => {
-        // Cache new assets if they are valid
-        if (response && response.status === 200 && response.type === 'basic') {
+  // 4. Network First for API-related assets, Cache First for static assets
+  if (url.pathname.includes('.js') || url.pathname.includes('.css')) {
+    event.respondWith(
+      fetch(request).then(response => {
+        if (response && response.status === 200) {
           const responseToCache = response.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(request, responseToCache));
         }
         return response;
       }).catch(() => {
-        // Silent fail for network errors
-        return new Response('Network error', { status: 408 });
-      });
-    })
-  );
+        return caches.match(request);
+      })
+    );
+  } else {
+    event.respondWith(
+      caches.match(request).then((cachedResponse) => {
+        if (cachedResponse) return cachedResponse;
+        
+        return fetch(request).then(response => {
+          if (response && response.status === 200 && response.type === 'basic') {
+            const responseToCache = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(request, responseToCache));
+          }
+          return response;
+        }).catch(() => {
+          return new Response('Network error', { status: 408 });
+        });
+      })
+    );
+  }
 });
