@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, ChevronLeft, ChevronRight, Clock, Bookmark, Info, Star, Share2, X as CloseIcon, MessageCircle, Send, Link2, Video, Home, Tv } from 'lucide-react';
+import { Play, ChevronLeft, ChevronRight, Clock, Bookmark, Info, Star, Share2, X as CloseIcon, MessageCircle, Send, Link2, Video } from 'lucide-react';
 import MovieCard from '../components/MovieCard';
 import MovieModal from '../components/MovieModal';
 import { useAuth } from '../context/AuthContext';
