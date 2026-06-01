@@ -251,11 +251,15 @@ async function curlFetchWithProxy(url, proxyUrl, ex = {}, retry = true) {
   }
 }
 
-function decodeFlixtor(e) {
-  const r = e.replace(/[a-zA-Z]/g, c => String.fromCharCode(((c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26) + (c <= 'Z' ? 65 : 97)));
-  const d = Buffer.from(r, 'base64').toString('latin1');
-  let res = ''; for (let i = 0; i < d.length; i++) { const p = d.charCodeAt(i); res += (p >= 33 && p <= 126) ? String.fromCharCode(33 + (p + 14) % 94) : d[i]; }
-  return res;
+function decodeFlixtor(e, shift = 14) {
+  try {
+    const r = e.replace(/[a-zA-Z]/g, c => String.fromCharCode(((c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26) + (c <= 'Z' ? 65 : 97)));
+    const d = Buffer.from(r, 'base64').toString('latin1');
+    let res = ''; for (let i = 0; i < d.length; i++) { const p = d.charCodeAt(i); res += (p >= 33 && p <= 126) ? String.fromCharCode(33 + (p + shift) % 94) : d[i]; }
+    return res;
+  } catch (err) {
+    return '';
+  }
 }
 
 function parseCatalog(html) {
@@ -335,25 +339,42 @@ app.get('/api/info/:type/:id', async (req, res) => {
     const html = await curlFetch(url, { 'Referer': 'https://flixtor.to/' });
     if (!html) return res.status(503).json({ success: false });
     const $ = cheerio.load(html);
-    const title = $('.poptitle, h1, title').first().text().trim().replace(/ - Flixtor\.to/g, ' on JFilms.net').replace(/Flixtor\.to/g, 'JFilms.net');
+    let title = $('.poptitle, h1, title').first().text().trim().replace(/ - Flixtor\.to/g, ' on JFilms.net').replace(/Flixtor\.to/g, 'JFilms.net');
+    
+    // Check if title is generic/block page
+    if (!title || title.length < 3 || title.toUpperCase().includes('JUST A MOMENT') || title.toUpperCase().includes('TV SHOWS FOR FREE')) {
+      title = '';
+    }
+
     let desc = '';
     $('.moreless-content, .description, #description, .desc').each((_, el) => { const t = $(el).text().trim().replace(/watch.*on.*flixtor\.to/gi, 'watch on JFilms.net').replace(/flixtor\.to/gi, 'JFilms.net'); if (t.length > 20) { desc = t; return false; } });
+    
+    // Force TMDB for title/desc if Flixtor returns garbage
+    if (!title || !desc || desc.length < 20) {
+      console.log(`Flixtor info incomplete for ${type}/${id}, using TMDB...`);
+      const tmdbType = type === 'tv' ? 'tv' : 'movie';
+      // Search by ID or title if we have one
+      let tmdbInfo;
+      if (id.length > 15) { // Likely a TMDB ID
+        tmdbInfo = await fetchTMDB(`/${tmdbType}/${id}`);
+      }
+      
+      if (!tmdbInfo || tmdbInfo.status_code === 34) {
+        // Fallback to searching if ID direct fetch fails
+        const searchData = await fetchTMDB(`/search/${tmdbType}`, { query: title || id });
+        if (searchData.results && searchData.results.length > 0) tmdbInfo = searchData.results[0];
+      }
+
+      if (tmdbInfo) {
+        title = tmdbInfo.title || tmdbInfo.name || title;
+        desc = tmdbInfo.overview || desc;
+      }
+    }
+
     const allGenres = $('.popgenre, .genres').text().split(',').map(g => g.trim()).filter(Boolean);
-    // Remove duplicates and limit to top 3-4 most important genres
     const priorityGenres = ['Action', 'Comedy', 'Drama', 'Horror', 'Thriller', 'Sci-Fi', 'Adventure', 'Animation', 'Crime', 'Mystery', 'Romance', 'Fantasy'];
     const uniqueGenres = [...new Set(allGenres)];
     const genres = uniqueGenres.filter(g => priorityGenres.includes(g)).slice(0, 4);
-    
-    // If description is missing, try TMDB fallback
-    if (!desc || desc.length < 10) {
-      console.log(`Flixtor description missing for ${type}/${id}, trying TMDB fallback...`);
-      const tmdbType = type === 'tv' ? 'tv' : 'movie';
-      const searchData = await fetchTMDB(`/search/${tmdbType}`, { query: title });
-      if (searchData.results && searchData.results.length > 0) {
-        desc = searchData.results[0].overview;
-        console.log(`TMDB description found for ${title}`);
-      }
-    }
 
     const ratingText = $('.fa-star').parent().text().trim().replace(/IMDb|Rated:|/gi, '').trim();
     const rating = ratingText.match(/[\d.]+/)?.[0] || 'N/A';
@@ -537,14 +558,24 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
           console.log(`Parsed with ROT13+base64 for ${type}/${id}`);
           usedDecryption = true;
         } catch {
-          const decoded = decodeFlixtor(raw.trim());
-          usedDecryption = true;
-          try { 
-            parsed = JSON.parse(decoded); 
-          } catch { 
-            console.log(`Failed to parse decrypted JSON for ${type}/${id}, decoded length: ${decoded.length}, first 50 chars: ${decoded.substring(0, 50)}`);
+          // Try multiple shifts as Flixtor sometimes rotates them
+          for (const shift of [14, 15, 13, 16]) {
+            const attempt = decodeFlixtor(raw.trim(), shift);
+            try {
+              const p = JSON.parse(attempt);
+              if (p && (p.file || p.url)) {
+                parsed = p;
+                console.log(`Decryption successful with shift ${shift} for ${type}/${id} (TV)`);
+                break;
+              }
+            } catch (e) {}
+          }
+
+          if (!parsed) {
+            console.log(`Failed to parse decrypted JSON for TV show ${type}/${id} with any shift. Raw length: ${raw.length}`);
             return res.status(503).json({ success: false, error: `Could not load video source - episode not available` });
           }
+          usedDecryption = true;
         }
       }
     } else {
@@ -553,14 +584,26 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
         console.log(`Parsed raw JSON for ${type}/${id}`);
       } catch {
         console.log(`Raw not JSON, trying decryption for ${type}/${id}`);
-        const decoded = decodeFlixtor(raw.trim());
-        usedDecryption = true;
-        try { 
-          parsed = JSON.parse(decoded); 
-        } catch { 
-          console.log(`Failed to parse decrypted JSON for ${type}/${id}, decoded length: ${decoded.length}, first 50 chars: ${decoded.substring(0, 50)}`);
-          return res.status(503).json({ success: false, error: `Could not load video source - movie not available` });
+        // Try multiple shifts as Flixtor sometimes rotates them
+        let decoded = '';
+        for (const shift of [14, 15, 13, 16]) {
+          const attempt = decodeFlixtor(raw.trim(), shift);
+          try {
+            const p = JSON.parse(attempt);
+            if (p && (p.file || p.url)) {
+              parsed = p;
+              decoded = attempt;
+              console.log(`Decryption successful with shift ${shift} for ${type}/${id}`);
+              break;
+            }
+          } catch (e) {}
         }
+
+        if (!parsed) {
+          console.log(`Failed to parse decrypted JSON for ${type}/${id} with any shift. Raw length: ${raw.length}`);
+          return res.status(503).json({ success: false, error: `Could not load video source - ${type === 'tv' ? 'movie' : 'episode'} not available` });
+        }
+        usedDecryption = true;
       }
     }
     
