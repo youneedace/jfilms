@@ -13,6 +13,7 @@ import AccountPage from './pages/AccountPage';
 import ServerFullModal from './components/ServerFullModal';
 import AdminPanel from './pages/AdminPanel';
 import LandingPage from './pages/LandingPage';
+import AIEditor from './pages/AIEditor';
 
 function AppContent({ serverFull, slotInfo, checkStatus }) {
   const location = useLocation();
@@ -41,6 +42,7 @@ function AppContent({ serverFull, slotInfo, checkStatus }) {
           <Route path="/vip" element={<VIPPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/admin" element={<AdminPanel />} />
+          <Route path="/ai-editor" element={<AIEditor />} />
         </Routes>
       </div>
     </div>

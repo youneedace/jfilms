@@ -51,6 +51,25 @@ const COMING_SOON = [
   }
 ];
 
+const FEATURED_MOVIES = [
+  {
+    id: '75023082',
+    title: 'Obsession',
+    poster: 'https://img.xcdn.to/t/p/w342/6X4qFYBsG3bpWDG2XIKqr04kFJa.jpg',
+    year: '2026',
+    rating: '8.8',
+    type: 'movie'
+  },
+  {
+    id: '52419258',
+    title: 'Michael',
+    poster: 'https://img.xcdn.to/t/p/w342/3Qud19bBUrrJAzy0Ilm8gRJlJXP.jpg',
+    year: '2026',
+    rating: '8.3',
+    type: 'movie'
+  }
+];
+
 function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo }) {
   return (
     <section className="animate-in fade-in duration-700">
@@ -162,7 +181,7 @@ function Home() {
   const handleMovieTab = (tab) => { setMovieTab(tab); fetchMovies(tab); };
   const handleTvTab = (tab) => { setTvTab(tab); fetchTv(tab); };
 
-  const heroItems = movies.slice(0, 5);
+  const heroItems = [...FEATURED_MOVIES, ...movies.slice(0, 5)].slice(0, 7);
   const hero = heroItems[heroIndex];
 
   return (

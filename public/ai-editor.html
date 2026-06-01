@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Photo Editor</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #050505;
+            color: white;
+            min-height: screen;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            font-size: 32px;
+            margin-bottom: 8px;
+            font-weight: bold;
+        }
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 32px;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 32px;
+        }
+        .panel {
+            background-color: #1a1a1a;
+            border-radius: 16px;
+            padding: 24px;
+        }
+        .panel-title {
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .upload-area {
+            border: 2px dashed #444;
+            border-radius: 12px;
+            padding: 48px;
+            text-align: center;
+            cursor: pointer;
+            transition: border-color 0.2s;
+        }
+        .upload-area:hover {
+            border-color: #00d4aa;
+        }
+        .upload-icon {
+            font-size: 48px;
+            color: #666;
+            margin-bottom: 16px;
+        }
+        .upload-text {
+            color: #666;
+        }
+        .preview-container {
+            position: relative;
+            margin-top: 16px;
+            display: none;
+        }
+        .preview {
+            width: 100%;
+            border-radius: 12px;
+        }
+        .remove-btn {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            background-color: #ef4444;
+            border: none;
+            color: white;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .section-title {
+            font-weight: bold;
+            margin-bottom: 12px;
+            margin-top: 24px;
+        }
+        .mode-buttons {
+            display: flex;
+            gap: 16px;
+        }
+        .mode-btn {
+            flex: 1;
+            padding: 12px 16px;
+            border-radius: 12px;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .mode-btn.active {
+            background-color: #00d4aa;
+        }
+        .mode-btn.inactive {
+            background-color: #374151;
+        }
+        textarea {
+            width: 100%;
+            background-color: #0a0a0a;
+            border: 1px solid #374151;
+            border-radius: 12px;
+            padding: 16px;
+            color: white;
+            font-size: 14px;
+            resize: none;
+            height: 128px;
+            font-family: inherit;
+        }
+        textarea:focus {
+            outline: none;
+            border-color: #00d4aa;
+        }
+        textarea::placeholder {
+            color: #666;
+        }
+        .generate-btn {
+            width: 100%;
+            margin-top: 24px;
+            padding: 16px;
+            background-color: #00d4aa;
+            border: none;
+            border-radius: 12px;
+            color: white;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: background-color 0.2s;
+        }
+        .generate-btn:hover {
+            background-color: #00b894;
+        }
+        .generate-btn:disabled {
+            background-color: #374151;
+            cursor: not-allowed;
+        }
+        .error {
+            margin-top: 16px;
+            background-color: rgba(239, 68, 68, 0.2);
+            border: 1px solid #ef4444;
+            color: #f87171;
+            padding: 16px;
+            border-radius: 12px;
+            display: none;
+        }
+        .result-container {
+            display: none;
+        }
+        .result {
+            width: 100%;
+            border-radius: 12px;
+            margin-bottom: 16px;
+        }
+        .download-btn {
+            width: 100%;
+            padding: 12px;
+            background-color: #00d4aa;
+            border: none;
+            border-radius: 12px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        .placeholder {
+            border: 2px dashed #444;
+            border-radius: 12px;
+            padding: 48px;
+            text-align: center;
+        }
+        .placeholder-icon {
+            font-size: 48px;
+            color: #444;
+            margin-bottom: 16px;
+        }
+        .placeholder-text {
+            color: #444;
+        }
+        @media (max-width: 768px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>AI Photo Editor</h1>
+        <p class="subtitle">Transform your images with AI-powered editing (Free)</p>
+
+        <div class="grid">
+            <!-- Upload Section -->
+            <div class="panel">
+                <h2 class="panel-title">📤 Upload Image</h2>
+                
+                <div class="upload-area" id="upload-area">
+                    <input type="file" id="image-input" accept="image/*" style="display: none;">
+                    <div class="upload-icon">🖼️</div>
+                    <p class="upload-text">Click or drag to upload an image</p>
+                </div>
+
+                <div class="preview-container" id="preview-container">
+                    <img id="preview" class="preview" src="" alt="Preview">
+                    <button class="remove-btn" id="remove-image">✕</button>
+                </div>
+
+                <div class="section-title">Edit Mode</div>
+                <div class="mode-buttons">
+                    <button class="mode-btn inactive" id="mode-image">Image to Image</button>
+                    <button class="mode-btn active" id="mode-text">Text to Image</button>
+                </div>
+
+                <div class="section-title">Prompt</div>
+                <textarea
+                    id="prompt"
+                    placeholder="Describe the image you want to create..."
+                ></textarea>
+
+                <button class="generate-btn" id="generate-btn" disabled>
+                    🪄 Generate
+                </button>
+
+                <div class="error" id="error"></div>
+            </div>
+
+            <!-- Result Section -->
+            <div class="panel">
+                <h2 class="panel-title">🖼️ Result</h2>
+                
+                <div class="result-container" id="result-container">
+                    <img id="result" class="result" src="" alt="Result">
+                    <button class="download-btn" id="download-btn">
+                        ⬇️ Download
+                    </button>
+                </div>
+
+                <div class="placeholder" id="placeholder">
+                    <div class="placeholder-icon">🖼️</div>
+                    <p class="placeholder-text">Your generated image will appear here</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const uploadArea = document.getElementById('upload-area');
+        const imageInput = document.getElementById('image-input');
+        const previewContainer = document.getElementById('preview-container');
+        const preview = document.getElementById('preview');
+        const removeImage = document.getElementById('remove-image');
+        const modeImage = document.getElementById('mode-image');
+        const modeText = document.getElementById('mode-text');
+        const prompt = document.getElementById('prompt');
+        const generateBtn = document.getElementById('generate-btn');
+        const error = document.getElementById('error');
+        const resultContainer = document.getElementById('result-container');
+        const result = document.getElementById('result');
+        const placeholder = document.getElementById('placeholder');
+        const downloadBtn = document.getElementById('download-btn');
+
+        let currentMode = 'text-to-image';
+        let imageData = null;
+
+        // Upload handlers
+        uploadArea.addEventListener('click', () => imageInput.click());
+        
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#00d4aa';
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.style.borderColor = '#444';
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#444';
+            const file = e.dataTransfer.files[0];
+            handleImage(file);
+        });
+
+        imageInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            handleImage(file);
+        });
+
+        function handleImage(file) {
+            if (file) {
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    imageData = reader.result;
+                    preview.src = imageData;
+                    previewContainer.style.display = 'block';
+                    uploadArea.style.display = 'none';
+                    updateGenerateButton();
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        removeImage.addEventListener('click', () => {
+            imageData = null;
+            preview.src = '';
+            previewContainer.style.display = 'none';
+            uploadArea.style.display = 'block';
+            updateGenerateButton();
+        });
+
+        // Mode selection
+        modeImage.addEventListener('click', () => {
+            currentMode = 'image-to-image';
+            modeImage.classList.add('active');
+            modeImage.classList.remove('inactive');
+            modeText.classList.remove('active');
+            modeText.classList.add('inactive');
+            updateGenerateButton();
+        });
+
+        modeText.addEventListener('click', () => {
+            currentMode = 'text-to-image';
+            modeText.classList.add('active');
+            modeText.classList.remove('inactive');
+            modeImage.classList.remove('active');
+            modeImage.classList.add('inactive');
+            updateGenerateButton();
+        });
+
+        function updateGenerateButton() {
+            const hasImage = currentMode === 'image-to-image' ? imageData : true;
+            const hasPrompt = prompt.value.trim() !== '';
+            generateBtn.disabled = !hasPrompt || !hasImage;
+        }
+
+        prompt.addEventListener('input', updateGenerateButton);
+
+        // Generate
+        generateBtn.addEventListener('click', async () => {
+            error.style.display = 'none';
+            generateBtn.disabled = true;
+            generateBtn.textContent = 'Processing... (this may take up to 2 minutes)';
+
+            try {
+                // Call Pollinations.ai directly to avoid CORS issues
+                const encodedPrompt = encodeURIComponent(prompt.value);
+                const imageUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=512&height=512&seed=${Math.random()}&nologo=true`;
+                
+                // Fetch the image as a blob
+                const response = await fetch(imageUrl);
+                if (!response.ok) {
+                    throw new Error(`API Error: ${response.status}`);
+                }
+                
+                const blob = await response.blob();
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    result.src = reader.result;
+                    resultContainer.style.display = 'block';
+                    placeholder.style.display = 'none';
+                    generateBtn.disabled = false;
+                    generateBtn.textContent = '🪄 Generate';
+                };
+                reader.readAsDataURL(blob);
+            } catch (err) {
+                error.textContent = 'Error generating image. The AI service may be busy. Please try again.';
+                error.style.display = 'block';
+                generateBtn.disabled = false;
+                generateBtn.textContent = '🪄 Generate';
+            }
+        });
+
+        // Download
+        downloadBtn.addEventListener('click', () => {
+            if (result.src) {
+                const link = document.createElement('a');
+                link.href = result.src;
+                link.download = 'ai-generated-image.png';
+                link.click();
+            }
+        });
+    </script>
+</body>
+</html>

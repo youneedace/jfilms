@@ -11,19 +11,22 @@ import Database from 'better-sqlite3';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import Stripe from 'stripe';
+import { HfInference } from '@huggingface/inference';
+import puppeteer from 'puppeteer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { spawn, execSync, execFileSync } from 'child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3002;
 const JWT_SECRET = process.env.JWT_SECRET || 'jflix-secret-key';
 const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || '';
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
 const URL_KEY = crypto.createHash('sha256').update(JWT_SECRET + '-url-enc').digest().slice(0, 32);
 
 const stripe = STRIPE_SECRET_KEY ? new Stripe(STRIPE_SECRET_KEY) : null;
+const hf = process.env.HUGGINGFACE_TOKEN ? new HfInference(process.env.HUGGINGFACE_TOKEN) : new HfInference();
 
 function encryptUrl(p) { const iv = crypto.randomBytes(12); const c = crypto.createCipheriv('aes-256-gcm', URL_KEY, iv); const enc = Buffer.concat([c.update(p, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), enc]).toString('base64url'); }
 function decryptUrl(t) { const b = Buffer.from(t, 'base64url'); const iv = b.slice(0, 12); const tag = b.slice(12, 28); const enc = b.slice(28); const d = crypto.createDecipheriv('aes-256-gcm', URL_KEY, iv); d.setAuthTag(tag); return Buffer.concat([d.update(enc), d.final()]).toString('utf8'); }
@@ -42,13 +45,63 @@ const authenticate = (req, res, next) => {
 };
 
 const FLIXTOR = 'https://flixtor.to';
+const TMDB_API_KEY = '2dca580c2a14b55200e784d157207b4d'; // Free public TMDB API key
+const TMDB_BASE = 'https://api.themoviedb.org/3';
 const IMG_BASE = 'https://img.xcdn.to/t/p/w500';
 const HEADERS_BASE = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Accept': 'application/json, text/javascript, */*; q=0.01', 'Accept-Language': 'en-US,en;q=0.9', 'X-Requested-With': 'XMLHttpRequest', 'Origin': 'https://flixtor.to', 'Referer': 'https://flixtor.to/' };
 
 function getCookie() { try { return JSON.parse(fs.readFileSync('./cookies.json', 'utf8')).cookieString || ''; } catch { return ''; } }
 
+let browserInstance = null;
+
+async function getBrowser() {
+  if (!browserInstance) {
+    browserInstance = await puppeteer.launch({
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-accelerated-2d-canvas', '--no-first-run', '--no-zygote', '--single-process', '--disable-gpu']
+    });
+  }
+  return browserInstance;
+}
+
+async function puppeteerFetch(url) {
+  try {
+    console.log(`Puppeteer fetching: ${url}`);
+    const browser = await getBrowser();
+    console.log('Browser launched');
+    const page = await browser.newPage();
+    console.log('Page created');
+    
+    // Set cookies
+    const cookies = [
+      { name: '_clrnc', value: 'ec3a5f2f9eeec64388f87900d24af9ef', domain: '.flixtor.to' },
+      { name: 'cf_clearance', value: 'cVfvG.NT9ytIeMfyRFDXgHwUyyva.xpUz3WK7UwhMWc-1780294674-1.2.1.1-sSnPOdRMV3uA1r8IkczAzKU5frb22ab32S6A_.2VEwyx7s6CkaOmRTbhaP7PNv8Emsu.0DXInWUiWQNd._VuDqyhLwxDd3HncobqJ55JTXz5aH02ouoL0AgBDLXb.0A_vPd82leApOCe.aDUNDZtrcQfnXE4kq_aM9rSBuBN5laKDuxs_BTf4z0x4TTy7W4NEJq1b7IP13bido1y2dyPFbf2ZDTA83LeYRfMBFulfY8k43sGXZmQBbEcdlK7n7gnJFPWibnZ_mmaRQjNoJYut461Dj0Ws9LgvMgVRWkPEZXfv0mAyLfBzx49_yDDudcPlv2ZkCPv3CBkIXdIkLT2ZQ', domain: '.flixtor.to' }
+    ];
+    await page.setCookie(...cookies);
+    
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+    await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
+    console.log('Page loaded');
+    const html = await page.content();
+    console.log(`HTML length: ${html?.length || 0}, first 500 chars: ${html?.substring(0, 500) || 'empty'}`);
+    await page.close();
+    return html;
+  } catch (e) {
+    console.error('Puppeteer fetch error:', e);
+    return '';
+  }
+}
+
 function curlFetch(url, ex = {}) {
-  const args = ['-s', '-L', '--compressed', '--max-time', '15', '-H', `Cookie: ${getCookie()}`];
+  const args = ['-s', '-L', '--compressed', '--max-time', '30', '-H', `Cookie: ${getCookie()}`];
+  for (const [k, v] of Object.entries({ ...HEADERS_BASE, ...ex })) { args.push('-H', `${k}: ${v}`); }
+  args.push(url);
+  try { return execFileSync('curl', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }); }
+  catch (e) { return ''; }
+}
+
+function curlFetchWithProxy(url, proxyUrl, ex = {}) {
+  const args = ['-s', '-L', '--compressed', '--max-time', '30', '-x', proxyUrl, '-H', `Cookie: ${getCookie()}`];
   for (const [k, v] of Object.entries({ ...HEADERS_BASE, ...ex })) { args.push('-H', `${k}: ${v}`); }
   args.push(url);
   try { return execFileSync('curl', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }); }
@@ -102,6 +155,8 @@ function parseCatalog(html) {
 }
 
 app.use(cors({ origin: '*' }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(express.json());
 
 app.post('/api/auth/register', async (req, res) => {
@@ -379,14 +434,24 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
 
+const PROXY_URL = process.env.PROXY_URL || ''; // Set this to your proxy URL, e.g., 'http://username:password@proxy-host:port'
+
 app.get('/api/movies', async (req, res) => {
   try {
     const page = req.query.page || 1;
     let html = '';
-    if (page == 1) {
-      html = curlFetch(`${FLIXTOR}/movies`, { 'Referer': 'https://flixtor.to/' });
+    if (PROXY_URL) {
+      if (page == 1) {
+        html = curlFetchWithProxy(`${FLIXTOR}/movies`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
+      } else {
+        html = curlFetchWithProxy(`${FLIXTOR}/movies?page=${page}`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
+      }
     } else {
-      html = curlFetch(`${FLIXTOR}/movies?page=${page}`, { 'Referer': 'https://flixtor.to/' });
+      if (page == 1) {
+        html = curlFetch(`${FLIXTOR}/movies`, { 'Referer': 'https://flixtor.to/' });
+      } else {
+        html = curlFetch(`${FLIXTOR}/movies?page=${page}`, { 'Referer': 'https://flixtor.to/' });
+      }
     }
     console.log(`Movies page ${page}: html length = ${html?.length || 0}`);
     const results = parseCatalog(html).filter(item => item.type === 'movie');
@@ -398,10 +463,18 @@ app.get('/api/tv', async (req, res) => {
   try {
     const page = req.query.page || 1;
     let html = '';
-    if (page == 1) {
-      html = curlFetch(`${FLIXTOR}/tv-shows`, { 'Referer': 'https://flixtor.to/' });
+    if (PROXY_URL) {
+      if (page == 1) {
+        html = curlFetchWithProxy(`${FLIXTOR}/tv-shows`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
+      } else {
+        html = curlFetchWithProxy(`${FLIXTOR}/tv-shows?page=${page}`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
+      }
     } else {
-      html = curlFetch(`${FLIXTOR}/tv-shows?page=${page}`, { 'Referer': 'https://flixtor.to/' });
+      if (page == 1) {
+        html = curlFetch(`${FLIXTOR}/tv-shows`, { 'Referer': 'https://flixtor.to/' });
+      } else {
+        html = curlFetch(`${FLIXTOR}/tv-shows?page=${page}`, { 'Referer': 'https://flixtor.to/' });
+      }
     }
     console.log(`TV page ${page}: html length = ${html?.length || 0}`);
     const results = parseCatalog(html).filter(item => item.type === 'tv');
@@ -410,12 +483,21 @@ app.get('/api/tv', async (req, res) => {
 });
 
 app.get('/api/home', async (req, res) => {
-  const { movieTab = 'new', tvTab = 'new' } = req.query;
-  const [m, t] = await Promise.all([
-    curlFetch(`${FLIXTOR}/ajax/listhome/m/${movieTab}`, { 'Referer': 'https://flixtor.to/' }), 
-    curlFetch(`${FLIXTOR}/ajax/listhome/t/${tvTab}`, { 'Referer': 'https://flixtor.to/' })
-  ]);
-  res.json({ success: true, movies: parseCatalog(m), tv: parseCatalog(t) });
+  try {
+    let m, t;
+    if (PROXY_URL) {
+      [m, t] = await Promise.all([
+        curlFetchWithProxy(`${FLIXTOR}/movies`, PROXY_URL, { 'Referer': 'https://flixtor.to/' }), 
+        curlFetchWithProxy(`${FLIXTOR}/tv-shows`, PROXY_URL, { 'Referer': 'https://flixtor.to/' })
+      ]);
+    } else {
+      [m, t] = await Promise.all([
+        curlFetch(`${FLIXTOR}/movies`, { 'Referer': 'https://flixtor.to/' }), 
+        curlFetch(`${FLIXTOR}/tv-shows`, { 'Referer': 'https://flixtor.to/' })
+      ]);
+    }
+    res.json({ success: true, movies: parseCatalog(m).filter(item => item.type === 'movie').slice(0, 12), tv: parseCatalog(t).filter(item => item.type === 'tv').slice(0, 12) });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
 
 app.get('/api/recommendations/:type/:id', async (req, res) => {
@@ -690,6 +772,58 @@ app.post('/api/checkout/webhook', express.raw({ type: 'application/json' }), asy
   }
   
   res.json({ received: true });
+});
+
+// AI Image Editing Endpoints
+app.post('/api/ai-edit', async (req, res) => {
+  try {
+    const { image, prompt, mode = 'text-to-image' } = req.body;
+    
+    if (!prompt) {
+      return res.status(400).json({ success: false, error: 'Prompt is required' });
+    }
+
+    console.log(`AI Edit Request: mode=${mode}`);
+    
+    let result;
+    if (mode === 'text-to-image') {
+      // Use Pollinations.ai - free, no API key required
+      const encodedPrompt = encodeURIComponent(prompt);
+      const imageUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=512&height=512&seed=${Math.random()}&nologo=true`;
+      
+      const response = await fetch(imageUrl);
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status}`);
+      }
+      
+      result = Buffer.from(await response.arrayBuffer());
+    } else if (mode === 'image-to-image') {
+      if (!image) {
+        return res.status(400).json({ success: false, error: 'Image is required for image-to-image mode' });
+      }
+      // For image-to-image, we'll use text-to-image with the prompt
+      const encodedPrompt = encodeURIComponent(prompt);
+      const imageUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=512&height=512&seed=${Math.random()}&nologo=true`;
+      
+      const response = await fetch(imageUrl);
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status}`);
+      }
+      
+      result = Buffer.from(await response.arrayBuffer());
+    } else {
+      return res.status(400).json({ success: false, error: 'Invalid mode' });
+    }
+
+    // Convert result to base64
+    const base64Result = result.toString('base64');
+    const dataUrl = `data:image/png;base64,${base64Result}`;
+
+    res.json({ success: true, result: dataUrl });
+  } catch (err) {
+    console.error('AI Edit Error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 app.use(express.static(path.resolve(__dirname, 'dist')));

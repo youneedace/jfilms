@@ -9,7 +9,8 @@ import {
   Crown,
   Menu,
   X,
-  DownloadCloud
+  DownloadCloud,
+  Wand2
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -68,6 +69,7 @@ function Navbar() {
     { icon: <Home size={20} />, label: 'Home', path: '/home' },
     { icon: <Film size={20} />, label: 'Movie', path: '/movies' },
     { icon: <Tv size={20} />, label: 'TV Shows', path: '/tvshows' },
+    { icon: <Wand2 size={20} className="text-purple-400" />, label: 'AI Editor', path: '/ai-editor' },
     { icon: <Crown size={20} className="text-yellow-400" />, label: 'VIP', path: '/vip' },
   ];
 
