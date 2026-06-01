@@ -44,6 +44,7 @@ const hf = process.env.HUGGINGFACE_TOKEN ? new HfInference(process.env.HUGGINGFA
 // Global State
 let serverFull = false;
 const liveVisitors = new Map();
+let puppeteerLock = false;
 
 // Performance Cache
 const cache = new Map();
@@ -204,12 +205,18 @@ async function refreshCookies() {
 }
 
 async function fetchWithPuppeteer(url) {
+  if (puppeteerLock) {
+    console.log('Puppeteer is already busy, skipping...');
+    return '';
+  }
+  puppeteerLock = true;
   console.log(`Using Puppeteer fallback for: ${url}`);
   const browser = await getBrowser();
-  if (!browser) return '';
+  if (!browser) { puppeteerLock = false; return ''; }
   
+  let page = null;
   try {
-    const page = await browser.newPage();
+    page = await browser.newPage();
     // Hide Puppeteer from detection
     await page.evaluateOnNewDocument(() => {
       Object.defineProperty(navigator, 'webdriver', { get: () => false });
@@ -254,45 +261,46 @@ async function fetchWithPuppeteer(url) {
     // If it's an AJAX call returning JSON, we need to extract it
     if (url.includes('/ajax/')) {
       const bodyText = await page.evaluate(() => document.body.innerText);
-      await page.close();
       // Ensure the text looks like JSON
       if (bodyText.trim().startsWith('{') || bodyText.trim().startsWith('[')) return bodyText;
       return content; // Fallback to full HTML if not JSON
     }
     
-    await page.close();
     return content;
   } catch (e) {
     console.error(`Puppeteer fetch failed for ${url}:`, e.message);
     return '';
+  } finally {
+    if (page) await page.close().catch(() => {});
+    puppeteerLock = false;
   }
 }
 
 async function curlFetch(url, ex = {}, retry = true) {
   const currentCookies = getCookie();
-  const args = ['-s', '-L', '--compressed', '--max-time', '30', '-H', `Cookie: ${currentCookies}`];
+  const args = ['-s', '-L', '--compressed', '--max-time', '15', '-H', `Cookie: ${currentCookies}`];
   for (const [k, v] of Object.entries({ ...HEADERS_BASE, ...ex })) { args.push('-H', `${k}: ${v}`); }
   args.push(url);
   
   try { 
     const { stdout } = await execFileAsync('curl', args, { maxBuffer: 10 * 1024 * 1024 });
     
-    // Check if we hit a provider block / Cloudflare challenge
-    if (retry && (stdout.includes('Just a moment...') || stdout.includes('challenge-platform') || stdout.length < 500 || stdout.length > 15000)) {
-      console.log(`Provider block or invalid length (${stdout.length}) detected in curlFetch, trying Puppeteer...`);
-      const puppeteerResult = await fetchWithPuppeteer(url);
-      if (puppeteerResult && puppeteerResult.length > 10) return puppeteerResult;
-      
-      console.log('Puppeteer fallback failed, triggering cookie refresh...');
-      const refreshed = await refreshCookies();
-      if (refreshed) {
-        return await curlFetch(url, ex, false); // Retry once with new cookies
-      }
-    }
+    // Disabled Puppeteer fallback - use direct curl only to avoid resource issues
+    // const isSearch = url.includes('/ajax/psearch');
+    // const isVideoSource = url.includes('/ajax/v4/');
+    // const isBlocked = (stdout.includes('Just a moment...') || stdout.includes('challenge-platform') || stdout.includes('<!DOCTYPE html') || stdout.includes('<html') || stdout.length < 500);
+
+    // if (retry && (isVideoSource || isSearch) && isBlocked) {
+    //   console.log(`Provider block on ${isVideoSource ? 'video source' : 'search'}, trying Puppeteer...`);
+    //   const puppeteerResult = await fetchWithPuppeteer(url);
+    //   if (puppeteerResult && puppeteerResult.length > 100) return puppeteerResult;
+    //   
+    //   const refreshed = await refreshCookies();
+    //   if (refreshed) return await curlFetch(url, ex, false);
+    // }
     
     return stdout;
   } catch (e) { 
-    console.error(`Curl error fetching ${url}:`, e.message);
     return ''; 
   }
 }
@@ -305,7 +313,7 @@ async function curlFetchWithProxy(url, proxyUrl, ex = {}, retry = true) {
   try { 
     const { stdout } = await execFileAsync('curl', args, { maxBuffer: 10 * 1024 * 1024 });
     
-    if (retry && (stdout.includes('Just a moment...') || stdout.includes('challenge-platform') || stdout.length < 500 || stdout.length > 15000)) {
+    if (retry && (stdout.includes('Just a moment...') || stdout.includes('challenge-platform') || stdout.length < 500)) {
       console.log(`Provider block or invalid length (${stdout.length}) detected in curlFetchWithProxy, trying Puppeteer...`);
       const puppeteerResult = await fetchWithPuppeteer(url);
       if (puppeteerResult && puppeteerResult.length > 10) return puppeteerResult;
@@ -648,89 +656,39 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     }
 
     if (!raw || raw.length < 10) {
-      console.log(`Provider block detected for ${type}/${id}, path: ${path}`);
-      return res.status(503).json({ success: false, error: 'Provider block' });
+      console.log(`Provider block detected for ${type}/${id}, path: ${path}, raw length: ${raw?.length || 0}`);
+      return res.status(503).json({ success: false, error: 'Provider block', raw: raw?.substring(0, 500) || 'empty' });
     }
     if (raw.includes('VIP Only') && !isVipUser) return res.json({ success: false, vipOnly: true, error: 'This content requires VIP membership. VIP membership helps support our servers and keeps the site running without advertisements.' });
+
+    console.log(`Raw response for ${type}/${id} (first 200 chars): ${raw.substring(0, 200)}`);
 
     // Try parsing raw data first (might not be encrypted)
     let parsed;
     let usedDecryption = false;
     
-    // For TV shows with short responses, try different decryption approaches
-    if (type === 'tv' && raw.length < 2000 && raw.length > 100) {
-      console.log(`Short response for TV show, trying alternative decryption for ${type}/${id}`);
-      try {
-        parsed = JSON.parse(raw);
-        console.log(`Parsed raw JSON for ${type}/${id} (short response)`);
-      } catch {
-        try {
-          const r = raw.replace(/[a-zA-Z]/g, c => String.fromCharCode(((c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26) + (c <= 'Z' ? 65 : 97)));
-          const d = Buffer.from(r, 'base64').toString('utf8');
-          parsed = JSON.parse(d);
-          console.log(`Parsed with ROT13+base64 for ${type}/${id}`);
+    try {
+      parsed = JSON.parse(raw);
+      console.log(`Parsed raw JSON for ${type}/${id}`);
+    } catch {
+      console.log(`Raw not JSON, trying decryption for ${type}/${id}`);
+      // Try multiple shift values
+      const shifts = [14, 13, 15, 12, 16, 11, 17];
+      for (const shift of shifts) {
+        const decoded = decodeFlixtor(raw.trim(), shift);
+        try { 
+          parsed = JSON.parse(decoded); 
+          console.log(`Decryption successful for ${type}/${id} with shift ${shift}`);
           usedDecryption = true;
-        } catch {
-          // Try multiple shifts as Flixtor sometimes rotates them
-          for (const shift of [14, 15, 13, 16]) {
-            const attempt = decodeFlixtor(raw.trim(), shift);
-            try {
-              const p = JSON.parse(attempt);
-              if (p && (p.file || p.url)) {
-                parsed = p;
-                console.log(`Decryption successful with shift ${shift} for ${type}/${id} (TV)`);
-                break;
-              }
-            } catch (e) {}
-          }
-
-          if (!parsed) {
-            console.log(`Failed to parse decrypted JSON for TV show ${type}/${id} with any shift. Raw length: ${raw.length}`);
-            return res.status(503).json({ success: false, error: `Could not load video source - episode not available` });
-          }
-          usedDecryption = true;
+          break;
+        } catch { 
+          console.log(`Failed with shift ${shift}`);
         }
       }
-    } else {
-      try {
-        parsed = JSON.parse(raw);
-        console.log(`Parsed raw JSON for ${type}/${id}`);
-      } catch {
-        console.log(`Raw not JSON, trying decryption for ${type}/${id}`);
-        // Try multiple shifts as Flixtor sometimes rotates them
-        let decoded = '';
-        for (const shift of [14, 15, 13, 16]) {
-          const attempt = decodeFlixtor(raw.trim(), shift);
-          try {
-            const p = JSON.parse(attempt);
-            if (p && (p.file || p.url)) {
-              parsed = p;
-              decoded = attempt;
-              console.log(`Decryption successful with shift ${shift} for ${type}/${id}`);
-              break;
-            }
-          } catch (e) {}
-        }
-
-        if (!parsed) {
-          console.log(`Failed to parse decrypted JSON for ${type}/${id} with any shift. Raw length: ${raw.length}`);
-          return res.status(503).json({ success: false, error: `Could not load video source - ${type === 'tv' ? 'movie' : 'episode'} not available` });
-        }
-        usedDecryption = true;
+      if (!parsed) {
+        console.log(`All decryption attempts failed for ${type}/${id}`);
+        return res.status(503).json({ success: false, error: `Could not load video source`, raw: raw.substring(0, 500) });
       }
-    }
-    
-    // Ensure parsed is defined
-    if (!parsed) {
-      console.log(`Parsed is undefined for ${type}/${id}`);
-      return res.status(503).json({ success: false, error: 'Could not load video source - episode not available' });
-    }
-    
-    console.log(`Parsed for ${type}/${id}, has file: ${!!parsed.file}, usedDecryption: ${usedDecryption}`);
-    
-    if (!parsed.file || parsed.file.length < 10) {
-      console.log(`No valid file found for ${type}/${id}`);
-      return res.status(503).json({ success: false, error: 'This episode requires VIP membership on Flixtor. Try the first 3 episodes of Season 1 which are free.' });
     }
     
     if (parsed.file) {
@@ -751,28 +709,41 @@ const PROXY_URL = process.env.PROXY_URL || ''; // Set this to your proxy URL, e.
 app.get('/api/movies', async (req, res) => {
   try {
     const page = req.query.page || 1;
+    const cacheKey = `movies_page_${page}`;
+    
+    // Check cache for this specific page
+    const cached = getCache(cacheKey);
+    if (cached) return res.json({ success: true, results: cached, totalPages: 2060, page: parseInt(page) });
+    
     let html = '';
-    if (PROXY_URL) {
-      if (page == 1) {
-        html = await curlFetchWithProxy(`${FLIXTOR}/movies`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
-      } else {
-        html = await curlFetchWithProxy(`${FLIXTOR}/movies?page=${page}`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
-      }
+    // Try different pagination URL formats
+    let url;
+    if (page == 1) {
+      url = `${FLIXTOR}/movies`;
     } else {
-      if (page == 1) {
-        html = await curlFetch(`${FLIXTOR}/movies`, { 'Referer': 'https://flixtor.to/' });
-      } else {
-        html = await curlFetch(`${FLIXTOR}/movies?page=${page}`, { 'Referer': 'https://flixtor.to/' });
-      }
+      // Try format: /movies/page/2/
+      url = `${FLIXTOR}/movies/page/${page}/`;
     }
-    console.log(`Movies page ${page}: html length = ${html?.length || 0}`);
+    
+    if (PROXY_URL) {
+      html = await curlFetchWithProxy(url, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
+    } else {
+      html = await curlFetch(url, { 'Referer': 'https://flixtor.to/' });
+    }
+    
+    console.log(`Movies page ${page}: fetching ${url}, html length = ${html?.length || 0}`);
     let results = parseCatalog(html).filter(item => item.type === 'movie');
+    console.log(`Movies page ${page}: found ${results.length} results, first 3 IDs: ${results.slice(0, 3).map(r => r.id).join(', ')}`);
     
     // Fallback to TMDB
     if (results.length === 0) {
+      console.log(`Movies page ${page}: no results from Flixtor, using TMDB fallback`);
       const tmdbData = await fetchTMDB('/movie/popular', { page });
       results = tmdbData.results.map(i => transformTMDB(i, 'movie'));
     }
+    
+    // Cache this specific page
+    setCache(cacheKey, results);
 
     res.json({ success: true, results, totalPages: 2060, page: parseInt(page) });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
@@ -781,28 +752,41 @@ app.get('/api/movies', async (req, res) => {
 app.get('/api/tv', async (req, res) => {
   try {
     const page = req.query.page || 1;
+    const cacheKey = `tv_page_${page}`;
+    
+    // Check cache for this specific page
+    const cached = getCache(cacheKey);
+    if (cached) return res.json({ success: true, results: cached, totalPages: 267, page: parseInt(page) });
+    
     let html = '';
-    if (PROXY_URL) {
-      if (page == 1) {
-        html = await curlFetchWithProxy(`${FLIXTOR}/tv-shows`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
-      } else {
-        html = await curlFetchWithProxy(`${FLIXTOR}/tv-shows?page=${page}`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
-      }
+    // Try different pagination URL formats
+    let url;
+    if (page == 1) {
+      url = `${FLIXTOR}/tv-shows`;
     } else {
-      if (page == 1) {
-        html = await curlFetch(`${FLIXTOR}/tv-shows`, { 'Referer': 'https://flixtor.to/' });
-      } else {
-        html = await curlFetch(`${FLIXTOR}/tv-shows?page=${page}`, { 'Referer': 'https://flixtor.to/' });
-      }
+      // Try format: /tv-shows/page/2/
+      url = `${FLIXTOR}/tv-shows/page/${page}/`;
     }
-    console.log(`TV page ${page}: html length = ${html?.length || 0}`);
+    
+    if (PROXY_URL) {
+      html = await curlFetchWithProxy(url, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
+    } else {
+      html = await curlFetch(url, { 'Referer': 'https://flixtor.to/' });
+    }
+    
+    console.log(`TV page ${page}: fetching ${url}, html length = ${html?.length || 0}`);
     let results = parseCatalog(html).filter(item => item.type === 'tv');
+    console.log(`TV page ${page}: found ${results.length} results, first 3 IDs: ${results.slice(0, 3).map(r => r.id).join(', ')}`);
 
     // Fallback to TMDB
     if (results.length === 0) {
+      console.log(`TV page ${page}: no results from Flixtor, using TMDB fallback`);
       const tmdbData = await fetchTMDB('/tv/popular', { page });
       results = tmdbData.results.map(i => transformTMDB(i, 'tv'));
     }
+    
+    // Cache this specific page
+    setCache(cacheKey, results);
 
     res.json({ success: true, results, totalPages: 267, page: parseInt(page) });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
@@ -935,6 +919,32 @@ app.post('/api/heartbeat', (req, res) => {
   const ip = req.ip || req.connection.remoteAddress || 'unknown';
   const path = req.body.path || '/';
   const userAgent = req.headers['user-agent'] || '';
+  const referer = req.headers.referer || '';
+  
+  // Bot detection - reject known bots
+  const botPatterns = [
+    /bot/i, /crawler/i, /spider/i, /scraper/i,
+    /curl/i, /wget/i, /python/i, /java/i,
+    /headless/i, /phantom/i, /selenium/i,
+    /googlebot/i, /bingbot/i, /slurp/i, /duckduckbot/i,
+    /baiduspider/i, /yandexbot/i, /facebookexternalhit/i
+  ];
+  
+  const isBot = botPatterns.some(pattern => pattern.test(userAgent));
+  if (isBot) {
+    return res.json({ success: false, reason: 'bot_detected' });
+  }
+  
+  // Generate unique visitor ID using IP + user agent hash to distinguish different devices on same network
+  const visitorId = crypto.createHash('md5').update(ip + userAgent).digest('hex');
+  
+  // Clean up inactive visitors (older than 5 minutes)
+  const now = Date.now();
+  for (const [key, value] of liveVisitors.entries()) {
+    if (now - value.lastSeen > 5 * 60 * 1000) {
+      liveVisitors.delete(key);
+    }
+  }
   
   // Simple device/browser detection
   const device = /Mobile|Android|iPhone/i.test(userAgent) ? 'Mobile' : 'Desktop';
@@ -951,16 +961,18 @@ app.post('/api/heartbeat', (req, res) => {
   else if (userAgent.includes('iOS')) os = 'iOS';
   
   const visitorData = {
+    visitorId,
     ip,
     path,
     lastSeen: Date.now(),
     device,
     browser,
     os,
-    referrer: req.headers.referer || ''
+    referrer: referer
   };
   
-  liveVisitors.set(ip, visitorData);
+  // Update existing visitor or add new one (won't create duplicates)
+  liveVisitors.set(visitorId, visitorData);
   res.json({ success: true });
 });
 
