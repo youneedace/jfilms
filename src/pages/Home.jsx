@@ -16,41 +16,6 @@ const TV_TABS = [
   { key: 'p7',  label: 'Popular 7 Days' },
 ];
 
-const COMING_SOON = [
-  {
-    id: 'backrooms',
-    title: 'Backrooms',
-    poster: 'https://placehold.co/300x450/1a1a1a/666?text=Backrooms',
-    year: '2024',
-    type: 'movie',
-    status: 'Coming Soon'
-  },
-  {
-    id: 'obsession',
-    title: 'Obsession',
-    poster: 'https://placehold.co/300x450/1a1a1a/666?text=Obsession',
-    year: '2024',
-    type: 'movie',
-    status: 'Coming Soon'
-  },
-  {
-    id: 'civil-war',
-    title: 'Civil War',
-    poster: 'https://placehold.co/300x450/1a1a1a/666?text=Civil+War',
-    year: '2024',
-    type: 'movie',
-    status: 'Coming Soon'
-  },
-  {
-    id: 'dune-part-two',
-    title: 'Dune: Part Two',
-    poster: 'https://placehold.co/300x450/1a1a1a/666?text=Dune+2',
-    year: '2024',
-    type: 'movie',
-    status: 'Coming Soon'
-  }
-];
-
 const FEATURED_MOVIES = [
   {
     id: '75023082',
@@ -206,10 +171,6 @@ function Home() {
               <Tv size={20} />
               TV Shows
             </Link>
-            <div className="flex items-center gap-3 px-4 py-3 rounded-xl text-yellow-400 hover:bg-yellow-400/10 font-bold transition-all cursor-pointer">
-              <Clock size={20} />
-              Coming Soon
-            </div>
           </nav>
           
           <div className="mt-auto pt-6 border-t border-white/5">
@@ -318,35 +279,6 @@ function Home() {
       </section>
 
       <div className="max-w-[1600px] mx-auto px-6 lg:px-12 space-y-16 lg:space-y-24">
-        {/* Coming Soon Section - At the top */}
-        <section className="animate-in fade-in duration-700">
-          <div className="flex items-center justify-between mb-8">
-            <h2 className="text-3xl font-bold text-white tracking-tight flex items-center gap-3">
-              <Video className="text-yellow-400" size={28} /> Coming Soon
-            </h2>
-            <span className="text-primary text-sm font-bold uppercase tracking-widest">Stay Tuned</span>
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 lg:gap-6">
-            {COMING_SOON.map((item) => (
-              <div key={item.id} className="group relative cursor-pointer">
-                <div className="relative aspect-[2/3] overflow-hidden rounded-2xl bg-[#1a1a1a]">
-                  <img
-                    src={item.poster}
-                    alt={item.title}
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110 opacity-60 group-hover:opacity-100"
-                  />
-                  <div className="absolute top-3 left-3 bg-yellow-400 px-3 py-1 rounded-lg text-black text-xs font-bold uppercase tracking-wider shadow-lg">
-                    Coming Soon
-                  </div>
-                  <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-60" />
-                </div>
-                <h3 className="text-white font-bold text-sm mt-3 truncate group-hover:text-primary transition-colors">{item.title}</h3>
-                <p className="text-gray-500 text-xs mt-1">{item.year}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
         {/* Continue Watching Section */}
         {continueWatching.length > 0 && (
           <section className="animate-in slide-in-from-bottom-8 duration-700">
