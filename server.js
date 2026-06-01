@@ -12,14 +12,18 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import Stripe from 'stripe';
 import { HfInference } from '@huggingface/inference';
-// Remove top-level puppeteer import to prevent crashes on Render
 // import puppeteer from 'puppeteer';
-let puppeteer; 
-try {
-  puppeteer = (await import('puppeteer')).default;
-} catch (e) {
-  console.warn('Puppeteer could not be loaded. Browser-based scraping will be disabled.');
-}
+let puppeteer = null;
+const loadPuppeteer = async () => {
+  if (puppeteer) return puppeteer;
+  try {
+    puppeteer = (await import('puppeteer')).default;
+    return puppeteer;
+  } catch (e) {
+    console.warn('Puppeteer could not be loaded. Browser scraping disabled.');
+    return null;
+  }
+};
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { spawn, execSync, execFileSync } from 'child_process';
@@ -61,10 +65,11 @@ function getCookie() { try { return JSON.parse(fs.readFileSync('./cookies.json',
 
 let browserInstance = null;
 async function getBrowser() {
-  if (!puppeteer) return null;
+  const p = await loadPuppeteer();
+  if (!p) return null;
   if (!browserInstance) {
     try {
-      browserInstance = await puppeteer.launch({
+      browserInstance = await p.launch({
         headless: true,
         args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
       });
