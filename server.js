@@ -26,7 +26,9 @@ const loadPuppeteer = async () => {
 };
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { spawn, execSync, execFileSync } from 'child_process';
+import { spawn, execSync, execFileSync, execFile } from 'child_process';
+import { promisify } from 'util';
+const execFileAsync = promisify(execFile);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -38,6 +40,20 @@ const URL_KEY = crypto.createHash('sha256').update(JWT_SECRET + '-url-enc').dige
 
 const stripe = STRIPE_SECRET_KEY ? new Stripe(STRIPE_SECRET_KEY) : null;
 const hf = process.env.HUGGINGFACE_TOKEN ? new HfInference(process.env.HUGGINGFACE_TOKEN) : new HfInference();
+
+// Performance Cache
+const cache = new Map();
+const CACHE_TIME = 10 * 60 * 1000; // 10 minutes
+
+function getCache(key) {
+  const item = cache.get(key);
+  if (item && Date.now() - item.time < CACHE_TIME) return item.data;
+  return null;
+}
+
+function setCache(key, data) {
+  cache.set(key, { data, time: Date.now() });
+}
 
 function encryptUrl(p) { const iv = crypto.randomBytes(12); const c = crypto.createCipheriv('aes-256-gcm', URL_KEY, iv); const enc = Buffer.concat([c.update(p, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), enc]).toString('base64url'); }
 function decryptUrl(t) { const b = Buffer.from(t, 'base64url'); const iv = b.slice(0, 12); const tag = b.slice(12, 28); const enc = b.slice(28); const d = crypto.createDecipheriv('aes-256-gcm', URL_KEY, iv); d.setAuthTag(tag); return Buffer.concat([d.update(enc), d.final()]).toString('utf8'); }
@@ -136,24 +152,30 @@ async function puppeteerFetch(url) {
   }
 }
 
-function curlFetch(url, ex = {}) {
+async function curlFetch(url, ex = {}) {
   const args = ['-s', '-L', '--compressed', '--max-time', '30', '-H', `Cookie: ${getCookie()}`];
   for (const [k, v] of Object.entries({ ...HEADERS_BASE, ...ex })) { args.push('-H', `${k}: ${v}`); }
   args.push(url);
   try { 
-    return execFileSync('curl', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }); 
+    const { stdout } = await execFileAsync('curl', args, { maxBuffer: 10 * 1024 * 1024 });
+    return stdout;
   } catch (e) { 
     console.error(`Curl error fetching ${url}:`, e.message);
     return ''; 
   }
 }
 
-function curlFetchWithProxy(url, proxyUrl, ex = {}) {
+async function curlFetchWithProxy(url, proxyUrl, ex = {}) {
   const args = ['-s', '-L', '--compressed', '--max-time', '30', '-x', proxyUrl, '-H', `Cookie: ${getCookie()}`];
   for (const [k, v] of Object.entries({ ...HEADERS_BASE, ...ex })) { args.push('-H', `${k}: ${v}`); }
   args.push(url);
-  try { return execFileSync('curl', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }); }
-  catch (e) { return ''; }
+  try { 
+    const { stdout } = await execFileAsync('curl', args, { maxBuffer: 10 * 1024 * 1024 });
+    return stdout;
+  } catch (e) { 
+    console.error(`Proxy Curl error:`, e.message);
+    return ''; 
+  }
 }
 
 function decodeFlixtor(e) {
@@ -237,7 +259,7 @@ app.get('/api/info/:type/:id', async (req, res) => {
   try {
     const { type, id } = req.params;
     const url = type === 'tv' ? `${FLIXTOR}/watch/tv/${id}/any` : `${FLIXTOR}/watch/movie/${id}/any`;
-    const html = curlFetch(url, { 'Referer': 'https://flixtor.to/' });
+    const html = await curlFetch(url, { 'Referer': 'https://flixtor.to/' });
     if (!html) return res.status(503).json({ success: false });
     const $ = cheerio.load(html);
     const title = $('.poptitle, h1, title').first().text().trim().replace(/ - Flixtor\.to/g, ' on JFilms.net').replace(/Flixtor\.to/g, 'JFilms.net');
@@ -274,7 +296,7 @@ app.get('/api/info/:type/:id', async (req, res) => {
 
 app.get('/api/search', async (req, res) => {
   try {
-    const html = curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(req.query.q)}`);
+    const html = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(req.query.q)}`);
     res.json({ success: true, results: parseCatalog(html) });
   } catch (err) { res.status(500).json({ success: false }); }
 });
@@ -292,7 +314,7 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       // If year not provided, fetch info to get the year
       if (!contentYear) {
         const infoUrl = type === 'tv' ? `${FLIXTOR}/watch/tv/${id}/any` : `${FLIXTOR}/watch/movie/${id}/any`;
-        const infoHtml = curlFetch(infoUrl, { 'Referer': 'https://flixtor.to/' });
+        const infoHtml = await curlFetch(infoUrl, { 'Referer': 'https://flixtor.to/' });
         if (infoHtml) {
           const yearMatch = infoHtml.match(/\b(19|20)\d{2}\b/);
           if (yearMatch) contentYear = parseInt(yearMatch[0]);
@@ -322,7 +344,7 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     if (type === 'tv' && !epid) {
       // Get info to get episode map
       const infoUrl = `${FLIXTOR}/watch/tv/${id}/any`;
-      const infoHtml = curlFetch(infoUrl, { 'Referer': 'https://flixtor.to/' });
+      const infoHtml = await curlFetch(infoUrl, { 'Referer': 'https://flixtor.to/' });
       if (infoHtml) {
         const $d = cheerio.load(infoHtml);
         epid = $d(`.rowclick.eplist[data-pes="${season}"][data-pep="${episode}"]`).attr('data-epid');
@@ -346,13 +368,13 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       // Try epid URL first, then fallback to season/episode URL
       if (epid) {
         path = `${FLIXTOR}/ajax/v4/e/${epid}`;
-        raw = curlFetch(path, { 'Referer': 'https://flixtor.to/' });
+        raw = await curlFetch(path, { 'Referer': 'https://flixtor.to/' });
         console.log(`Fetched epid: ${path}, raw length: ${raw?.length || 0}`);
       }
       // Fallback to season/episode URL if epid fails or not found
       if (!raw || raw.length < 100) {
         path = `${FLIXTOR}/ajax/v4/e/${id}/${season}/${episode}`;
-        raw = curlFetch(path, { 'Referer': 'https://flixtor.to/' });
+        raw = await curlFetch(path, { 'Referer': 'https://flixtor.to/' });
         console.log(`Fetched fallback: ${path}, raw length: ${raw?.length || 0}`);
         
         // If fallback returns HTML error page, log the actual HTML content
@@ -363,7 +385,7 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
           
           console.log(`Trying watch page extraction for ${type}/${id}`);
           const watchUrl = `${FLIXTOR}/watch/tv/${id}/any/season-${season}/episode-${episode}`;
-          const watchHtml = curlFetch(watchUrl, { 'Referer': 'https://flixtor.to/' });
+          const watchHtml = await curlFetch(watchUrl, { 'Referer': 'https://flixtor.to/' });
           if (watchHtml && watchHtml.length > 1000) {
             console.log(`Watch page fetched, length: ${watchHtml.length}`);
             // Try to extract video URL from multiple patterns
@@ -403,7 +425,7 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       }
     } else {
       path = `${FLIXTOR}/ajax/v4/m/${id}`;
-      raw = curlFetch(path, { 'Referer': 'https://flixtor.to/' });
+      raw = await curlFetch(path, { 'Referer': 'https://flixtor.to/' });
     }
 
     if (!raw || raw.length < 10) {
@@ -471,7 +493,7 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     
     if (parsed.file) {
       if (parsed.file.includes('.m3u8')) {
-        const m3u8Text = curlFetch(parsed.file, { 'Referer': 'https://flixtor.to/' });
+        const m3u8Text = await curlFetch(parsed.file, { 'Referer': 'https://flixtor.to/' });
         const matches = [...m3u8Text.matchAll(/NAME=(\d+p)/g)].map(m => m[1]);
         if (matches.length > 0) { parsed.qualities = matches; parsed.bestQuality = ['2160p','1080p','720p','480p'].find(q => matches.includes(q)) || matches[0]; }
       }
@@ -490,15 +512,15 @@ app.get('/api/movies', async (req, res) => {
     let html = '';
     if (PROXY_URL) {
       if (page == 1) {
-        html = curlFetchWithProxy(`${FLIXTOR}/movies`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
+        html = await curlFetchWithProxy(`${FLIXTOR}/movies`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
       } else {
-        html = curlFetchWithProxy(`${FLIXTOR}/movies?page=${page}`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
+        html = await curlFetchWithProxy(`${FLIXTOR}/movies?page=${page}`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
       }
     } else {
       if (page == 1) {
-        html = curlFetch(`${FLIXTOR}/movies`, { 'Referer': 'https://flixtor.to/' });
+        html = await curlFetch(`${FLIXTOR}/movies`, { 'Referer': 'https://flixtor.to/' });
       } else {
-        html = curlFetch(`${FLIXTOR}/movies?page=${page}`, { 'Referer': 'https://flixtor.to/' });
+        html = await curlFetch(`${FLIXTOR}/movies?page=${page}`, { 'Referer': 'https://flixtor.to/' });
       }
     }
     console.log(`Movies page ${page}: html length = ${html?.length || 0}`);
@@ -520,15 +542,15 @@ app.get('/api/tv', async (req, res) => {
     let html = '';
     if (PROXY_URL) {
       if (page == 1) {
-        html = curlFetchWithProxy(`${FLIXTOR}/tv-shows`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
+        html = await curlFetchWithProxy(`${FLIXTOR}/tv-shows`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
       } else {
-        html = curlFetchWithProxy(`${FLIXTOR}/tv-shows?page=${page}`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
+        html = await curlFetchWithProxy(`${FLIXTOR}/tv-shows?page=${page}`, PROXY_URL, { 'Referer': 'https://flixtor.to/' });
       }
     } else {
       if (page == 1) {
-        html = curlFetch(`${FLIXTOR}/tv-shows`, { 'Referer': 'https://flixtor.to/' });
+        html = await curlFetch(`${FLIXTOR}/tv-shows`, { 'Referer': 'https://flixtor.to/' });
       } else {
-        html = curlFetch(`${FLIXTOR}/tv-shows?page=${page}`, { 'Referer': 'https://flixtor.to/' });
+        html = await curlFetch(`${FLIXTOR}/tv-shows?page=${page}`, { 'Referer': 'https://flixtor.to/' });
       }
     }
     console.log(`TV page ${page}: html length = ${html?.length || 0}`);
@@ -546,6 +568,9 @@ app.get('/api/tv', async (req, res) => {
 
 app.get('/api/home', async (req, res) => {
   try {
+    const cached = getCache('home');
+    if (cached) return res.json({ success: true, ...cached });
+
     let m_html, t_html;
     if (PROXY_URL) {
       [m_html, t_html] = await Promise.all([
@@ -562,7 +587,7 @@ app.get('/api/home', async (req, res) => {
     let movies = parseCatalog(m_html).filter(item => item.type === 'movie').slice(0, 12);
     let tv = parseCatalog(t_html).filter(item => item.type === 'tv').slice(0, 12);
 
-    // Fallback to TMDB if Flixtor returns nothing
+    // Fallback to TMDB
     if (movies.length === 0) {
       const tmdbData = await fetchTMDB('/movie/popular');
       movies = tmdbData.results.map(i => transformTMDB(i, 'movie')).slice(0, 12);
@@ -572,6 +597,7 @@ app.get('/api/home', async (req, res) => {
       tv = tmdbData.results.map(i => transformTMDB(i, 'tv')).slice(0, 12);
     }
 
+    setCache('home', { movies, tv });
     res.json({ success: true, movies, tv });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
@@ -587,7 +613,7 @@ app.get('/api/recommendations/:type/:id', async (req, res) => {
     // Try multiple strategies to find related content
     if (genre) {
       // Search by genre
-      const searchHtml = curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(genre)}`);
+      const searchHtml = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(genre)}`);
       const genreResults = parseCatalog(searchHtml)
         .filter(item => item.type === type && item.id !== id)
         .slice(0, 8);
@@ -599,7 +625,7 @@ app.get('/api/recommendations/:type/:id', async (req, res) => {
       const words = title.split(/\s+/).filter(w => w.length > 3).slice(0, 2);
       if (words.length > 0) {
         const searchQuery = words.join(' ');
-        const titleHtml = curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(searchQuery)}`);
+        const titleHtml = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(searchQuery)}`);
         const titleResults = parseCatalog(titleHtml)
           .filter(item => item.type === type && item.id !== id && !seen.has(item.id))
           .slice(0, 6);
@@ -610,7 +636,7 @@ app.get('/api/recommendations/:type/:id', async (req, res) => {
     // Fallback: fetch from catalog if still need more results
     if (results.length < 12) {
       const catalogUrl = type === 'tv' ? `${FLIXTOR}/tv-shows` : `${FLIXTOR}/movies`;
-      const html = curlFetch(catalogUrl, { 'Referer': 'https://flixtor.to/' });
+      const html = await curlFetch(catalogUrl, { 'Referer': 'https://flixtor.to/' });
       const catalogResults = parseCatalog(html)
         .filter(item => item.type === type && item.id !== id && !seen.has(item.id))
         .slice(0, 12 - results.length);
@@ -626,16 +652,21 @@ app.get('/api/recommendations/:type/:id', async (req, res) => {
 app.get('/proxy-stream', async (req, res) => {
   const url = req.query.t ? decryptUrl(req.query.t) : req.query.url;
   if (url.includes('.m3u8')) {
-    const text = curlFetch(url); const base = url.substring(0, url.lastIndexOf('/') + 1);
+    const text = await curlFetch(url); const base = url.substring(0, url.lastIndexOf('/') + 1);
     const rew = text.split('\n').map(l => {
       if (!l.trim() || l.startsWith('#')) return l;
       const full = l.startsWith('http') ? l : (l.startsWith('/') ? new URL(url).origin + l : base + l);
       return `/proxy-stream?url=${encodeURIComponent(full)}`;
     }).join('\n');
-    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl'); res.send(rew);
+    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl'); 
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(rew);
   } else {
-    const child = spawn('curl', ['-s', '-L', url]);
-    res.setHeader('Content-Type', 'video/mp2t'); child.stdout.pipe(res);
+    // Optimized video piping
+    const child = spawn('curl', ['-s', '-L', '--buffer-header', '--tcp-fastopen', url]);
+    res.setHeader('Content-Type', 'video/mp2t'); 
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    child.stdout.pipe(res);
   }
 });
 

@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   server: {
+    allowedHosts: ['jfilms.net'],
     proxy: {
       '/api': 'http://localhost:3002',
       '/proxy-stream': 'http://localhost:3002',
