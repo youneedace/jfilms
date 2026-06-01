@@ -96,8 +96,12 @@ function curlFetch(url, ex = {}) {
   const args = ['-s', '-L', '--compressed', '--max-time', '30', '-H', `Cookie: ${getCookie()}`];
   for (const [k, v] of Object.entries({ ...HEADERS_BASE, ...ex })) { args.push('-H', `${k}: ${v}`); }
   args.push(url);
-  try { return execFileSync('curl', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }); }
-  catch (e) { return ''; }
+  try { 
+    return execFileSync('curl', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }); 
+  } catch (e) { 
+    console.error(`Curl error fetching ${url}:`, e.message);
+    return ''; 
+  }
 }
 
 function curlFetchWithProxy(url, proxyUrl, ex = {}) {
