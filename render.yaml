@@ -18,5 +18,3 @@ services:
           type: web
           name: jfilms
           property: host
-      - key: PROXY_URL
-        value: http://185.162.231.166:80
