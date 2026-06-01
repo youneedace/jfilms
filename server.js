@@ -203,6 +203,43 @@ async function refreshCookies() {
   }
 }
 
+async function fetchWithPuppeteer(url) {
+  console.log(`Using Puppeteer fallback for: ${url}`);
+  const browser = await getBrowser();
+  if (!browser) return '';
+  
+  try {
+    const page = await browser.newPage();
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+    
+    // Set existing cookies if we have them
+    const currentCookies = getCookie();
+    if (currentCookies) {
+      const parsedCookies = currentCookies.split('; ').map(c => {
+        const [name, ...val] = c.split('=');
+        return { name, value: val.join('='), domain: '.flixtor.to' };
+      });
+      await page.setCookie(...parsedCookies);
+    }
+
+    await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
+    const content = await page.content();
+    
+    // If it's an AJAX call returning JSON, we need to extract it
+    if (url.includes('/ajax/')) {
+      const bodyText = await page.evaluate(() => document.body.innerText);
+      await page.close();
+      return bodyText;
+    }
+    
+    await page.close();
+    return content;
+  } catch (e) {
+    console.error(`Puppeteer fetch failed for ${url}:`, e.message);
+    return '';
+  }
+}
+
 async function curlFetch(url, ex = {}, retry = true) {
   const currentCookies = getCookie();
   const args = ['-s', '-L', '--compressed', '--max-time', '30', '-H', `Cookie: ${currentCookies}`];
@@ -213,8 +250,12 @@ async function curlFetch(url, ex = {}, retry = true) {
     const { stdout } = await execFileAsync('curl', args, { maxBuffer: 10 * 1024 * 1024 });
     
     // Check if we hit a provider block / Cloudflare challenge
-    if (retry && (stdout.includes('Just a moment...') || stdout.includes('challenge-platform') || stdout.length < 500)) {
-      console.log('Provider block detected in curlFetch, triggering cookie refresh...');
+    if (retry && (stdout.includes('Just a moment...') || stdout.includes('challenge-platform') || stdout.length < 500 || stdout.length > 15000)) {
+      console.log(`Provider block or invalid length (${stdout.length}) detected in curlFetch, trying Puppeteer...`);
+      const puppeteerResult = await fetchWithPuppeteer(url);
+      if (puppeteerResult && puppeteerResult.length > 10) return puppeteerResult;
+      
+      console.log('Puppeteer fallback failed, triggering cookie refresh...');
       const refreshed = await refreshCookies();
       if (refreshed) {
         return await curlFetch(url, ex, false); // Retry once with new cookies
@@ -236,7 +277,11 @@ async function curlFetchWithProxy(url, proxyUrl, ex = {}, retry = true) {
   try { 
     const { stdout } = await execFileAsync('curl', args, { maxBuffer: 10 * 1024 * 1024 });
     
-    if (retry && (stdout.includes('Just a moment...') || stdout.includes('challenge-platform') || stdout.length < 500)) {
+    if (retry && (stdout.includes('Just a moment...') || stdout.includes('challenge-platform') || stdout.length < 500 || stdout.length > 15000)) {
+      console.log(`Provider block or invalid length (${stdout.length}) detected in curlFetchWithProxy, trying Puppeteer...`);
+      const puppeteerResult = await fetchWithPuppeteer(url);
+      if (puppeteerResult && puppeteerResult.length > 10) return puppeteerResult;
+
       console.log('Provider block detected in curlFetchWithProxy, triggering cookie refresh...');
       const refreshed = await refreshCookies();
       if (refreshed) {
