@@ -210,6 +210,10 @@ async function fetchWithPuppeteer(url) {
   
   try {
     const page = await browser.newPage();
+    // Hide Puppeteer from detection
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => false });
+    });
     // Set a very realistic desktop user agent
     await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
     await page.setViewport({ width: 1920, height: 1080 });
@@ -403,9 +407,31 @@ app.get('/api/auth/me', authenticate, (req, res) => {
 
 app.get('/api/info/:type/:id', async (req, res) => {
   try {
-    const { type, id } = req.params;
-    const url = type === 'tv' ? `${FLIXTOR}/watch/tv/${id}/any` : `${FLIXTOR}/watch/movie/${id}/any`;
-    const html = await curlFetch(url, { 'Referer': 'https://flixtor.to/' });
+    let { type, id } = req.params;
+    let url = type === 'tv' ? `${FLIXTOR}/watch/tv/${id}/any` : `${FLIXTOR}/watch/movie/${id}/any`;
+    let html = await curlFetch(url, { 'Referer': 'https://flixtor.to/' });
+    
+    // If ID looks like TMDB (shorter than 8 digits) or Flixtor returns block, try searching
+    if (!html || html.length < 20000 || id.length < 8) {
+      console.log(`ID ${id} looks like TMDB or Flixtor blocked, searching...`);
+      // Get title from TMDB first to search Flixtor accurately
+      const tmdbType = type === 'tv' ? 'tv' : 'movie';
+      const tmdbInfo = await fetchTMDB(`/${tmdbType}/${id}`);
+      if (tmdbInfo && (tmdbInfo.title || tmdbInfo.name)) {
+        const query = tmdbInfo.title || tmdbInfo.name;
+        console.log(`Searching Flixtor for: ${query}`);
+        const searchHtml = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(query)}`);
+        const searchResults = parseCatalog(searchHtml);
+        const match = searchResults.find(r => r.type === type);
+        if (match) {
+          console.log(`Found Flixtor match for ${query}: ${match.id}`);
+          id = match.id;
+          url = type === 'tv' ? `${FLIXTOR}/watch/tv/${id}/any` : `${FLIXTOR}/watch/movie/${id}/any`;
+          html = await curlFetch(url, { 'Referer': 'https://flixtor.to/' });
+        }
+      }
+    }
+
     if (!html) return res.status(503).json({ success: false });
     const $ = cheerio.load(html);
     let title = $('.poptitle, h1, title').first().text().trim().replace(/ - Flixtor\.to/g, ' on JFilms.net').replace(/Flixtor\.to/g, 'JFilms.net');
@@ -478,7 +504,25 @@ app.get('/api/search', async (req, res) => {
 
 app.get('/api/source/:type/:id', authenticate, async (req, res) => {
   try {
-    const { type, id } = req.params; const { season = 1, episode = 1, epid: queryEpid, year } = req.query;
+    let { type, id } = req.params; const { season = 1, episode = 1, epid: queryEpid, year } = req.query;
+    
+    // If ID looks like TMDB ID, we must find the real Flixtor ID first
+    if (id.length < 8) {
+      console.log(`Source request with TMDB ID ${id}, finding Flixtor ID...`);
+      const tmdbType = type === 'tv' ? 'tv' : 'movie';
+      const tmdbInfo = await fetchTMDB(`/${tmdbType}/${id}`);
+      if (tmdbInfo && (tmdbInfo.title || tmdbInfo.name)) {
+        const query = tmdbInfo.title || tmdbInfo.name;
+        const searchHtml = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(query)}`);
+        const searchResults = parseCatalog(searchHtml);
+        const match = searchResults.find(r => r.type === type);
+        if (match) {
+          console.log(`Mapped TMDB ID ${id} to Flixtor ID ${match.id}`);
+          id = match.id;
+        }
+      }
+    }
+
     let isVipUser = false;
     if (req.user) { isVipUser = isVip(db.prepare('SELECT vip_expires_at FROM users WHERE id = ?').get(req.user.id)); }
     
