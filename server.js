@@ -41,6 +41,10 @@ const URL_KEY = crypto.createHash('sha256').update(JWT_SECRET + '-url-enc').dige
 const stripe = STRIPE_SECRET_KEY ? new Stripe(STRIPE_SECRET_KEY) : null;
 const hf = process.env.HUGGINGFACE_TOKEN ? new HfInference(process.env.HUGGINGFACE_TOKEN) : new HfInference();
 
+// Global State
+let serverFull = false;
+const liveVisitors = new Map();
+
 // Performance Cache
 const cache = new Map();
 const CACHE_TIME = 10 * 60 * 1000; // 10 minutes
@@ -59,7 +63,21 @@ function encryptUrl(p) { const iv = crypto.randomBytes(12); const c = crypto.cre
 function decryptUrl(t) { const b = Buffer.from(t, 'base64url'); const iv = b.slice(0, 12); const tag = b.slice(12, 28); const enc = b.slice(28); const d = crypto.createDecipheriv('aes-256-gcm', URL_KEY, iv); d.setAuthTag(tag); return Buffer.concat([d.update(enc), d.final()]).toString('utf8'); }
 
 const db = new Database('./jflix.db');
-db.exec(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, vip_expires_at INTEGER DEFAULT NULL, created_at INTEGER DEFAULT (unixepoch()))`);
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, 
+    email TEXT UNIQUE NOT NULL, 
+    password_hash TEXT NOT NULL, 
+    vip_expires_at INTEGER DEFAULT NULL, 
+    created_at INTEGER DEFAULT (unixepoch())
+  );
+  CREATE TABLE IF NOT EXISTS activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    timestamp INTEGER DEFAULT (unixepoch())
+  );
+`);
 
 const isVip = (u) => u && u.vip_expires_at && u.vip_expires_at > Math.floor(Date.now() / 1000);
 const contentRequiresVip = (y) => { if (!y) return false; return parseInt(y) < new Date().getFullYear() - 1; };
@@ -152,12 +170,57 @@ async function puppeteerFetch(url) {
   }
 }
 
-async function curlFetch(url, ex = {}) {
-  const args = ['-s', '-L', '--compressed', '--max-time', '30', '-H', `Cookie: ${getCookie()}`];
+async function refreshCookies() {
+  console.log('Attempting to refresh Flixtor cookies using Puppeteer...');
+  const browser = await getBrowser();
+  if (!browser) return false;
+
+  try {
+    const page = await browser.newPage();
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+    
+    // Set a long timeout for Cloudflare challenge
+    await page.goto(FLIXTOR, { waitUntil: 'networkidle2', timeout: 60000 });
+    
+    // Wait a few seconds for any challenges to resolve
+    await new Promise(r => setTimeout(r, 5000));
+    
+    const cookies = await page.cookies();
+    const cookieString = cookies.map(c => `${c.name}=${c.value}`).join('; ');
+    
+    if (cookieString.includes('cf_clearance')) {
+      fs.writeFileSync('./cookies.json', JSON.stringify({ cookieString }));
+      console.log('Successfully refreshed Flixtor cookies!');
+      await page.close();
+      return true;
+    }
+    
+    await page.close();
+    return false;
+  } catch (e) {
+    console.error('Cookie refresh failed:', e.message);
+    return false;
+  }
+}
+
+async function curlFetch(url, ex = {}, retry = true) {
+  const currentCookies = getCookie();
+  const args = ['-s', '-L', '--compressed', '--max-time', '30', '-H', `Cookie: ${currentCookies}`];
   for (const [k, v] of Object.entries({ ...HEADERS_BASE, ...ex })) { args.push('-H', `${k}: ${v}`); }
   args.push(url);
+  
   try { 
     const { stdout } = await execFileAsync('curl', args, { maxBuffer: 10 * 1024 * 1024 });
+    
+    // Check if we hit a provider block / Cloudflare challenge
+    if (retry && (stdout.includes('Just a moment...') || stdout.includes('challenge-platform') || stdout.length < 500)) {
+      console.log('Provider block detected in curlFetch, triggering cookie refresh...');
+      const refreshed = await refreshCookies();
+      if (refreshed) {
+        return await curlFetch(url, ex, false); // Retry once with new cookies
+      }
+    }
+    
     return stdout;
   } catch (e) { 
     console.error(`Curl error fetching ${url}:`, e.message);
@@ -165,12 +228,22 @@ async function curlFetch(url, ex = {}) {
   }
 }
 
-async function curlFetchWithProxy(url, proxyUrl, ex = {}) {
-  const args = ['-s', '-L', '--compressed', '--max-time', '30', '-x', proxyUrl, '-H', `Cookie: ${getCookie()}`];
+async function curlFetchWithProxy(url, proxyUrl, ex = {}, retry = true) {
+  const currentCookies = getCookie();
+  const args = ['-s', '-L', '--compressed', '--max-time', '30', '-x', proxyUrl, '-H', `Cookie: ${currentCookies}`];
   for (const [k, v] of Object.entries({ ...HEADERS_BASE, ...ex })) { args.push('-H', `${k}: ${v}`); }
   args.push(url);
   try { 
     const { stdout } = await execFileAsync('curl', args, { maxBuffer: 10 * 1024 * 1024 });
+    
+    if (retry && (stdout.includes('Just a moment...') || stdout.includes('challenge-platform') || stdout.length < 500)) {
+      console.log('Provider block detected in curlFetchWithProxy, triggering cookie refresh...');
+      const refreshed = await refreshCookies();
+      if (refreshed) {
+        return await curlFetchWithProxy(url, proxyUrl, ex, false);
+      }
+    }
+    
     return stdout;
   } catch (e) { 
     console.error(`Proxy Curl error:`, e.message);
@@ -270,6 +343,18 @@ app.get('/api/info/:type/:id', async (req, res) => {
     const priorityGenres = ['Action', 'Comedy', 'Drama', 'Horror', 'Thriller', 'Sci-Fi', 'Adventure', 'Animation', 'Crime', 'Mystery', 'Romance', 'Fantasy'];
     const uniqueGenres = [...new Set(allGenres)];
     const genres = uniqueGenres.filter(g => priorityGenres.includes(g)).slice(0, 4);
+    
+    // If description is missing, try TMDB fallback
+    if (!desc || desc.length < 10) {
+      console.log(`Flixtor description missing for ${type}/${id}, trying TMDB fallback...`);
+      const tmdbType = type === 'tv' ? 'tv' : 'movie';
+      const searchData = await fetchTMDB(`/search/${tmdbType}`, { query: title });
+      if (searchData.results && searchData.results.length > 0) {
+        desc = searchData.results[0].overview;
+        console.log(`TMDB description found for ${title}`);
+      }
+    }
+
     const ratingText = $('.fa-star').parent().text().trim().replace(/IMDb|Rated:|/gi, '').trim();
     const rating = ratingText.match(/[\d.]+/)?.[0] || 'N/A';
     const resObj = { success: true, title, description: desc, year: html.match(/\b(19|20)\d{2}\b/)?.[0] || '', rating, genres: genres.length > 0 ? genres : uniqueGenres.slice(0, 4) };
@@ -441,12 +526,10 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     // For TV shows with short responses, try different decryption approaches
     if (type === 'tv' && raw.length < 2000 && raw.length > 100) {
       console.log(`Short response for TV show, trying alternative decryption for ${type}/${id}`);
-      // Try raw JSON first
       try {
         parsed = JSON.parse(raw);
         console.log(`Parsed raw JSON for ${type}/${id} (short response)`);
       } catch {
-        // Try ROT13 + base64 decode without the custom character shift
         try {
           const r = raw.replace(/[a-zA-Z]/g, c => String.fromCharCode(((c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26) + (c <= 'Z' ? 65 : 97)));
           const d = Buffer.from(r, 'base64').toString('utf8');
@@ -454,12 +537,13 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
           console.log(`Parsed with ROT13+base64 for ${type}/${id}`);
           usedDecryption = true;
         } catch {
-          // Try the original decryption
           const decoded = decodeFlixtor(raw.trim());
           usedDecryption = true;
-          try { parsed = JSON.parse(decoded); } catch { 
-            console.log(`Failed to parse decrypted JSON for ${type}/${id}, decoded length: ${decoded.length}`);
-            return res.status(503).json({ success: false, error: 'Could not load video source - episode not available' });
+          try { 
+            parsed = JSON.parse(decoded); 
+          } catch { 
+            console.log(`Failed to parse decrypted JSON for ${type}/${id}, decoded length: ${decoded.length}, first 50 chars: ${decoded.substring(0, 50)}`);
+            return res.status(503).json({ success: false, error: `Could not load video source - episode not available` });
           }
         }
       }
@@ -471,9 +555,11 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
         console.log(`Raw not JSON, trying decryption for ${type}/${id}`);
         const decoded = decodeFlixtor(raw.trim());
         usedDecryption = true;
-        try { parsed = JSON.parse(decoded); } catch { 
-          console.log(`Failed to parse decrypted JSON for ${type}/${id}, decoded length: ${decoded.length}`);
-          return res.status(503).json({ success: false, error: 'Could not load video source - episode not available' });
+        try { 
+          parsed = JSON.parse(decoded); 
+        } catch { 
+          console.log(`Failed to parse decrypted JSON for ${type}/${id}, decoded length: ${decoded.length}, first 50 chars: ${decoded.substring(0, 50)}`);
+          return res.status(503).json({ success: false, error: `Could not load video source - movie not available` });
         }
       }
     }
@@ -651,22 +737,38 @@ app.get('/api/recommendations/:type/:id', async (req, res) => {
 
 app.get('/proxy-stream', async (req, res) => {
   const url = req.query.t ? decryptUrl(req.query.t) : req.query.url;
-  if (url.includes('.m3u8')) {
-    const text = await curlFetch(url); const base = url.substring(0, url.lastIndexOf('/') + 1);
-    const rew = text.split('\n').map(l => {
-      if (!l.trim() || l.startsWith('#')) return l;
-      const full = l.startsWith('http') ? l : (l.startsWith('/') ? new URL(url).origin + l : base + l);
-      return `/proxy-stream?url=${encodeURIComponent(full)}`;
-    }).join('\n');
-    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl'); 
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.send(rew);
-  } else {
-    // Optimized video piping
-    const child = spawn('curl', ['-s', '-L', '--buffer-header', '--tcp-fastopen', url]);
-    res.setHeader('Content-Type', 'video/mp2t'); 
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    child.stdout.pipe(res);
+  if (!url) return res.status(400).send('No URL');
+
+  const headers = {
+    'User-Agent': HEADERS_BASE['User-Agent'],
+    'Referer': 'https://flixtor.to/',
+    'Cookie': getCookie()
+  };
+
+  try {
+    if (url.includes('.m3u8')) {
+      const response = await fetch(url, { headers });
+      const text = await response.text();
+      const base = url.substring(0, url.lastIndexOf('/') + 1);
+      const rew = text.split('\n').map(l => {
+        if (!l.trim() || l.startsWith('#')) return l;
+        const full = l.startsWith('http') ? l : (l.startsWith('/') ? new URL(url).origin + l : base + l);
+        return `/proxy-stream?url=${encodeURIComponent(full)}`;
+      }).join('\n');
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      return res.send(rew);
+    } else {
+      // Native high-speed stream piping
+      const response = await fetch(url, { headers });
+      res.setHeader('Content-Type', response.headers.get('content-type') || 'video/mp2t');
+      res.setHeader('Content-Length', response.headers.get('content-length'));
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      response.body.pipe(res);
+    }
+  } catch (e) {
+    console.error('Stream proxy error:', e.message);
+    if (!res.headersSent) res.status(500).send('Stream error');
   }
 });
 
