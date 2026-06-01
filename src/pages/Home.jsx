@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, ChevronLeft, ChevronRight, Clock, Bookmark, Info, Star, Share2, X as CloseIcon, MessageCircle, Send, Link2, Video } from 'lucide-react';
+import { Play, ChevronLeft, ChevronRight, Clock, Bookmark, Info, Star, Share2, X as CloseIcon, MessageCircle, Send, Link2, Video, Home as HomeIcon, Tv } from 'lucide-react';
 import MovieCard from '../components/MovieCard';
 import MovieModal from '../components/MovieModal';
 import { useAuth } from '../context/AuthContext';
@@ -195,7 +195,7 @@ function Home() {
           
           <nav className="flex-1 space-y-2">
             <Link to="/" className="flex items-center gap-3 px-4 py-3 rounded-xl bg-primary/10 text-primary font-bold transition-all">
-              <Home size={20} />
+              <HomeIcon size={20} />
               Home
             </Link>
             <Link to="#movies" className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-400 hover:text-white hover:bg-white/5 font-bold transition-all">
