@@ -210,26 +210,50 @@ async function fetchWithPuppeteer(url) {
   
   try {
     const page = await browser.newPage();
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+    // Set a very realistic desktop user agent
+    await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+    await page.setViewport({ width: 1920, height: 1080 });
     
-    // Set existing cookies if we have them
+    // Set existing cookies
     const currentCookies = getCookie();
     if (currentCookies) {
-      const parsedCookies = currentCookies.split('; ').map(c => {
-        const [name, ...val] = c.split('=');
-        return { name, value: val.join('='), domain: '.flixtor.to' };
+      const parsedCookies = currentCookies.split('; ').filter(c => c.includes('=')).map(c => {
+        const [name, ...val] = c.trim().split('=');
+        return { name, value: val.join('='), domain: '.flixtor.to', path: '/' };
       });
-      await page.setCookie(...parsedCookies);
+      if (parsedCookies.length > 0) await page.setCookie(...parsedCookies);
     }
 
-    await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
-    const content = await page.content();
+    // Attempt to load the page
+    await page.goto(url, { waitUntil: 'networkidle0', timeout: 45000 });
+    
+    // Wait for Cloudflare "Just a moment" to disappear if it's there
+    await new Promise(r => setTimeout(r, 5000));
+    
+    let content = await page.content();
+    
+    // Check if we are still blocked
+    if (content.includes('Just a moment...') || content.includes('challenge-platform')) {
+      console.log('Detected challenge in Puppeteer, waiting longer...');
+      await new Promise(r => setTimeout(r, 10000));
+      content = await page.content();
+    }
+
+    // If it's a catalog page, wait for items to load
+    if (!url.includes('/ajax/')) {
+      try {
+        await page.waitForSelector('.card, .cflip, .poptitle', { timeout: 5000 });
+        content = await page.content();
+      } catch (e) {}
+    }
     
     // If it's an AJAX call returning JSON, we need to extract it
     if (url.includes('/ajax/')) {
       const bodyText = await page.evaluate(() => document.body.innerText);
       await page.close();
-      return bodyText;
+      // Ensure the text looks like JSON
+      if (bodyText.trim().startsWith('{') || bodyText.trim().startsWith('[')) return bodyText;
+      return content; // Fallback to full HTML if not JSON
     }
     
     await page.close();
