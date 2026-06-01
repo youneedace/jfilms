@@ -12,7 +12,14 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import Stripe from 'stripe';
 import { HfInference } from '@huggingface/inference';
-import puppeteer from 'puppeteer';
+// Remove top-level puppeteer import to prevent crashes on Render
+// import puppeteer from 'puppeteer';
+let puppeteer; 
+try {
+  puppeteer = (await import('puppeteer')).default;
+} catch (e) {
+  console.warn('Puppeteer could not be loaded. Browser-based scraping will be disabled.');
+}
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { spawn, execSync, execFileSync } from 'child_process';
@@ -53,22 +60,54 @@ const HEADERS_BASE = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) 
 function getCookie() { try { return JSON.parse(fs.readFileSync('./cookies.json', 'utf8')).cookieString || ''; } catch { return ''; } }
 
 let browserInstance = null;
-
 async function getBrowser() {
+  if (!puppeteer) return null;
   if (!browserInstance) {
-    browserInstance = await puppeteer.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-accelerated-2d-canvas', '--no-first-run', '--no-zygote', '--single-process', '--disable-gpu']
-    });
+    try {
+      browserInstance = await puppeteer.launch({
+        headless: true,
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+      });
+    } catch (e) {
+      console.warn('Puppeteer launch failed:', e.message);
+      return null;
+    }
   }
   return browserInstance;
+}
+
+async function fetchTMDB(endpoint, params = {}) {
+  const url = new URL(`${TMDB_BASE}${endpoint}`);
+  url.searchParams.append('api_key', TMDB_API_KEY);
+  for (const [k, v] of Object.entries(params)) url.searchParams.append(k, v);
+  try {
+    const res = await fetch(url.toString());
+    return await res.json();
+  } catch (e) {
+    console.error('TMDB Fetch Error:', e);
+    return { results: [] };
+  }
+}
+
+function transformTMDB(item, type) {
+  return {
+    id: item.id.toString(),
+    type: type || (item.first_air_date ? 'tv' : 'movie'),
+    title: item.title || item.name,
+    year: (item.release_date || item.first_air_date || '').split('-')[0],
+    rating: item.vote_average?.toFixed(1) || 'N/A',
+    poster: item.poster_path ? `https://image.tmdb.org/t/p/w342${item.poster_path}` : 'https://placehold.co/300x450/1a1a1a/666?text=No+Poster'
+  };
 }
 
 async function puppeteerFetch(url) {
   try {
     console.log(`Puppeteer fetching: ${url}`);
     const browser = await getBrowser();
-    console.log('Browser launched');
+    if (!browser) {
+      console.warn('Puppeteer not available, skipping fetch');
+      return '';
+    }
     const page = await browser.newPage();
     console.log('Page created');
     
@@ -458,7 +497,14 @@ app.get('/api/movies', async (req, res) => {
       }
     }
     console.log(`Movies page ${page}: html length = ${html?.length || 0}`);
-    const results = parseCatalog(html).filter(item => item.type === 'movie');
+    let results = parseCatalog(html).filter(item => item.type === 'movie');
+    
+    // Fallback to TMDB
+    if (results.length === 0) {
+      const tmdbData = await fetchTMDB('/movie/popular', { page });
+      results = tmdbData.results.map(i => transformTMDB(i, 'movie'));
+    }
+
     res.json({ success: true, results, totalPages: 2060, page: parseInt(page) });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
@@ -481,26 +527,47 @@ app.get('/api/tv', async (req, res) => {
       }
     }
     console.log(`TV page ${page}: html length = ${html?.length || 0}`);
-    const results = parseCatalog(html).filter(item => item.type === 'tv');
+    let results = parseCatalog(html).filter(item => item.type === 'tv');
+
+    // Fallback to TMDB
+    if (results.length === 0) {
+      const tmdbData = await fetchTMDB('/tv/popular', { page });
+      results = tmdbData.results.map(i => transformTMDB(i, 'tv'));
+    }
+
     res.json({ success: true, results, totalPages: 267, page: parseInt(page) });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
 
 app.get('/api/home', async (req, res) => {
   try {
-    let m, t;
+    let m_html, t_html;
     if (PROXY_URL) {
-      [m, t] = await Promise.all([
+      [m_html, t_html] = await Promise.all([
         curlFetchWithProxy(`${FLIXTOR}/movies`, PROXY_URL, { 'Referer': 'https://flixtor.to/' }), 
         curlFetchWithProxy(`${FLIXTOR}/tv-shows`, PROXY_URL, { 'Referer': 'https://flixtor.to/' })
       ]);
     } else {
-      [m, t] = await Promise.all([
+      [m_html, t_html] = await Promise.all([
         curlFetch(`${FLIXTOR}/movies`, { 'Referer': 'https://flixtor.to/' }), 
         curlFetch(`${FLIXTOR}/tv-shows`, { 'Referer': 'https://flixtor.to/' })
       ]);
     }
-    res.json({ success: true, movies: parseCatalog(m).filter(item => item.type === 'movie').slice(0, 12), tv: parseCatalog(t).filter(item => item.type === 'tv').slice(0, 12) });
+    
+    let movies = parseCatalog(m_html).filter(item => item.type === 'movie').slice(0, 12);
+    let tv = parseCatalog(t_html).filter(item => item.type === 'tv').slice(0, 12);
+
+    // Fallback to TMDB if Flixtor returns nothing
+    if (movies.length === 0) {
+      const tmdbData = await fetchTMDB('/movie/popular');
+      movies = tmdbData.results.map(i => transformTMDB(i, 'movie')).slice(0, 12);
+    }
+    if (tv.length === 0) {
+      const tmdbData = await fetchTMDB('/tv/popular');
+      tv = tmdbData.results.map(i => transformTMDB(i, 'tv')).slice(0, 12);
+    }
+
+    res.json({ success: true, movies, tv });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
 
