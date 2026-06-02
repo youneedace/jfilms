@@ -13,21 +13,22 @@ import AccountPage from './pages/AccountPage';
 import ServerFullModal from './components/ServerFullModal';
 import AdminPanel from './pages/AdminPanel';
 import LandingPage from './pages/LandingPage';
-import AIEditor from './pages/AIEditor';
+import ComingSoon from './pages/ComingSoon';
+import TimelineOverlay from './pages/TimelineOverlay';
 
 function AppContent({ serverFull, slotInfo, checkStatus }) {
   const location = useLocation();
   const isLanding = location.pathname === '/';
 
   return (
-    <div className="min-h-screen bg-[#050505]">
+    <div className="min-h-screen bg-[#0a0a0a] text-white selection:bg-white/10">
       {!isLanding && (
         <>
           <Navbar />
           <TopBar />
         </>
       )}
-      <div className={!isLanding ? "lg:pl-64 pt-20" : ""}>
+      <div className={!isLanding ? "pt-20 pb-24" : ""}>
         {serverFull && <ServerFullModal freeSlots={slotInfo.free} totalSlots={slotInfo.total} onRetry={checkStatus} />}
         <Routes>
           <Route path="/" element={<LandingPage />} />
@@ -35,6 +36,7 @@ function AppContent({ serverFull, slotInfo, checkStatus }) {
           <Route path="/search" element={<Search />} />
           <Route path="/movies" element={<Movies />} />
           <Route path="/tvshows" element={<TVShows />} />
+          <Route path="/coming-soon" element={<ComingSoon />} />
           <Route path="/watch/movie/:id" element={<Watch type="movie" />} />
           <Route path="/watch/tv/:id" element={<Watch type="tv" />} />
           <Route path="/watch/tv/:id/:season/:episode" element={<Watch type="tv" />} />
@@ -42,7 +44,7 @@ function AppContent({ serverFull, slotInfo, checkStatus }) {
           <Route path="/vip" element={<VIPPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/admin" element={<AdminPanel />} />
-          <Route path="/ai-editor" element={<AIEditor />} />
+          <Route path="/timeline" element={<TimelineOverlay />} />
         </Routes>
       </div>
     </div>
@@ -71,7 +73,14 @@ function App() {
 
   // Heartbeat — tells the server this visitor is still on the site
   useEffect(() => {
-    const sendHeartbeat = () => fetch('/api/heartbeat', { method: 'POST' }).catch(() => {});
+    const sendHeartbeat = () => {
+      const path = window.location.pathname;
+      fetch('/api/heartbeat', { 
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path })
+      }).catch(() => {});
+    };
     sendHeartbeat();
     const hb = setInterval(sendHeartbeat, 15000);
     const onVisibility = () => { if (document.visibilityState === 'visible') sendHeartbeat(); };

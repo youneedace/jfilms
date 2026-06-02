@@ -1,7 +1,13 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { Users, Eye, Crown, UserPlus, Server, Shield, Activity, RefreshCw, ToggleLeft, ToggleRight, Clock, Cookie, CheckCircle, XCircle } from 'lucide-react';
+import { Users, Eye, Crown, UserPlus, Server, Shield, Activity, RefreshCw, ToggleLeft, ToggleRight, Clock, Cookie, CheckCircle, XCircle, MessageCircle, Send, Image as ImageIcon, X as CloseIcon } from 'lucide-react';
+import { io } from 'socket.io-client';
+
+const socket = io(window.location.origin, {
+  transports: ['polling'],
+  reconnectionAttempts: 3
+});
 
 function AdminPanel() {
   const { user, loading: authLoading } = useAuth();
@@ -10,6 +16,14 @@ function AdminPanel() {
   const [users, setUsers] = useState([]);
   const [visitors, setVisitors] = useState([]);
   const [activity, setActivity] = useState([]);
+  const [chats, setChats] = useState([]);
+  const [selectedChat, setSelectedChat] = useState(null);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const messagesEndRef = useRef(null);
+  const fileInputRef = useRef(null);
   const [tab, setTab] = useState('overview');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -48,6 +62,105 @@ function AdminPanel() {
     setActivity(data.activity || []);
   };
 
+  const fetchTickets = async () => {
+    const res = await fetch('/api/support/tickets', { headers });
+    const data = await res.json();
+    setTickets(data.tickets || []);
+  };
+
+  const fetchChats = async () => {
+    const res = await fetch('/api/support/chats', { headers });
+    const data = await res.json();
+    setChats(data.chats || []);
+  };
+
+  const loadChatMessages = async (chatId) => {
+    const res = await fetch(`/api/support/chat/${chatId}`, { headers });
+    const data = await res.json();
+    if (data.success) {
+      setChatMessages(data.messages);
+      setSelectedChat(chatId);
+      socket.emit('join-chat', chatId);
+      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+    }
+  };
+
+  const sendAdminMessage = async () => {
+    if (!message.trim() || !selectedChat) return;
+    setSending(true);
+    try {
+      const res = await fetch(`/api/support/chat/${selectedChat}/admin-message`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ message })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setChatMessages(prev => [...prev, data.message]);
+        setMessage('');
+        setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+      }
+    } catch (e) {
+      console.error('Failed to send message');
+    }
+    setSending(false);
+  };
+
+  const handleAdminImageUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('image', file);
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetch(`/api/support/chat/${selectedChat}/admin-message`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ imageUrl: data.imageUrl })
+        });
+      }
+    } catch (e) {
+      console.error('Failed to upload image');
+    }
+    setUploading(false);
+  };
+
+  const closeChat = () => {
+    setSelectedChat(null);
+    setChatMessages([]);
+    if (selectedChat) socket.emit('leave-chat', selectedChat);
+  };
+
+  useEffect(() => {
+    let interval;
+    socket.on('new-message', (msg) => {
+      if (selectedChat && msg.chat_id === selectedChat) {
+        setChatMessages(prev => [...prev, msg]);
+        setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+      }
+    });
+    
+    // Polling fallback for when WebSocket doesn't work
+    if (selectedChat) {
+      interval = setInterval(() => {
+        loadChatMessages(selectedChat);
+      }, 3000);
+    }
+    
+    return () => {
+      socket.off('new-message');
+      if (interval) clearInterval(interval);
+      if (selectedChat) socket.emit('leave-chat', selectedChat);
+    };
+  }, [selectedChat]);
+
   useEffect(() => {
     if (authLoading) return;
     if (!user) { navigate('/login'); return; }
@@ -60,6 +173,7 @@ function AdminPanel() {
     if (tab === 'users') fetchUsers();
     if (tab === 'visitors') fetchVisitors();
     if (tab === 'activity') fetchActivity();
+    if (tab === 'support') fetchChats();
   }, [tab]);
 
   const toggleServer = async () => {
@@ -100,6 +214,14 @@ function AdminPanel() {
     }
   };
 
+  const respondToTicket = async (ticketId) => {
+    const response = responses[ticketId];
+    if (!response.trim()) return;
+    await fetch('/api/support/respond', { method: 'POST', headers, body: JSON.stringify({ ticketId, response }) });
+    setResponses({ ...responses, [ticketId]: '' });
+    fetchTickets();
+  };
+
   const timeAgo = (ts) => {
     const s = Math.floor((Date.now() - ts) / 1000);
     if (s < 60) return `${s}s ago`;
@@ -120,7 +242,7 @@ function AdminPanel() {
     { id: 'overview', label: 'Overview', icon: Activity },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'visitors', label: 'Live Visitors', icon: Eye },
-    { id: 'activity', label: 'Activity Log', icon: Clock },
+    { id: 'support', label: 'Support', icon: MessageCircle },
     { id: 'cookies', label: 'Cookies', icon: Cookie },
   ];
 
@@ -304,6 +426,114 @@ function AdminPanel() {
                 <div className="px-4 py-8 text-center text-gray-500">No activity yet</div>
               )}
             </div>
+          </div>
+        )}
+
+        {/* Support Chats Tab */}
+        {tab === 'support' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {/* Chat List */}
+            <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+              <div className="p-4 border-b border-gray-800 flex items-center justify-between">
+                <h2 className="font-semibold">Chats ({chats.length})</h2>
+                <button onClick={fetchChats} className="text-xs text-gray-400 hover:text-white"><RefreshCw size={14} /></button>
+              </div>
+              <div className="divide-y divide-gray-800/50 max-h-[600px] overflow-y-auto">
+                {chats.map((chat) => (
+                  <div 
+                    key={chat.id}
+                    onClick={() => loadChatMessages(chat.id)}
+                    className={`p-4 cursor-pointer hover:bg-gray-800 transition ${selectedChat === chat.id ? 'bg-gray-800' : ''}`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-sm text-white font-medium">{chat.user_email}</span>
+                      <span className={`text-xs font-bold px-2 py-0.5 rounded ${chat.status === 'open' ? 'bg-green-500/20 text-green-400' : 'bg-gray-500/20 text-gray-400'}`}>
+                        {chat.status.toUpperCase()}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500 truncate">{chat.last_message || 'No messages yet'}</p>
+                    <p className="text-xs text-gray-600 mt-1">{chat.message_count} messages</p>
+                  </div>
+                ))}
+                {chats.length === 0 && (
+                  <div className="px-4 py-8 text-center text-gray-500">No active chats</div>
+                )}
+              </div>
+            </div>
+
+            {/* Chat View */}
+            {selectedChat && (
+              <div className="lg:col-span-2 bg-gray-900 border border-gray-800 rounded-xl overflow-hidden flex flex-col h-[600px]">
+                <div className="p-4 border-b border-gray-800 flex items-center justify-between">
+                  <h2 className="font-semibold">Chat #{selectedChat}</h2>
+                  <button onClick={closeChat} className="text-gray-400 hover:text-white"><CloseIcon size={20} /></button>
+                </div>
+                
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                  {chatMessages.map((msg, i) => (
+                    <div key={i} className={`flex ${msg.sender_type === 'user' ? 'justify-start' : 'justify-end'}`}>
+                      <div className={`max-w-[70%] rounded-2xl p-3 ${
+                        msg.sender_type === 'user' 
+                          ? 'bg-gray-800 text-white' 
+                          : 'bg-primary text-white'
+                      }`}>
+                        <p className="text-xs opacity-60 mb-1">{msg.sender_type === 'user' ? msg.sender_email : 'You'}</p>
+                        {msg.message && <p className="text-sm">{msg.message}</p>}
+                        {msg.image_url && (
+                          <img src={msg.image_url} alt="Uploaded" className="mt-2 rounded-lg max-w-full" />
+                        )}
+                        <p className="text-xs opacity-60 mt-1">
+                          {new Date(msg.timestamp * 1000).toLocaleTimeString()}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                  <div ref={messagesEndRef} />
+                </div>
+                
+                <div className="p-4 border-t border-gray-800">
+                  <div className="flex gap-2">
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleAdminImageUpload}
+                      accept="image/*"
+                      className="hidden"
+                    />
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={uploading}
+                      className="p-3 bg-gray-800 hover:bg-gray-700 text-white rounded-lg transition disabled:opacity-50"
+                    >
+                      <ImageIcon size={20} />
+                    </button>
+                    <input
+                      type="text"
+                      value={message}
+                      onChange={e => setMessage(e.target.value)}
+                      onKeyPress={e => e.key === 'Enter' && sendAdminMessage()}
+                      placeholder="Type a message..."
+                      className="flex-1 bg-gray-800 border border-gray-700 text-white rounded-lg px-4 py-3 focus:outline-none focus:border-primary"
+                      disabled={sending || uploading}
+                    />
+                    <button
+                      onClick={sendAdminMessage}
+                      disabled={sending || uploading || !message.trim()}
+                      className="p-3 bg-primary hover:bg-primary/90 text-white rounded-lg transition disabled:opacity-50"
+                    >
+                      <Send size={20} />
+                    </button>
+                  </div>
+                  {uploading && <p className="text-xs text-gray-400 mt-2">Uploading image...</p>}
+                </div>
+              </div>
+            )}
+
+            {!selectedChat && (
+              <div className="lg:col-span-2 bg-gray-900 border border-gray-800 rounded-xl flex items-center justify-center h-[600px]">
+                <p className="text-gray-500">Select a chat to view messages</p>
+              </div>
+            )}
           </div>
         )}
 

@@ -37,27 +37,27 @@ function AccountPage() {
   };
 
   return (
-    <div className="min-h-screen bg-dark py-12 px-4">
+    <div className="min-h-screen bg-[#0a0a0a] py-12 px-4">
       <div className="max-w-xl mx-auto">
         {didPurchase && (
-          <div className="flex items-center gap-3 bg-green-500/10 border border-green-500/30 text-green-400 px-4 py-3 rounded-xl mb-6">
+          <div className="flex items-center gap-3 bg-white/5 border border-white/10 text-white px-4 py-3 rounded-xl mb-6">
             <CheckCircle size={20} />
             <span className="font-semibold">Payment successful! Your VIP has been activated.</span>
           </div>
         )}
 
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 mb-4">
+        <div className="bg-[#121212] border border-white/10 rounded-xl p-6 mb-4">
           <div className="flex items-center gap-3 mb-6">
-            <div className="bg-primary/20 p-3 rounded-full">
-              <User className="text-primary" size={22} />
+            <div className="bg-white/5 p-3 rounded-full border border-white/5">
+              <User className="text-white" size={22} />
             </div>
             <div>
               <p className="text-white font-bold text-lg">{user.email}</p>
-              <p className="text-gray-500 text-sm">JFilms Account</p>
+              <p className="text-gray-500 text-sm font-medium tracking-wide uppercase text-[10px]">JFilms Account</p>
             </div>
           </div>
 
-          <div className={`rounded-xl p-5 border ${isVip() ? 'bg-yellow-400/10 border-yellow-400/30' : 'bg-gray-800 border-gray-700'}`}>
+          <div className={`rounded-xl p-5 border ${isVip() ? 'bg-yellow-400/5 border-yellow-400/20' : 'bg-white/5 border-white/10'}`}>
             <div className="flex items-center gap-2 mb-2">
               <Crown size={18} className={isVip() ? 'text-yellow-400' : 'text-gray-500'} />
               <span className={`font-bold ${isVip() ? 'text-yellow-400' : 'text-gray-400'}`}>
@@ -83,7 +83,7 @@ function AccountPage() {
         </div>
 
         {isVip() && (
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 mb-4">
+          <div className="bg-[#121212] border border-white/10 rounded-xl p-4 mb-4">
             <Link to="/vip" className="flex items-center justify-between text-gray-300 hover:text-white transition text-sm">
               <span className="flex items-center gap-2"><Crown size={14} className="text-yellow-400" /> Extend VIP</span>
               <span className="text-gray-600">→</span>
@@ -93,28 +93,28 @@ function AccountPage() {
 
         {/* Watch History */}
         {history.length > 0 && (
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 mb-4">
-            <h3 className="text-white font-semibold text-sm mb-3 flex items-center gap-2"><Clock size={16} /> Watch History</h3>
-            <div className="space-y-2 max-h-64 overflow-y-auto">
+          <div className="bg-[#121212] border border-white/10 rounded-xl p-4 mb-4">
+            <h3 className="text-white font-black uppercase tracking-widest text-[10px] mb-4 flex items-center gap-2 px-2"><Clock size={14} /> Watch History</h3>
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-2 custom-scrollbar">
               {history.slice(0, 20).map(item => (
                 <Link key={`${item.content_type}-${item.content_id}`}
                   to={`/watch/${item.content_type}/${item.content_id}`}
                   state={{ title: item.title, poster: item.poster, year: item.year }}
-                  className="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-800 transition">
+                  className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 border border-transparent hover:border-white/5 transition-all">
                   {item.poster ? (
-                    <img src={item.poster} alt="" className="w-10 h-14 object-cover rounded" />
+                    <img src={item.poster} alt="" className="w-10 h-14 object-cover rounded shadow-lg" />
                   ) : (
-                    <div className="w-10 h-14 bg-gray-700 rounded" />
+                    <div className="w-10 h-14 bg-white/5 rounded" />
                   )}
                   <div className="flex-1 min-w-0">
-                    <p className="text-white text-sm truncate">{item.title}</p>
-                    <p className="text-gray-500 text-xs">
+                    <p className="text-white text-sm font-bold truncate">{item.title}</p>
+                    <p className="text-gray-500 text-[10px] font-bold uppercase tracking-wide">
                       {item.content_type === 'tv' && item.season ? `S${item.season} E${item.episode} · ` : ''}
                       {formatTime(item.progress)} / {formatTime(item.duration)}
                     </p>
                   </div>
-                  <div className="w-16 h-1.5 bg-gray-700 rounded-full overflow-hidden flex-shrink-0">
-                    <div className="h-full bg-primary rounded-full" style={{ width: `${item.duration ? Math.min((item.progress / item.duration) * 100, 100) : 0}%` }} />
+                  <div className="w-16 h-1 bg-white/5 rounded-full overflow-hidden flex-shrink-0">
+                    <div className="h-full bg-white rounded-full shadow-[0_0_10px_rgba(255,255,255,0.4)]" style={{ width: `${item.duration ? Math.min((item.progress / item.duration) * 100, 100) : 0}%` }} />
                   </div>
                 </Link>
               ))}
@@ -123,7 +123,7 @@ function AccountPage() {
         )}
 
         <button onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 bg-gray-900 border border-gray-800 hover:border-red-500/50 text-gray-400 hover:text-red-400 py-3 rounded-xl text-sm font-medium transition">
+          className="w-full flex items-center justify-center gap-2 bg-[#121212] border border-white/10 hover:border-red-500/50 text-gray-400 hover:text-red-400 py-3 rounded-xl text-sm font-medium transition shadow-lg">
           <LogOut size={16} /> Sign Out
         </button>
       </div>

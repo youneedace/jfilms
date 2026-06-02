@@ -14,7 +14,7 @@ const RATINGS = ['all','5','6','7','8','9'];
 const currentYear = new Date().getFullYear();
 const YEARS = ['all', ...Array.from({ length: currentYear - 1899 }, (_, i) => String(currentYear - i))];
 
-const SELECT_CLS = 'bg-[#1a1a1a] border border-white/5 text-gray-300 text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer transition-all';
+const SELECT_CLS = 'bg-[#121212] border border-white/5 text-gray-300 text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:ring-1 focus:ring-white/20 cursor-pointer transition-all';
 
 function TVShows() {
   const [items, setItems] = useState([]);
@@ -54,12 +54,12 @@ function TVShows() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-8 lg:mb-10 gap-6">
           <h1 className="text-3xl lg:text-4xl font-black text-white tracking-tighter uppercase">TV Shows</h1>
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-             <div className="flex items-center gap-2 p-1 bg-[#1a1a1a] rounded-full overflow-x-auto scrollbar-hide max-w-full">
+             <div className="flex items-center gap-2 p-1 bg-[#121212] rounded-full overflow-x-auto scrollbar-hide max-w-full border border-white/5">
               {SORTS.map(s => (
                 <button key={s.key} onClick={() => handleSort(s.key)}
                   className={`whitespace-nowrap px-5 lg:px-6 py-2 rounded-full text-xs lg:text-sm font-bold transition-all duration-300 ${
                     sort === s.key 
-                      ? 'bg-white text-black shadow-lg' 
+                      ? 'bg-white text-black shadow-lg shadow-white/10' 
                       : 'text-gray-500 hover:text-white'
                   }`}>
                   {s.label}
@@ -67,14 +67,14 @@ function TVShows() {
               ))}
             </div>
             <button onClick={() => setShowFilters(v => !v)}
-              className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-all border border-white/5 ${showFilters || hasFilters ? 'bg-primary text-white shadow-lg shadow-primary/20' : 'bg-[#1a1a1a] text-gray-400 hover:text-white'}`}>
+              className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-all border border-white/10 ${showFilters || hasFilters ? 'bg-white text-black shadow-lg shadow-white/20' : 'bg-[#121212] text-gray-400 hover:text-white'}`}>
               <SlidersHorizontal size={16} /> Filters {hasFilters && '•'}
             </button>
           </div>
         </div>
 
         {showFilters && (
-          <div className="bg-[#1a1a1a] border border-white/5 rounded-2xl lg:rounded-3xl p-6 lg:p-8 mb-10 flex flex-wrap gap-4 lg:gap-6 items-end animate-in slide-in-from-top-4 duration-500">
+          <div className="bg-[#121212] border border-white/10 rounded-2xl lg:rounded-3xl p-6 lg:p-8 mb-10 flex flex-wrap gap-4 lg:gap-6 items-end animate-in slide-in-from-top-4 duration-500">
             <div className="flex flex-col gap-2 flex-1 min-w-[140px] lg:min-w-[200px]">
               <label className="text-gray-500 text-[10px] font-black uppercase tracking-widest pl-2">Genre</label>
               <select value={genre} onChange={e => { setGenre(e.target.value); setPage(1); }} className={SELECT_CLS}>
@@ -111,14 +111,14 @@ function TVShows() {
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
             {Array.from({ length: 18 }).map((_, i) => (
               <div key={i} className="space-y-3">
-                <div className="aspect-[2/3] bg-[#1a1a1a] rounded-2xl animate-pulse" />
-                <div className="h-4 bg-[#1a1a1a] rounded-full w-2/3 animate-pulse" />
-                <div className="h-3 bg-[#1a1a1a] rounded-full w-1/3 animate-pulse" />
+                <div className="aspect-[2/3] bg-[#121212] rounded-2xl animate-pulse" />
+                <div className="h-4 bg-[#121212] rounded-full w-2/3 animate-pulse" />
+                <div className="h-3 bg-[#121212] rounded-full w-1/3 animate-pulse" />
               </div>
             ))}
           </div>
         ) : items.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-40 bg-[#1a1a1a] rounded-[3rem] border border-white/5">
+          <div className="flex flex-col items-center justify-center py-40 bg-[#121212] rounded-[3rem] border border-white/5">
             <span className="text-gray-500 text-lg font-medium">No results found. Try adjusting your filters.</span>
           </div>
         ) : (
@@ -132,7 +132,7 @@ function TVShows() {
           <div className="flex items-center justify-center gap-6 mt-16">
             <button onClick={() => { setPage(p => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }} 
               disabled={page === 1}
-              className="w-12 h-12 rounded-full flex items-center justify-center bg-[#1a1a1a] border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all">
+              className="w-12 h-12 rounded-full flex items-center justify-center bg-[#121212] border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all">
               <ChevronLeft size={24} />
             </button>
             <div className="flex items-center gap-2">
@@ -142,7 +142,7 @@ function TVShows() {
             </div>
             <button onClick={() => { setPage(p => Math.min(totalPages, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }} 
               disabled={page === totalPages}
-              className="w-12 h-12 rounded-full flex items-center justify-center bg-[#1a1a1a] border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all">
+              className="w-12 h-12 rounded-full flex items-center justify-center bg-[#121212] border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all">
               <ChevronRight size={24} />
             </button>
           </div>

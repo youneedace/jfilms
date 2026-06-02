@@ -7,11 +7,11 @@ export default {
   theme: {
     extend: {
       colors: {
-        primary: '#00b4d8',
-        primaryDark: '#0096b4',
-        dark: '#111111',
-        darkGray: '#1a1a1a',
-        card: '#1e1e1e',
+        primary: '#ffffff',
+        primaryDark: '#e5e5e5',
+        dark: '#0a0a0a',
+        darkGray: '#121212',
+        card: '#181818',
       },
     },
   },

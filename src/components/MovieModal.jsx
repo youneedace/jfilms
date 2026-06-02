@@ -32,6 +32,9 @@ function MovieModal({ movie, onClose }) {
   const watchPath = movie.type === 'tv' ? `/watch/tv/${movie.id}` : `/watch/movie/${movie.id}`;
   const trailerUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${movie.title} ${movie.year || ''} official trailer`)}`;
 
+  // Use isReleased from API info if available, otherwise fallback to true (allow checking)
+  const isReleased = info ? info.isReleased : true;
+
   const handleWatch = () => {
     navigate(watchPath, { state: { title: movie.title, year: movie.year, rating: movie.rating, poster: movie.poster } });
     onClose();
@@ -44,30 +47,27 @@ function MovieModal({ movie, onClose }) {
         className="relative bg-[#0a0a0a] rounded-[2.5rem] overflow-hidden max-w-4xl w-full shadow-2xl border border-white/5 max-h-[90vh] flex flex-col md:flex-row animate-in zoom-in-95 duration-300"
         onClick={e => e.stopPropagation()}
       >
-        {/* Close */}
         <button onClick={onClose}
           className="absolute top-6 right-6 z-20 bg-white/5 hover:bg-white/10 text-white p-2.5 rounded-full transition-all border border-white/10 backdrop-blur-md">
           <X size={20} />
         </button>
 
-        {/* Poster Column */}
         <div className="w-full md:w-80 flex-shrink-0 relative hidden md:block">
           <img src={movie.poster} alt={movie.title}
             className="w-full h-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-r from-transparent to-[#0a0a0a]" />
         </div>
 
-        {/* Content Column */}
         <div className="flex-1 p-8 md:p-12 overflow-y-auto flex flex-col">
           <div className="space-y-6">
             <div>
               <div className="flex items-center gap-3 mb-4">
-                <span className="bg-primary/10 text-primary text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border border-primary/20">
+                <span className="bg-white/5 text-white/80 text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border border-white/10">
                    {movie.type === 'tv' ? 'TV Show' : 'Movie'}
                 </span>
-                {info?.country && (
-                  <span className="text-gray-500 text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5">
-                    <Globe size={12} /> {info.country}
+                {!isReleased && (
+                  <span className="bg-yellow-400/10 text-yellow-400 text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border border-yellow-400/20 flex items-center gap-1.5">
+                    <Calendar size={12} /> Coming Soon
                   </span>
                 )}
               </div>
@@ -108,11 +108,11 @@ function MovieModal({ movie, onClose }) {
 
           <div className="mt-auto pt-12 flex flex-wrap gap-4">
             <button onClick={handleWatch}
-              className="flex-1 min-w-[180px] flex items-center justify-center gap-3 bg-primary hover:bg-teal-600 text-white font-black uppercase tracking-widest py-5 rounded-full transition-all transform hover:scale-105 shadow-xl shadow-primary/20">
-              <Play size={20} className="fill-white" /> Watch Now
+              className="flex-1 min-w-[180px] flex items-center justify-center gap-3 bg-white hover:bg-white/95 text-black font-black uppercase tracking-widest py-4 rounded-full transition-all transform hover:scale-[1.03] active:scale-95 shadow-[0_4px_20px_rgba(255,255,255,0.15)]">
+              <Play size={20} className="fill-black stroke-black text-black" /> {isReleased ? 'Watch Now' : 'Check Server'}
             </button>
             <a href={trailerUrl} target="_blank" rel="noopener noreferrer"
-              className="flex items-center justify-center gap-3 bg-white/5 hover:bg-white/10 text-white font-black uppercase tracking-widest px-8 py-5 rounded-full transition-all border border-white/10 backdrop-blur-md">
+              className="flex items-center justify-center gap-3 bg-white/5 hover:bg-white/10 text-white font-black uppercase tracking-widest px-8 py-4 rounded-full transition-all border border-white/10 backdrop-blur-md">
               <Video size={20} /> Trailer
             </a>
           </div>

@@ -1,0 +1,6 @@
+tunnel: eyJhIjoiN2YxMjU4OTk3Yzg5NDhjNzIwNjg2NjRjOTIwYzAyMGUiLCJ0IjoiMDVmZmVjMjUtMzVjMi00NzU3LThmM2QtYTY2NGM4ZTg4OTk3IiwicyI6ImNkdWtHWUVGTlorM1V5VWtIbzBGQkNhWmRVQ09ab2l2eVdENGtkQWNUZGc9In0=
+
+ingress:
+  - hostname: jfilms.net
+    service: http://localhost:5173
+  - service: http_status:404

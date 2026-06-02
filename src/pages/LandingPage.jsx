@@ -3,21 +3,21 @@ import { Play, Download, Zap, Shield, Star, Monitor, Smartphone, Crown } from 'l
 
 function LandingPage() {
   return (
-    <div className="min-h-screen bg-dark">
+    <div className="min-h-screen bg-[#0a0a0a]">
       {/* Hero Section */}
       <section className="relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-b from-primary/5 via-transparent to-dark" />
+        <div className="absolute inset-0 bg-gradient-to-b from-white/5 via-transparent to-[#0a0a0a]" />
         <div className="relative max-w-6xl mx-auto px-4 pt-24 pb-20 text-center">
           <h1 className="text-4xl md:text-6xl font-bold text-white mb-6 leading-tight">
             Watch Movies & TV Shows<br />
-            <span className="text-primary">Free in HD</span>
+            <span className="text-white">Free in HD</span>
           </h1>
           <p className="text-gray-400 text-lg md:text-xl max-w-2xl mx-auto mb-8">
             Stream thousands of movies and TV shows instantly. No ads, no pop-ups, no redirects. 
             Just press play and enjoy in full HD quality.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link to="/home" className="bg-primary hover:bg-teal-600 text-white font-bold px-8 py-3.5 rounded-xl text-lg transition flex items-center gap-2 shadow-lg shadow-primary/20">
+            <Link to="/home" className="bg-white/10 hover:bg-white/20 text-white font-bold px-8 py-3.5 rounded-xl text-lg transition flex items-center gap-2 border border-white/20 hover:border-white/60 hover:shadow-[0_0_20px_rgba(255,255,255,0.2)]">
               <Play size={20} fill="white" /> Start Watching Free
             </Link>
             <Link to="/vip" className="bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 font-bold px-8 py-3.5 rounded-xl text-lg transition hover:bg-yellow-400/20 flex items-center gap-2">
@@ -34,12 +34,12 @@ function LandingPage() {
           Why People Choose JFilms
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <FeatureCard icon={<Zap className="text-primary" size={28} />} title="Instant Streaming" desc="No buffering, no waiting. Hit play and watch immediately in up to 1080p HD quality." />
-          <FeatureCard icon={<Shield className="text-green-400" size={28} />} title="Zero Ads & Pop-ups" desc="No annoying ads, no redirects, no malware. Just a clean, safe streaming experience." />
+          <FeatureCard icon={<Zap className="text-white" size={28} />} title="Instant Streaming" desc="No buffering, no waiting. Hit play and watch immediately in up to 1080p HD quality." />
+          <FeatureCard icon={<Shield className="text-white" size={28} />} title="Zero Ads & Pop-ups" desc="No annoying ads, no redirects, no malware. Just a clean, safe streaming experience." />
           <FeatureCard icon={<Download className="text-yellow-400" size={28} />} title="Download for Offline" desc="VIP members can download any movie or episode as MP4 to watch offline anywhere." />
-          <FeatureCard icon={<Star className="text-purple-400" size={28} />} title="Huge Library" desc="Thousands of movies and TV shows updated daily. From new releases to timeless classics." />
-          <FeatureCard icon={<Monitor className="text-blue-400" size={28} />} title="Quality Selector" desc="Choose your streaming quality — 480p, 720p, or 1080p. You're in control." />
-          <FeatureCard icon={<Smartphone className="text-pink-400" size={28} />} title="Works Everywhere" desc="Watch on desktop, tablet, or phone. Fully responsive design that works on any device." />
+          <FeatureCard icon={<Star className="text-white" size={28} />} title="Huge Library" desc="Thousands of movies and TV shows updated daily. From new releases to timeless classics." />
+          <FeatureCard icon={<Monitor className="text-white" size={28} />} title="Quality Selector" desc="Choose your streaming quality — 480p, 720p, or 1080p. You're in control." />
+          <FeatureCard icon={<Smartphone className="text-white" size={28} />} title="Works Everywhere" desc="Watch on desktop, tablet, or phone. Fully responsive design that works on any device." />
         </div>
       </section>
 
@@ -48,12 +48,12 @@ function LandingPage() {
         <h2 className="text-2xl md:text-3xl font-bold text-white text-center mb-10">
           JFilms vs Other Streaming Sites
         </h2>
-        <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
+        <div className="bg-[#121212] border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-gray-800">
+              <tr className="border-b border-white/5">
                 <th className="text-left text-gray-400 px-6 py-4 font-medium">Feature</th>
-                <th className="text-center text-primary px-4 py-4 font-bold">JFilms</th>
+                <th className="text-center text-white px-4 py-4 font-bold uppercase tracking-widest text-[10px]">JFilms</th>
                 <th className="text-center text-gray-500 px-4 py-4 font-medium">Others</th>
               </tr>
             </thead>
@@ -90,7 +90,7 @@ function LandingPage() {
       <section className="max-w-4xl mx-auto px-4 py-16 text-center">
         <h2 className="text-3xl font-bold text-white mb-4">Ready to Watch?</h2>
         <p className="text-gray-400 mb-8">Join thousands of users streaming movies and shows every day.</p>
-        <Link to="/home" className="bg-primary hover:bg-teal-600 text-white font-bold px-10 py-4 rounded-xl text-lg transition inline-flex items-center gap-2 shadow-lg shadow-primary/20">
+        <Link to="/home" className="bg-white/10 hover:bg-white/20 text-white font-bold px-10 py-4 rounded-xl text-lg transition inline-flex items-center gap-2 border border-white/20 hover:border-white/60 hover:shadow-[0_0_20px_rgba(255,255,255,0.2)]">
           <Play size={20} fill="white" /> Browse Movies & Shows
         </Link>
       </section>
@@ -112,7 +112,7 @@ function LandingPage() {
 
 function FeatureCard({ icon, title, desc }) {
   return (
-    <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 hover:border-gray-700 transition">
+    <div className="bg-[#121212] border border-white/5 rounded-xl p-6 hover:border-white/20 transition shadow-lg">
       <div className="mb-4">{icon}</div>
       <h3 className="text-white font-semibold text-lg mb-2">{title}</h3>
       <p className="text-gray-400 text-sm leading-relaxed">{desc}</p>
@@ -122,18 +122,18 @@ function FeatureCard({ icon, title, desc }) {
 
 function CompareRow({ feature, us, them }) {
   return (
-    <tr className="border-b border-gray-800/50 last:border-0">
+    <tr className="border-b border-white/5 last:border-0">
       <td className="px-6 py-3 text-gray-300">{feature}</td>
-      <td className="px-4 py-3 text-center text-green-400 font-medium">{us}</td>
-      <td className="px-4 py-3 text-center text-gray-500">{them}</td>
+      <td className="px-4 py-3 text-center text-white font-black">{us}</td>
+      <td className="px-4 py-3 text-center text-gray-600">{them}</td>
     </tr>
   );
 }
 
 function FAQ({ q, a }) {
   return (
-    <details className="bg-gray-900 border border-gray-800 rounded-xl group">
-      <summary className="px-5 py-4 cursor-pointer text-white font-medium text-sm hover:text-primary transition list-none flex items-center justify-between">
+    <details className="bg-[#121212] border border-white/5 rounded-xl group">
+      <summary className="px-5 py-4 cursor-pointer text-white font-medium text-sm hover:text-white transition list-none flex items-center justify-between">
         {q}
         <span className="text-gray-500 group-open:rotate-45 transition-transform text-lg">+</span>
       </summary>

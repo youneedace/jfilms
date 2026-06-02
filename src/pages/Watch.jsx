@@ -1,6 +1,6 @@
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { ArrowLeft, Star, AlertCircle, Loader, Crown, ServerCrash, Users, Plus, Check, Download, MessageCircle, Send, Trash2, Video, Play, Info, PictureInPicture2 } from 'lucide-react';
+import { ArrowLeft, Star, AlertCircle, Loader, Crown, ServerCrash, Users, Plus, Check, Download, Video, Play, Info, Maximize2, X } from 'lucide-react';
 import Hls from 'hls.js';
 import { useAuth } from '../context/AuthContext';
 import MovieCard from '../components/MovieCard';
@@ -18,13 +18,15 @@ function Watch({ type }) {
   const season = parseInt(urlSeason) || 1;
   const episode = parseInt(urlEpisode) || 1;
 
-  const { getToken, user, isVip, watchHistory, refreshHistory } = useAuth();
+  const { getToken, user, loading: authLoading, isVip, watchHistory, refreshHistory } = useAuth();
   const [downloading, setDownloading] = useState(false);
   const [info, setInfo] = useState({ 
-    title: state.title, 
-    year: state.year, 
-    rating: state.rating, 
-    poster: state.poster,
+    title: state?.title || '', 
+    year: state?.year || '', 
+    rating: state?.rating || '', 
+    poster: state?.poster || '',
+    backdrop: state?.backdrop || null,
+    tmdbId: null,
     description: '',
     country: '',
     genres: [],
@@ -44,8 +46,8 @@ function Watch({ type }) {
     return history ? Math.min((history.progress / history.duration) * 100, 100) : 0;
   };
 
-  // Fetch Full Info (Description, Country, etc.)
   useEffect(() => {
+    if (!id) return;
     fetch(`/api/info/${type}/${id}`)
       .then(r => r.json())
       .then(d => {
@@ -54,6 +56,7 @@ function Watch({ type }) {
             ...prev, 
             description: d.description, 
             country: d.country,
+            tmdbId: d.tmdbId,
             genres: d.genres || [],
             seasons: d.seasons || prev.seasons,
             episodes: d.episodes || prev.episodes,
@@ -61,15 +64,24 @@ function Watch({ type }) {
             maxEpisodesPerSeason: d.maxEpisodesPerSeason || {},
             title: d.title || prev.title,
             year: d.year || prev.year,
-            rating: d.rating || prev.rating
+            rating: d.rating || prev.rating,
+            backdrop: d.backdrop || prev.backdrop,
+            runtime: d.runtime || 0
           }));
+          setIsReleased(d.isReleased !== false);
+          setDescription(d.description || '');
         }
       })
       .catch(console.error);
   }, [id, type]);
 
   const [source, setSource] = useState(null);
+  const [isEmbed, setIsEmbed] = useState(false);
+  const [servers, setServers] = useState([]);
+  const [currentServerIndex, setCurrentServerIndex] = useState(0);
   const [quality, setQuality] = useState(null);
+  const [isReleased, setIsReleased] = useState(true);
+  const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(true);
   const [vipOnly, setVipOnly] = useState(false);
   const [vipErrorMessage, setVipErrorMessage] = useState('This content requires a VIP subscription.');
@@ -84,7 +96,13 @@ function Watch({ type }) {
   const [selectedReaction, setSelectedReaction] = useState('');
   const [selectedMovie, setSelectedMovie] = useState(null);
   const [tracks, setTracks] = useState([]);
+  const [subtitles, setSubtitles] = useState([]);
+  const [selectedSubtitle, setSelectedSubtitle] = useState(null);
   const [expandedSeason, setExpandedSeason] = useState(season);
+  const [loopKey, setLoopKey] = useState(0);
+  const [isMobileFullscreen, setIsMobileFullscreen] = useState(false);
+  const [useFluidPlayer, setUseFluidPlayer] = useState(false); // Toggle for testing Fluid Player
+  const fluidPlayerRef = useRef(null); // Ref for Fluid Player video element
 
   // Preview mode: ?preview=full forces the server-full screen
   const preview = new URLSearchParams(location.search).get('preview');
@@ -92,6 +110,7 @@ function Watch({ type }) {
   const abortControllerRef = useRef(null);
 
   const fetchSource = async (s = season, e = episode) => {
+    if (authLoading) return;
     if (preview === 'full') { setLoading(false); setServerFull(true); return; }
     
     // Abort any pending requests
@@ -102,48 +121,120 @@ function Watch({ type }) {
     setVipOnly(false);
     setServerFull(false);
     setError(null);
-    setSource(null); // Clear source immediately
+    setSource(null);
     
-    try {
-      console.log(`[Watch] Fetching source for ${id} S${s}E${e}...`);
-      const epid = info.episodeMap ? info.episodeMap[`${s}-${e}`] : null;
-      const params = { ...(type === 'tv' ? { season: s, episode: e } : {}), ...(state.year ? { year: state.year } : {}) };
-      if (epid) {
-        params.epid = epid;
-      }
+    const token = getToken();
+    const userInfo = token ? JSON.parse(atob(token.split('.')[1])) : null;
+
+    // Check if content is older than 6 months
+    if (info.year) {
+      const releaseYear = parseInt(info.year);
+      const currentYear = new Date().getFullYear();
+      const currentMonth = new Date().getMonth();
       
-      const qs = new URLSearchParams(params);
-      const token = getToken();
+      // If the movie is from a previous year, or more than 6 months old in current year
+      const isOldContent = (currentYear - releaseYear > 1) || 
+                          (currentYear - releaseYear === 1 && currentMonth > 0) ||
+                          (currentYear === releaseYear && false); // Not possible if we only check year
+
+      if (releaseYear < currentYear || (releaseYear === currentYear && currentMonth > 6)) {
+        if (!isVip()) {
+          setVipOnly(true);
+          setVipErrorMessage('Content older than 6 months requires VIP access to support server costs.');
+          setRequiresLogin(!user);
+          setLoading(false);
+          return;
+        }
+      }
+    }
+
+    try {
+      console.log(`[Watch] Fetching source for TMDB ID ${id} S${s}E${e}...`);
+      const qs = new URLSearchParams({ season: s, episode: e });
       const res = await fetch(`/api/source/${type}/${id}?${qs}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         signal: abortControllerRef.current.signal
       });
       const data = await res.json();
-      console.log(`[Watch] Backend response:`, data);
-      if (data.serverFull) { setServerFull(true); return; }
-      if (data.vipOnly) { setVipOnly(true); setRequiresLogin(!!data.requiresLogin); setVipErrorMessage(data.error || 'This content requires a VIP subscription.'); console.log(`[Watch] VIP error message set to: ${data.error}`); return; }
+      
       if (data.success && data.data?.file) {
         console.log(`[Watch] Source loaded successfully!`);
-        setTracks(data.data.tracks || []);
-        setQuality(data.data.bestQuality || null);
+        setServers(data.data.servers || []);
+        setCurrentServerIndex(0);
         setSource(data.data.file);
+        setIsEmbed(data.data.embed || false);
+        setLoading(false);
+        
+        // Fetch subtitles
+        fetchSubtitles(s, e);
       } else {
-        console.error(`[Watch] Source failed:`, data.error);
         setError(data.error || 'Could not load video source.');
+        setLoading(false);
       }
     } catch (err) {
       if (err.name === 'AbortError') return;
       setError('Server error: ' + err.message);
-    } finally {
       setLoading(false);
     }
   };
 
+  const fetchSubtitles = async (s = season, e = episode) => {
+    try {
+      const qs = new URLSearchParams({ season: s, episode: e, language: 'en' });
+      const res = await fetch(`/api/subtitles/${type}/${id}?${qs}`);
+      const data = await res.json();
+      if (data.success && data.subtitles) {
+        setSubtitles(data.subtitles);
+        if (data.subtitles.length > 0) {
+          const defaultSub = data.subtitles.find(sub => sub.langCode === 'en') || data.subtitles[0];
+          setSelectedSubtitle(defaultSub);
+          
+          // Add all subtitles as tracks
+          const newTracks = data.subtitles.map(sub => ({
+            kind: 'subtitles',
+            src: sub.url,
+            label: sub.language,
+            srclang: sub.langCode,
+            default: sub === defaultSub
+          }));
+          setTracks(newTracks);
+        }
+      }
+    } catch (err) {
+      console.error('Subtitle fetch error:', err);
+    }
+  };
+
   useEffect(() => { 
-    // Always fetch, but TV will benefit from info.episodeMap if it exists
     fetchSource(season, episode); 
     return () => { if (abortControllerRef.current) abortControllerRef.current.abort(); } 
-  }, [id, type, season, episode, info.episodeMap]);
+  }, [id, type, season, episode, authLoading]);
+
+  // Track video progress and handle auto-restart for iframes
+  useEffect(() => {
+    if (!source || !isEmbed || type !== 'movie') return;
+    
+    // Use the movie duration from TMDB (in minutes)
+    // Default to 120 minutes if missing or 0
+    const movieRuntime = info.runtime > 0 ? info.runtime : 120;
+    const durationInSeconds = movieRuntime * 60;
+    
+    // We set the timer to trigger 30 seconds before the movie ends to be safe
+    const refreshTime = (durationInSeconds - 30) * 1000;
+    
+    console.log(`[Auto-Restart] Movie: ${info.title}, Duration: ${movieRuntime} mins. Looping in ${refreshTime/1000}s`);
+    
+    const timer = setTimeout(() => {
+      console.log(`[Auto-Restart] Looping movie: ${info.title}`);
+      // Incrementing loopKey forces React to destroy and re-create the iframe
+      setLoopKey(prev => prev + 1);
+    }, refreshTime);
+    
+    return () => {
+      console.log(`[Auto-Restart] Clearing loop timer for: ${info.title}`);
+      clearTimeout(timer);
+    };
+  }, [source, isEmbed, type, info.runtime, id, info.title]);
 
   const [qualityLevels, setQualityLevels] = useState([]);
   const [currentLevel, setCurrentLevel] = useState(-1);
@@ -180,11 +271,13 @@ function Watch({ type }) {
     if (Hls.isSupported()) {
       console.log('[HLS] Using HLS.js for playback');
       const hls = new Hls({
-        maxBufferLength: 30,
-        maxMaxBufferLength: 60,
-        enableWorker: true,
-        manifestLoadingMaxRetry: 3,
-        levelLoadingMaxRetry: 3,
+        maxBufferLength: 120,
+        maxMaxBufferLength: 300,
+        maxBufferSize: 60 * 1024 * 1024,
+        enableWorker: false,
+        manifestLoadingMaxRetry: 5,
+        levelLoadingMaxRetry: 5,
+        fragLoadingMaxRetry: 5,
         xhrSetup: (xhr, url) => {
           xhr.withCredentials = false;
         }
@@ -196,6 +289,14 @@ function Watch({ type }) {
           switch (data.type) {
             case Hls.ErrorTypes.NETWORK_ERROR:
               console.log("Fatal network error encountered, trying to recover");
+              if (data.details === 'manifestLoadError' || data.details === 'manifestParsingError') {
+                console.log("[HLS] Manifest error, trying fallback to VidSrc...");
+                hls.destroy();
+                // Trigger fallback by setting source to null and calling fetchSource with a forced fallback hint
+                setSource(null);
+                fetchSource(season, episode, true); 
+                return;
+              }
               hls.startLoad();
               break;
             case Hls.ErrorTypes.MEDIA_ERROR:
@@ -205,7 +306,8 @@ function Watch({ type }) {
             default:
               console.error("Fatal error, cannot recover");
               hls.destroy();
-              setError("Video loading failed. Please try refreshing or disabling ad-blockers.");
+              setError("Video loading failed. Trying alternative server...");
+              fetchSource(season, episode, true);
               break;
           }
         }
@@ -218,7 +320,15 @@ function Watch({ type }) {
         setCurrentLevel(-1);
         resumeProgress();
         console.log('[HLS] Starting playback');
-        v.play().catch(err => console.error('[HLS] Play failed:', err));
+        v.play().catch(err => {
+          console.error('[HLS] Play failed:', err);
+          // Add a click listener to start playback on user interaction
+          const startPlayback = () => {
+            v.play().catch(e => console.error('[HLS] Click-to-play failed:', e));
+            v.removeEventListener('click', startPlayback);
+          };
+          v.addEventListener('click', startPlayback, { once: true });
+        });
       });
 
       hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
@@ -234,7 +344,15 @@ function Watch({ type }) {
       v.src = source;
       v.addEventListener('loadedmetadata', () => {
         resumeProgress();
-        v.play().catch(err => console.error('[HLS] Play failed:', err));
+        v.play().catch(err => {
+          console.error('[HLS] Native play failed:', err);
+          // Add a click listener to start playback on user interaction
+          const startPlayback = () => {
+            v.play().catch(e => console.error('[HLS] Native click-to-play failed:', e));
+            v.removeEventListener('click', startPlayback);
+          };
+          v.addEventListener('click', startPlayback, { once: true });
+        });
       }, { once: true });
     } else {
       console.error('[HLS] No HLS support detected');
@@ -249,6 +367,70 @@ function Watch({ type }) {
       }
     };
   }, [source, season, episode]);
+
+  // Fluid Player initialization for testing
+  useEffect(() => {
+    console.log('[Fluid Player] useEffect triggered, useFluidPlayer:', useFluidPlayer, 'source:', !!source);
+    
+    if (!useFluidPlayer || !source) return;
+    
+    // Small delay to ensure DOM is updated with the video element
+    const timer = setTimeout(() => {
+      console.log('[Fluid Player] Timeout fired, checking ref...');
+      const videoElement = fluidPlayerRef.current;
+      
+      console.log('[Fluid Player] fluidPlayerRef.current:', videoElement);
+      
+      if (!videoElement) {
+        console.error('[Fluid Player] Video element ref not found after delay');
+        return;
+      }
+      
+      console.log('[Fluid Player] Initializing with source:', source);
+      
+      try {
+        // Initialize Fluid Player with video source
+        const fluidPlayer = new fluidPlayer(videoElement, {
+          layoutControls: {
+            primaryColor: '#ffffff',
+            secondaryColor: '#000000',
+            controlBar: {
+              autoHide: true,
+              autoHideTimeout: 3,
+              animated: true
+            },
+            timelinePreview: {},
+            htmlOnPauseBlock: {
+              html: `<div style="background: rgba(0,0,0,0.8); width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: white; font-family: sans-serif;">Paused</div>`,
+              height: '100%',
+              width: '100%'
+            },
+            autoPlay: false,
+            mute: false,
+            allowTheatre: true,
+            allowDownload: false,
+            playbackRateEnabled: true,
+            subtitlesEnabled: true,
+          }
+        });
+        
+        // Set the video source
+        fluidPlayer.attachSource(source);
+        
+        fluidPlayer.on('play', () => console.log('[Fluid Player] Play'));
+        fluidPlayer.on('pause', () => console.log('[Fluid Player] Pause'));
+        fluidPlayer.on('error', (error) => console.error('[Fluid Player] Error:', error));
+        
+        console.log('[Fluid Player] Successfully initialized');
+      } catch (error) {
+        console.error('[Fluid Player] Initialization error:', error);
+      }
+    }, 500);
+    
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [useFluidPlayer, source, id, season, episode]);
 
   const setQualityLevel = (level) => {
     if (!hlsRef.current) return;
@@ -276,6 +458,12 @@ function Watch({ type }) {
           handleEpisodeChange(nextSeason, 1);
         }
       }
+    } else {
+      // Auto-restart movies when they finish
+      if (videoRef.current) {
+        videoRef.current.currentTime = 0;
+        videoRef.current.play();
+      }
     }
   };
 
@@ -287,10 +475,15 @@ function Watch({ type }) {
       if (document.pictureInPictureElement) {
         await document.exitPictureInPicture();
       } else {
+        // Ensure video is playing before requesting PiP
+        if (v.paused) {
+          await v.play();
+        }
         await v.requestPictureInPicture();
       }
     } catch (err) {
       console.error('PiP error:', err);
+      alert('Picture-in-Picture is not supported or failed to activate. Try using Chrome, Edge, or Safari.');
     }
   };
 
@@ -319,23 +512,68 @@ function Watch({ type }) {
       .finally(() => setRecsLoading(false));
   }, [id, type, info.title, info.year, info.genres, info.description]);
 
+  const infoRef = useRef(info);
+  useEffect(() => {
+    infoRef.current = info;
+  }, [info]);
+
   // Save progress every 10s
   useEffect(() => {
-    const token = getToken();
-    if (!token || !source) return;
+    if (!source) return;
+    
     const save = () => {
       const v = videoRef.current;
       if (!v || !v.duration) return;
+      
+      const currentInfo = infoRef.current;
+      const progress = v.currentTime;
+      const duration = v.duration;
+
+      // 1. Save to LocalStorage immediately as guest fallback and real-time cache
+      try {
+        const localHistory = JSON.parse(localStorage.getItem('jflix_local_history') || '[]');
+        const newItem = {
+          id: `local-${id}-${type}-${type === 'tv' ? `${season}-${episode}` : 'movie'}`,
+          content_id: id,
+          content_type: type,
+          title: currentInfo.title || '',
+          poster: currentInfo.poster || '',
+          backdrop: currentInfo.backdrop || '',
+          year: currentInfo.year || '',
+          progress,
+          duration,
+          season: type === 'tv' ? season : null,
+          episode: type === 'tv' ? episode : null,
+          timestamp: Math.floor(Date.now() / 1000)
+        };
+        // Filter out same item
+        const filtered = localHistory.filter(h => 
+          !(h.content_id === id && h.content_type === type && h.season === newItem.season && h.episode === newItem.episode)
+        );
+        filtered.unshift(newItem);
+        localStorage.setItem('jflix_local_history', JSON.stringify(filtered.slice(0, 14)));
+      } catch (e) {
+        console.error('[Local History Save] Error:', e);
+      }
+
+      // 2. Save to DB if logged in
+      const token = getToken();
+      if (!token) return;
+
       fetch('/api/history/update', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contentId: id, contentType: type, title: info.title || '', poster: info.poster || '',
-          year: info.year || '', progress: v.currentTime, duration: v.duration,
+          contentId: id, contentType: type, title: currentInfo.title || '', poster: currentInfo.poster || '',
+          backdrop: currentInfo.backdrop || '',
+          year: currentInfo.year || '', progress, duration,
           season: type === 'tv' ? season : null, episode: type === 'tv' ? episode : null,
         }),
       }).then(() => refreshHistory()).catch(() => {});
     };
+
+    // Save immediately and start interval
+    save();
     progressRef.current = setInterval(save, 10000);
     return () => { save(); clearInterval(progressRef.current); };
   }, [source, season, episode]);
@@ -392,24 +630,31 @@ function Watch({ type }) {
       const resp = await fetch(`/api/download/${type}/${id}?${params}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      
+      const data = await resp.json();
+      
       if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        alert(err.error || 'Download failed');
+        alert(data.error || 'Download failed');
         return;
       }
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = (info.title || 'video').replace(/[^a-zA-Z0-9\s-]/g, '') + '.mp4';
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch { alert('Download failed'); }
-    finally { setDownloading(false); }
+      
+      if (data.url) {
+        // Inform user about JFilms Premium Downloader
+        alert('Opening JFilms Premium Downloader. Please click the download button on the page that opens.');
+        window.open(data.url, '_blank');
+      } else {
+        alert('Could not find a valid download link');
+      }
+    } catch (err) { 
+      console.error('Download error:', err);
+      alert('Download failed. Please try again later.'); 
+    } finally { 
+      setDownloading(false); 
+    }
   };
 
   return (
-    <div className="min-h-screen pb-20">
+    <div className="min-h-screen bg-[#0a0a0a] pb-20">
       <div className="max-w-[1600px] mx-auto px-6 lg:px-12 py-8">
         {/* Back Button */}
         <button 
@@ -443,7 +688,7 @@ function Watch({ type }) {
                 {info.genres && info.genres.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {info.genres.map(g => (
-                      <span key={g} className="text-primary font-black uppercase tracking-widest text-[10px] px-2 py-0.5 rounded bg-primary/10 border border-primary/20">{g}</span>
+                      <span key={g} className="text-white font-black uppercase tracking-widest text-[10px] px-2 py-0.5 rounded bg-white/5 border border-white/10">{g}</span>
                     ))}
                   </div>
                 )}
@@ -458,7 +703,7 @@ function Watch({ type }) {
             <button onClick={toggleWatchlist}
               className={`flex-1 lg:flex-none flex items-center justify-center gap-3 px-6 lg:px-8 py-3 lg:py-4 rounded-full font-bold transition-all border ${
                 inWatchlist
-                  ? 'bg-primary/10 text-primary border-primary/20'
+                  ? 'bg-white/10 text-white border-white/20'
                   : 'bg-white/5 text-white border-white/10 hover:bg-white/10'
               }`}>
               {inWatchlist ? <><Check size={20} /> In List</> : <><Plus size={20} /> Add to List</>}
@@ -477,16 +722,26 @@ function Watch({ type }) {
         </div>
 
         <div className="h-px bg-white/5 w-full mb-10" />
-
-        {/* Video & Sidebar Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-12 lg:gap-20">
-          {/* Main Column (Video) */}
-          <div className="lg:col-span-2 space-y-10">
-            {/* Video Player Container */}
-            <div className="relative aspect-video w-full bg-black rounded-2xl lg:rounded-[2rem] overflow-hidden shadow-2xl border border-white/5">
-              {loading && (
+        <div className="w-full space-y-10 animate-in fade-in duration-500">
+          {/* Main Content Area */}
+          <div className="w-full space-y-10">
+            {/* Video Player Container with custom pseudo-fullscreen fallback for mobile web browsers */}
+            <div className={`transition-all duration-300 ${
+              isMobileFullscreen 
+                ? 'fixed inset-0 z-[9999] w-screen h-screen rounded-none border-none bg-black flex items-center justify-center' 
+                : 'relative aspect-video w-full bg-black rounded-2xl lg:rounded-[2rem] overflow-hidden shadow-2xl border border-white/5'
+            }`}>
+              {!isReleased && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0a0a0a] z-30 text-center px-6">
+                  <Calendar className="text-white mb-4" size={64} />
+                  <h2 className="text-3xl font-black text-white uppercase tracking-tighter mb-2">Coming Soon</h2>
+                  <p className="text-gray-400 max-w-md mx-auto">This content has not been released yet. Please check back later or try an alternative server if available.</p>
+                </div>
+              )}
+              
+              {loading && !isEmbed && (
                 <div className="absolute inset-0 flex items-center justify-center bg-black/60 backdrop-blur-md z-10">
-                  <Loader className="animate-spin text-primary" size={48} />
+                  <Loader className="animate-spin text-white" size={48} />
                 </div>
               )}
               
@@ -497,7 +752,7 @@ function Watch({ type }) {
                   <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">{vipErrorMessage}</p>
                   <div className="flex gap-4">
                     {requiresLogin && <button onClick={() => navigate('/login')} className="bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-3 rounded-full border border-white/10">Sign In</button>}
-                    <Link to="/vip" className="bg-primary text-white font-bold px-6 py-3 rounded-full shadow-lg shadow-primary/20 flex items-center gap-2"><Crown size={16} /> Get VIP</Link>
+                    <Link to="/vip" className="bg-white text-black font-bold px-6 py-3 rounded-full shadow-lg shadow-white/20 flex items-center gap-2"><Crown size={16} /> Get VIP</Link>
                   </div>
                 </div>
               )}
@@ -505,10 +760,10 @@ function Watch({ type }) {
               {serverFull && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xl text-center px-8 z-20">
                   <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">Server Is Full</h2>
-                  <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">All streaming slots are currently taken.</p>
+                  <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">All streaming slots are currently taken. VIP users can skip the wait and watch immediately.</p>
                   <div className="flex gap-4">
                     <button onClick={() => fetchSource(season, episode)} className="bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-3 rounded-full border border-white/10">Retry</button>
-                    <Link to="/vip" className="bg-primary text-white font-bold px-6 py-3 rounded-full shadow-lg shadow-primary/20 flex items-center gap-2"><Crown size={16} /> VIP</Link>
+                    <Link to="/vip" className="bg-white text-black font-bold px-6 py-3 rounded-full shadow-lg shadow-white/20 flex items-center gap-2"><Crown size={16} /> Skip Wait with VIP</Link>
                   </div>
                 </div>
               )}
@@ -518,27 +773,111 @@ function Watch({ type }) {
                   <AlertCircle className="text-red-400 mb-4" size={48} />
                   <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">Playback Error</h2>
                   <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">{error}</p>
-                  <button onClick={() => fetchSource(season, episode)} className="bg-primary hover:bg-primary/80 text-white font-bold px-6 py-3 rounded-full shadow-lg shadow-primary/20">
+                  <button onClick={() => fetchSource(season, episode)} className="bg-white text-black font-bold px-6 py-3 rounded-full shadow-lg shadow-white/20">
                     Retry
                   </button>
                 </div>
               )}
 
+              {console.log('[Video Render] Conditions - loading:', loading, 'vipOnly:', vipOnly, 'serverFull:', serverFull, 'error:', error, 'isEmbed:', isEmbed, 'useFluidPlayer:', useFluidPlayer)}
               {!loading && !vipOnly && !serverFull && !error && (
-                <video 
-                  key={`${id}-${season}-${episode}`}
-                  ref={videoRef} 
-                  className="w-full h-full" 
-                  controls 
-                  playsInline 
-                  onEnded={handleVideoEnded}
+                <>
+                  {console.log('[Video Render] Passed loading/vipOnly/serverFull/error checks')}
+                  {isEmbed ? (
+                    <div className="relative w-full h-full">
+                      {console.log('[Video Render] Rendering iframe')}
+                      <iframe
+                        key={`${id}-${season}-${episode}-${loopKey}`}
+                        src={source}
+                        className="w-full h-full"
+                        allowFullScreen={true}
+                        webkitallowfullscreen="true"
+                        mozallowfullscreen="true"
+                        oallowfullscreen="true"
+                        msallowfullscreen="true"
+                        allow="autoplay; fullscreen; picture-in-picture; xr-spatial-tracking; encrypted-media; gyroscope; accelerometer; clipboard-write; webkit-fullscreen; moz-fullscreen; o-fullscreen; ms-fullscreen"
+                        playsInline
+                        webkit-playsinline="true"
+                        frameBorder="0"
+                      />
+                    </div>
+                  ) : (
+                    useFluidPlayer ? (
+                      <div className="relative w-full h-full">
+                        {console.log('[Fluid Player] Rendering video element, ref:', fluidPlayerRef)}
+                        <video
+                          ref={fluidPlayerRef}
+                          className="w-full h-full"
+                          crossOrigin="anonymous"
+                          playsInline
+                          webkit-playsinline="true"
+                        />
+                      </div>
+                    ) : (
+                      <video 
+                        key={`${id}-${season}-${episode}`}
+                        ref={videoRef} 
+                        className="w-full h-full" 
+                        controls 
+                        playsInline 
+                        webkit-playsinline="true"
+                        crossOrigin="anonymous"
+                        disablePictureInPicture={false}
+                        onEnded={handleVideoEnded}
+                        loop={type === 'movie'}
+                      >
+                        {tracks.map((t, i) => (
+                          <track key={i} kind={t.kind || 'subtitles'} src={t.file} label={t.label || 'Subtitle'} />
+                        ))}
+                      </video>
+                    )
+                  )}
+                </>
+              )}
+
+              {/* Close Fullscreen Overlay Button (visible only in mobile fullscreen) */}
+              {isMobileFullscreen && (
+                <button 
+                  onClick={() => setIsMobileFullscreen(false)} 
+                  className="absolute top-4 right-4 z-[10000] bg-black/60 text-white p-3 rounded-full border border-white/10 backdrop-blur-md hover:bg-black/80 active:scale-95 transition-all"
+                  title="Exit Fullscreen"
                 >
-                  {tracks.map((t, i) => (
-                    <track key={i} kind={t.kind || 'subtitles'} src={t.file} label={t.label || 'Subtitle'} />
-                  ))}
-                </video>
+                  <X size={24} />
+                </button>
+              )}
+
+              {/* Enter Fullscreen Fallback Button (visible only on mobile, when not loading/error and player is visible) */}
+              {!isMobileFullscreen && !loading && !vipOnly && !serverFull && !error && (
+                <button 
+                  onClick={() => setIsMobileFullscreen(true)}
+                  className="absolute bottom-4 right-4 z-40 bg-black/60 hover:bg-black/80 text-white p-2.5 rounded-full border border-white/10 backdrop-blur-md transition-all active:scale-95 lg:hidden shadow-lg shadow-black/20"
+                  title="Enter Fullscreen"
+                >
+                  <Maximize2 size={16} />
+                </button>
               )}
             </div>
+
+            {/* JFilms Server Selector */}
+            {servers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-4 animate-in fade-in duration-500">
+                <span className="text-gray-500 text-[10px] font-black uppercase tracking-widest">Select Server:</span>
+                <div className="flex flex-wrap items-center gap-2 p-1 bg-[#1a1a1a] rounded-full border border-white/5">
+                  {servers.map((server, idx) => (
+                    <button 
+                      key={server.name}
+                      onClick={() => {
+                        setSource(server.url);
+                        setCurrentServerIndex(idx);
+                      }}
+                      className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${currentServerIndex === idx ? 'bg-white text-black shadow-lg shadow-white/20' : 'text-gray-500 hover:text-white'}`}
+                    >
+                      {server.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Quality Selector */}
             {qualityLevels.length > 1 && (
@@ -549,24 +888,62 @@ function Watch({ type }) {
                     className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${currentLevel === -1 ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>
                     Auto
                   </button>
-                  {qualityLevels.sort((a, b) => b.height - a.height).map(l => (
-                    <button key={l.index} onClick={() => setQualityLevel(l.index)}
-                      className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${currentLevel === l.index ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>
-                      {l.label}
+                  {qualityLevels.map((level, idx) => (
+                    <button key={idx} onClick={() => setQualityLevel(idx)}
+                      className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${currentLevel === idx ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>
+                      {level.height}p
                     </button>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* Picture-in-Picture Button */}
-            {source && (
-              <button onClick={togglePiP}
-                className="flex items-center gap-2 px-4 lg:px-6 py-2 rounded-full bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-all text-xs font-bold uppercase tracking-widest">
-                <PictureInPicture2 size={14} />
-                Picture-in-Picture
-              </button>
+            {/* Player Toggle for Testing - only show when not using embed */}
+            {!isEmbed && (
+              <div className="flex flex-wrap items-center gap-4 animate-in fade-in duration-500">
+                <span className="text-gray-500 text-[10px] font-black uppercase tracking-widest">Player:</span>
+                <div className="flex flex-wrap items-center gap-2 p-1 bg-[#1a1a1a] rounded-full border border-white/5">
+                  <button
+                    onClick={() => {
+                      console.log('[Player Toggle] Switching to Native');
+                      setUseFluidPlayer(false);
+                    }}
+                    className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${!useFluidPlayer ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}
+                  >
+                    Native
+                  </button>
+                  <button
+                    onClick={() => {
+                      console.log('[Player Toggle] Switching to Fluid Player, current state:', useFluidPlayer);
+                      setUseFluidPlayer(true);
+                    }}
+                    className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${useFluidPlayer ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}
+                  >
+                    Fluid Player
+                  </button>
+                </div>
+              </div>
             )}
+
+            {/* Subtitle Selector */}
+            {subtitles.length > 0 && (
+              <div className="flex flex-wrap items-center gap-4 animate-in fade-in duration-500">
+                <span className="text-gray-500 text-[10px] font-black uppercase tracking-widest">Subtitles:</span>
+                <div className="flex flex-wrap items-center gap-2 p-1 bg-[#1a1a1a] rounded-full border border-white/5">
+                  <button onClick={() => { setSelectedSubtitle(null); setTracks([]); }}
+                    className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${!selectedSubtitle ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>
+                    Off
+                  </button>
+                  {subtitles.map((sub, idx) => (
+                    <button key={idx} onClick={() => { setSelectedSubtitle(sub); setTracks([{ kind: 'subtitles', src: sub.url, label: sub.language, srclang: 'en' }]); }}
+                      className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${selectedSubtitle === sub ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>
+                      {sub.language}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
 
             {/* TV Episode Selector - Netflix/IMDb Hybrid Design */}
             {type === 'tv' && (
@@ -597,7 +974,7 @@ function Watch({ type }) {
                           </div>
                           
                           {/* Center - Toggle Button */}
-                          <button className="flex items-center gap-2 text-primary hover:text-primary/80 transition-all px-4 py-2 rounded-full bg-primary/10 hover:bg-primary/20">
+                          <button className="flex items-center gap-2 text-white hover:text-gray-300 transition-all px-4 py-2 rounded-full bg-white/5 hover:bg-white/10">
                             {isExpanded ? 'Hide Episodes' : 'Show Episodes'}
                             <svg className={`w-4 h-4 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -635,18 +1012,18 @@ function Watch({ type }) {
                                       <tr 
                                         key={e}
                                         onClick={() => !isActive && handleEpisodeChange(seasonNum, e)}
-                                        className={`border-b border-white/5 hover:bg-white/5 transition-all cursor-pointer ${isActive ? 'bg-primary/10' : ''}`}
+                                        className={`border-b border-white/5 hover:bg-white/5 transition-all cursor-pointer ${isActive ? 'bg-white/10' : ''}`}
                                       >
                                         <td className="p-4">
-                                          <span className={`text-sm font-bold ${isActive ? 'text-primary' : 'text-gray-400'}`}>{e}</span>
+                                          <span className={`text-sm font-bold ${isActive ? 'text-white' : 'text-gray-400'}`}>{e}</span>
                                         </td>
                                         <td className="p-4">
                                           <div className="flex items-center gap-3">
                                             <button 
                                               onClick={(e) => { e.stopPropagation(); if (!isActive) handleEpisodeChange(seasonNum, e); }}
-                                              className="w-8 h-8 rounded-full bg-primary/20 hover:bg-primary/30 flex items-center justify-center transition-all group"
+                                              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-all group"
                                             >
-                                              <Play size={14} className="fill-primary text-primary group-hover:scale-110 transition-transform" />
+                                              <Play size={14} className="fill-white text-white group-hover:scale-110 transition-transform" />
                                             </button>
                                             <span className="text-white text-sm font-medium">Episode {e}</span>
                                           </div>
@@ -654,7 +1031,7 @@ function Watch({ type }) {
                                         <td className="p-4 hidden sm:table-cell">
                                           <div className="w-16 h-1 bg-gray-700 rounded-full overflow-hidden">
                                             <div 
-                                              className="h-full bg-primary transition-all"
+                                              className="h-full bg-white transition-all"
                                               style={{ width: `${progress}%` }}
                                             />
                                           </div>
@@ -666,7 +1043,7 @@ function Watch({ type }) {
                                           {isVip() && (
                                             <button 
                                               onClick={(e) => e.stopPropagation()}
-                                              className="text-gray-500 hover:text-primary transition-all"
+                                              className="text-gray-500 hover:text-white transition-all"
                                             >
                                               <Download size={16} />
                                             </button>
@@ -703,13 +1080,15 @@ function Watch({ type }) {
             {/* Description Section */}
             <div className="animate-in fade-in duration-700">
                <h3 className="text-gray-600 text-[10px] font-black uppercase tracking-[0.2em] mb-4">Description</h3>
-               {info.description ? (
-                <p className="text-gray-300 text-lg leading-relaxed font-medium">{info.description}</p>
-              ) : (
+               {loading && !description ? (
                 <div className="space-y-3">
                   <div className="h-4 bg-white/5 rounded-full w-full animate-pulse" />
                   <div className="h-4 bg-white/5 rounded-full w-5/6 animate-pulse" />
                 </div>
+              ) : description ? (
+                <p className="text-gray-300 text-lg leading-relaxed font-medium">{description}</p>
+              ) : (
+                <p className="text-gray-600 italic font-medium">No description available.</p>
               )}
             </div>
 
@@ -730,20 +1109,20 @@ function Watch({ type }) {
                   ))}
                 </div>
               ) : recommendations.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
-                  {recommendations.slice(0, 10).map(item => (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+                  {recommendations.slice(0, 9).map(item => (
                     <Link 
                       key={item.id} 
                       to={item.type === 'tv' ? `/watch/tv/${item.id}/1/1` : `/watch/movie/${item.id}`}
                       state={{ title: item.title, poster: item.poster, year: item.year, rating: item.rating }}
                       className="flex items-center gap-5 group"
                     >
-                      <div className="w-24 lg:w-32 aspect-video rounded-2xl overflow-hidden bg-[#1a1a1a] flex-shrink-0">
-                        <img src={item.poster} alt={item.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
+                      <div className="w-28 lg:w-36 aspect-video rounded-2xl overflow-hidden bg-[#1a1a1a] flex-shrink-0 border border-white/5 group-hover:border-white/20 transition-all shadow-md">
+                        <img src={item.backdrop || item.poster} alt={item.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
                       </div>
                       <div className="min-w-0">
-                        <h4 className="text-white font-bold text-base lg:text-lg leading-tight group-hover:text-primary transition-colors line-clamp-2 uppercase tracking-tight">{item.title}</h4>
-                        <p className="text-gray-500 text-sm font-medium mt-1 uppercase tracking-widest">JFilms {item.type === 'tv' ? 'shows' : 'movies'}</p>
+                        <h4 className="text-white font-bold text-base leading-tight group-hover:text-white/80 transition-colors line-clamp-2 uppercase tracking-tight">{item.title}</h4>
+                        <p className="text-gray-500 text-xs font-bold mt-1 uppercase tracking-widest">JFilms {item.type === 'tv' ? 'shows' : 'movies'}</p>
                       </div>
                     </Link>
                   ))}
@@ -751,63 +1130,6 @@ function Watch({ type }) {
               ) : (
                 <p className="text-gray-500 font-medium italic">No related movies found.</p>
               )}
-            </section>
-          </div>
-
-          {/* Sidebar Column (Comments) */}
-          <div className="space-y-10">
-            <section>
-              <h2 className="text-2xl font-bold text-white uppercase tracking-tighter mb-8">
-                Comments {comments.length > 0 && <span className="text-gray-500 font-bold text-sm">({comments.length})</span>}
-              </h2>
-
-              <div className="bg-[#1a1a1a] rounded-[1.5rem] lg:rounded-[2rem] p-6 border border-white/5 mb-8">
-                <form onSubmit={submitComment} className="space-y-6">
-                  <div className="flex flex-wrap gap-2">
-                    {REACTIONS.map(r => (
-                      <button key={r} type="button" onClick={() => setSelectedReaction(selectedReaction === r ? '' : r)}
-                        className={`text-xl p-2 rounded-xl transition-all ${selectedReaction === r ? 'bg-primary/20 ring-2 ring-primary scale-110' : 'hover:bg-white/5'}`}>
-                        {r}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="relative">
-                    <input type="text" value={commentText} onChange={e => setCommentText(e.target.value)}
-                      placeholder={user ? "Share your thoughts..." : "Sign in to join"}
-                      disabled={!user} maxLength={500}
-                      className="w-full bg-black/40 border border-white/5 text-white px-5 lg:px-6 py-3 lg:py-4 rounded-2xl text-sm placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50 transition-all" />
-                    <button type="submit" disabled={!user || (!commentText.trim() && !selectedReaction)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 bg-primary text-white p-2 lg:p-2.5 rounded-xl transition-all hover:scale-105 disabled:opacity-0 shadow-lg shadow-primary/20">
-                      <Send size={18} />
-                    </button>
-                  </div>
-                </form>
-              </div>
-
-              <div className="space-y-4">
-                {comments.length === 0 ? (
-                  <div className="text-center py-12 bg-white/5 rounded-[1.5rem] lg:rounded-[2rem] border border-dashed border-white/5">
-                    <MessageCircle className="text-gray-700 mx-auto mb-4" size={40} />
-                    <p className="text-gray-500 font-medium">No comments yet.</p>
-                  </div>
-                ) : (
-                  comments.map(c => (
-                    <div key={c.id} className="bg-[#1a1a1a] border border-white/5 rounded-[1.5rem] p-4 lg:p-5 group">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center border border-primary/20 text-primary text-[10px] font-black">{c.user_email[0].toUpperCase()}</div>
-                          <div>
-                            <p className="text-white text-xs font-black uppercase tracking-wider">{c.user_email.split('@')[0]}</p>
-                            <p className="text-gray-600 text-[10px] font-bold">{new Date(c.created_at * 1000).toLocaleDateString()}</p>
-                          </div>
-                        </div>
-                        {c.reaction && <span className="text-lg">{c.reaction}</span>}
-                      </div>
-                      {c.text && <p className="text-gray-300 text-sm leading-relaxed font-medium pl-11">{c.text}</p>}
-                    </div>
-                  ))
-                )}
-              </div>
             </section>
           </div>
         </div>

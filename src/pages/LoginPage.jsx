@@ -36,24 +36,24 @@ function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-dark flex items-center justify-center px-4">
+    <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <Link to="/home" className="inline-flex items-center space-x-2 mb-6">
-            <Tv className="text-primary" size={32} />
-            <span className="text-primary text-3xl font-bold tracking-wide">JFilms</span>
+          <Link to="/home" className="inline-flex items-baseline mb-6 group">
+            <span className="text-white text-5xl font-extrabold italic select-none" style={{ fontFamily: 'Georgia, serif' }}>J</span>
+            <span className="text-white text-3xl font-bold tracking-tight select-none font-sans ml-[1px]">Films</span>
           </Link>
-          <h1 className="text-white text-2xl font-bold">
-            {mode === 'login' ? 'Sign in to your account' : 'Create your account'}
+          <h1 className="text-white text-2xl font-bold uppercase tracking-tight">
+            {mode === 'login' ? 'Sign in' : 'Create Account'}
           </h1>
         </div>
 
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-8">
-          <div className="flex rounded-lg overflow-hidden border border-gray-700 mb-6">
+        <div className="bg-[#121212] border border-white/10 rounded-2xl p-8 shadow-2xl">
+          <div className="flex rounded-xl overflow-hidden border border-white/5 mb-6 p-1 bg-black/20">
             {['login', 'register'].map(m => (
               <button key={m} onClick={() => { setMode(m); setError(''); }}
-                className={`flex-1 py-2 text-sm font-semibold transition ${mode === m ? 'bg-primary text-white' : 'text-gray-400 hover:text-white'}`}>
-                {m === 'login' ? 'Sign In' : 'Create Account'}
+                className={`flex-1 py-2 text-xs font-black uppercase tracking-widest transition-all rounded-lg ${mode === m ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>
+                {m === 'login' ? 'Sign In' : 'Join'}
               </button>
             ))}
           </div>
@@ -68,16 +68,16 @@ function LoginPage() {
             <div className="relative">
               <Mail size={16} className="absolute left-3 top-3.5 text-gray-500" />
               <input type="email" placeholder="Email address" value={email} onChange={e => setEmail(e.target.value)} required
-                className="w-full bg-gray-800 border border-gray-700 text-white pl-10 pr-4 py-3 rounded-lg text-sm focus:outline-none focus:border-primary" />
+                className="w-full bg-white/5 border border-white/5 text-white pl-10 pr-4 py-3 rounded-xl text-sm focus:outline-none focus:border-white/20 transition-all" />
             </div>
             <div className="relative">
               <Lock size={16} className="absolute left-3 top-3.5 text-gray-500" />
               <input type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} required
-                className="w-full bg-gray-800 border border-gray-700 text-white pl-10 pr-4 py-3 rounded-lg text-sm focus:outline-none focus:border-primary" />
+                className="w-full bg-white/5 border border-white/5 text-white pl-10 pr-4 py-3 rounded-xl text-sm focus:outline-none focus:border-white/20 transition-all" />
             </div>
             <button type="submit" disabled={loading}
-              className="w-full bg-primary hover:bg-teal-600 text-white font-bold py-3 rounded-lg transition disabled:opacity-50">
-              {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
+              className="w-full bg-white hover:bg-gray-100 text-black font-black uppercase tracking-widest py-3.5 rounded-xl transition-all disabled:opacity-50 shadow-lg active:scale-[0.98]">
+              {loading ? 'Wait...' : mode === 'login' ? 'Sign In' : 'Create'}
             </button>
           </form>
         </div>
