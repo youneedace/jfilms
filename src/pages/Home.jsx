@@ -228,10 +228,10 @@ function Home() {
             // event.data === 1 corresponds to playing state
             if (event.data === 1) {
               if (fadeTimeout) clearTimeout(fadeTimeout);
-              // Wait 3 seconds of active playback in background before showing
+              // Wait 3.5 seconds of active playback in background before showing
               fadeTimeout = setTimeout(() => {
                 setIsTrailerReady(true);
-              }, 3000);
+              }, 3500);
             } else {
               // If video pauses or buffers, clear timeout and reset ready state
               if (fadeTimeout) {
@@ -547,7 +547,7 @@ function Home() {
             {/* Backdrop image container with custom transition-key */}
             <div key={`backdrop-${hero.id}`} className="absolute inset-0 animate-in fade-in duration-1000 ease-in-out pointer-events-none select-none">
               {showHeroVideo && heroTrailerKey && !isMobile && isHeroIntersecting ? (
-                <div className={`absolute inset-0 w-full h-full overflow-hidden pointer-events-none transition-opacity duration-1000 ease-in-out ${isTrailerReady ? 'opacity-100' : 'opacity-0'}`}>
+                <div className={`absolute inset-0 w-full h-full overflow-hidden pointer-events-none transition-opacity duration-400 ease-in-out ${isTrailerReady ? 'opacity-100' : 'opacity-0'}`}>
                   <iframe
                     ref={heroIframeRef}
                     src={`https://www.youtube.com/embed/${heroTrailerKey}?autoplay=1&mute=1&controls=0&loop=1&playlist=${heroTrailerKey}&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&showinfo=0&playsinline=1&disablekb=1&fs=0`}
