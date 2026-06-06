@@ -3357,7 +3357,98 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
   }
 });
 
-async function startCompilationJob(jobKey, type, id, season, episode, playlistUrl, localMp4, filename) {
+async function startCompilationJob(jobKey, type, id, season, episode, playlistUrl, localMp4, filename, flixtorId) {
+  activeCompileJobs.set(jobKey, { progress: 0, status: 'processing' });
+  
+  const tempDir = path.dirname(localMp4);
+  fs.mkdirSync(tempDir, { recursive: true });
+
+  const tempPath = localMp4 + '.tmp';
+
+  if (flixtorId) {
+    try {
+      console.log(`[Job Manager] Attempting direct VIP MP4 download for ${jobKey} via Flixtor ID ${flixtorId}`);
+      const downloadUrl = type === 'tv'
+        ? `https://flixtor.to/download?id=${flixtorId}:${season}:${episode}`
+        : `https://flixtor.to/download?id=${flixtorId}`;
+
+      const watchUrl = type === 'tv'
+        ? `${FLIXTOR}/watch/tv/${flixtorId}/season-${season}/episode-${episode}`
+        : `${FLIXTOR}/watch/movie/${flixtorId}/`;
+
+      const res = await fetch(downloadUrl, {
+        method: 'GET',
+        headers: {
+          Cookie: getFlixtorCookie(),
+          'User-Agent': HEADERS_BASE['User-Agent'],
+          'Referer': watchUrl
+        },
+        redirect: 'manual'
+      });
+
+      const redirectUrl = res.headers.get('location');
+      if (!redirectUrl || !redirectUrl.includes('cdn')) {
+        throw new Error(`Invalid redirect response from Flixtor: ${res.status} Location: ${redirectUrl}`);
+      }
+
+      console.log(`[Job Manager] Resolved direct MP4 URL from Flixtor: ${redirectUrl.substring(0, 100)}...`);
+
+      // Start downloading direct MP4 stream
+      const response = await fetch(redirectUrl, {
+        headers: {
+          'User-Agent': HEADERS_BASE['User-Agent'],
+          'Referer': 'https://flixtor.to/'
+        }
+      });
+
+      if (!response.ok) {
+        throw new Error(`Flixtor CDN returned HTTP ${response.status}`);
+      }
+
+      const totalBytes = parseInt(response.headers.get('content-length'), 10) || 0;
+      const fileStream = fs.createWriteStream(tempPath);
+      let downloadedBytes = 0;
+
+      response.body.on('data', (chunk) => {
+        downloadedBytes += chunk.length;
+        if (totalBytes > 0) {
+          const pct = Math.min(99, Math.round((downloadedBytes / totalBytes) * 100));
+          activeCompileJobs.set(jobKey, { progress: pct, status: 'processing' });
+        }
+      });
+
+      await new Promise((resolve, reject) => {
+        response.body.pipe(fileStream);
+        fileStream.on('finish', resolve);
+        fileStream.on('error', reject);
+        response.body.on('error', reject);
+      });
+
+      // Atomically rename to localMp4 only after successful completion
+      fs.renameSync(tempPath, localMp4);
+      console.log(`[Job Manager] Direct download complete for ${jobKey} -> ${localMp4}`);
+
+      const downloadUrlPath = type === 'tv'
+        ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
+        : `/uploads/movies/${id}/index.mp4`;
+
+      activeCompileJobs.set(jobKey, { status: 'ready', url: downloadUrlPath });
+      return;
+    } catch (err) {
+      console.error(`[Job Manager] Direct download failed for ${jobKey}: ${err.message}. Falling back to HLS compilation.`);
+      try {
+        if (fs.existsSync(tempPath)) {
+          fs.unlinkSync(tempPath);
+        }
+      } catch (e) {}
+    }
+  }
+
+  // Fallback to HLS compilation
+  return startHlsCompilationJob(jobKey, type, id, season, episode, playlistUrl, localMp4, filename);
+}
+
+async function startHlsCompilationJob(jobKey, type, id, season, episode, playlistUrl, localMp4, filename) {
   activeCompileJobs.set(jobKey, { progress: 0, status: 'processing' });
   
   const tempDir = path.dirname(localMp4);
@@ -3555,9 +3646,10 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
 
     // A2. Try Flixtor first — they serve clean, direct MP4 downloads from cdn12.to
     let flixtorStreamUrl = null;
+    let flixtorId = null;
     try {
       console.log(`[Download] Attempting Flixtor download source for ${type} ${id}`);
-      const flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
+      flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
       if (flixtorId) {
         const apiType = type === 'tv' ? 'e' : 'm';
         const flixtorPath = type === 'tv'
@@ -3691,7 +3783,7 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
     if (req.query.json === 'true') {
       const encodedPlaylistUrl = Buffer.from(playlistUrl).toString('base64');
       const proxiedPlaylistUrl = `http://127.0.0.1:${PORT}/api/hls-stream?url=${encodeURIComponent(encodedPlaylistUrl)}` + (headers.Referer ? `&referer=${encodeURIComponent(headers.Referer)}` : '');
-      startCompilationJob(jobKey, type, id, season, episode, proxiedPlaylistUrl, localMp4, filename);
+      startCompilationJob(jobKey, type, id, season, episode, proxiedPlaylistUrl, localMp4, filename, flixtorId);
       return res.json({ success: true, type: 'processing', progress: 0 });
     }
 
