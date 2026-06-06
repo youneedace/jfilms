@@ -111,7 +111,7 @@ function Navbar({ onSearchClick }) {
     <>
       {/* Desktop Navigation Bar */}
       <div className="hidden md:block fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] w-auto">
-        <div className="nav-capsule rounded-[2rem] px-4.5 py-1.5 flex items-center gap-0.5">
+        <div className="nav-capsule rounded-[2rem] px-4.5 py-1.5 flex items-center gap-1.5">
           {desktopItems.map((item) => {
             const isItemActive = item.path && isActive(item.path);
             return renderNavItem(item, isItemActive);
