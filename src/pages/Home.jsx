@@ -549,37 +549,7 @@ function Home() {
                   </div>
                 </div>
 
-                {/* Dynamic sound and play controls — bottom-left, away from thumbnail covers */}
-                {heroTrailerKey && !isMobile && (
-                  <div className="absolute bottom-16 left-6 lg:bottom-28 lg:left-12 z-30 flex items-center gap-2">
-                    <button 
-                      onClick={() => {
-                        const newMuted = !isHeroVideoMuted;
-                        setIsHeroVideoMuted(newMuted);
-                        // Send postMessage to YouTube iframe — no src change = no restart
-                        if (heroIframeRef.current) {
-                          try {
-                            heroIframeRef.current.contentWindow.postMessage(
-                              JSON.stringify({ event: 'command', func: newMuted ? 'mute' : 'unMute', args: [] }),
-                              '*'
-                            );
-                          } catch {}
-                        }
-                      }}
-                      className="w-9 h-9 flex items-center justify-center bg-black/50 hover:bg-black/70 text-white rounded-full border border-white/10 backdrop-blur-md transition-all active:scale-95 shadow-md"
-                      title={isHeroVideoMuted ? "Unmute Trailer" : "Mute Trailer"}
-                    >
-                      {isHeroVideoMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-                    </button>
-                    <button 
-                      onClick={() => setShowHeroVideo(!showHeroVideo)}
-                      className="w-9 h-9 flex items-center justify-center bg-black/50 hover:bg-black/70 text-white rounded-full border border-white/10 backdrop-blur-md transition-all active:scale-95 shadow-md"
-                      title={showHeroVideo ? "Pause Trailer" : "Play Trailer"}
-                    >
-                      {showHeroVideo ? <Pause size={14} /> : <Play size={14} className="fill-white" />}
-                    </button>
-                  </div>
-                )}
+
 
                 {/* Progress Dots with active loading bar - bottom left */}
                 <div className="absolute bottom-6 left-6 lg:bottom-12 lg:left-12 flex items-center space-x-2 z-20">
