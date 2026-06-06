@@ -472,7 +472,7 @@ function Home() {
             <div className="absolute inset-0 z-20">
               <div className="w-full max-w-[1600px] mx-auto px-6 lg:px-12 h-full relative">
                 {/* Content container - top-anchored on mobile with line-clamping and tight gaps to guarantee perfect fit */}
-                <div key={`content-${hero.id}`} className="absolute top-[12%] md:top-[18%] lg:top-[22%] lg:bottom-auto left-6 lg:left-12 max-w-2xl space-y-3.5 lg:space-y-6 animate-in fade-in slide-in-from-left-8 duration-700 z-20">
+                <div key={`content-${hero.id}`} className="absolute top-[12%] md:top-[18%] lg:top-[22%] lg:bottom-auto left-6 lg:left-12 max-w-2xl p-6 lg:p-8 rounded-[2rem] bg-black/25 backdrop-blur-xl border border-white/10 shadow-2xl space-y-3.5 lg:space-y-6 animate-in fade-in slide-in-from-left-8 duration-700 z-20">
                   <div className="space-y-2 lg:space-y-4">
                     <h1 className="text-3xl md:text-5xl lg:text-7xl font-black text-white tracking-tighter uppercase leading-[0.85] line-clamp-2">{hero.title}</h1>
                     <div className="flex items-center gap-2 text-white/75 font-bold text-[10px] lg:text-sm tracking-wider uppercase">
