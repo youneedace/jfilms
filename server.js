@@ -3381,8 +3381,7 @@ async function startCompilationJob(jobKey, type, id, season, episode, playlistUr
       '--add-header', 'User-Agent:Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       '--ffmpeg-location', path.dirname(ffmpegPath),
       '--merge-output-format', 'mp4',
-      '--remux-video', 'mp4',
-      '-o', localMp4,
+      '-o', localMp4 + '.tmp',
       '--newline',         // progress output per line
       '--progress',
       playlistUrl
@@ -3414,17 +3413,52 @@ async function startCompilationJob(jobKey, type, id, season, episode, playlistUr
         return;
       }
 
-      if (!fs.existsSync(localMp4)) {
-        console.error(`[Job Manager] yt-dlp finished but output file missing for ${jobKey}`);
-        activeCompileJobs.set(jobKey, { status: 'failed', error: 'Output file not found after download.' });
+      const tempPath = localMp4 + '.tmp';
+      if (!fs.existsSync(tempPath)) {
+        console.error(`[Job Manager] yt-dlp finished but temp output file missing for ${jobKey}: ${tempPath}`);
+        activeCompileJobs.set(jobKey, { status: 'failed', error: 'Downloaded file not found.' });
         return;
       }
 
-      console.log(`[Job Manager] yt-dlp successfully downloaded ${jobKey} -> ${localMp4}`);
-      const downloadUrl = type === 'tv'
-        ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
-        : `/uploads/movies/${id}/index.mp4`;
-      activeCompileJobs.set(jobKey, { status: 'ready', url: downloadUrl });
+      console.log(`[Job Manager] yt-dlp downloaded temp file for ${jobKey}. Starting ffmpeg remux to ISO MP4 with faststart...`);
+      
+      const ffmpeg = spawn(ffmpegPath, [
+        '-y',
+        '-i', tempPath,
+        '-c', 'copy',
+        '-movflags', '+faststart',
+        localMp4
+      ], { timeout: 300000 });
+
+      ffmpeg.on('close', (ffmpegCode) => {
+        // Clean up temp file
+        try {
+          if (fs.existsSync(tempPath)) {
+            fs.unlinkSync(tempPath);
+          }
+        } catch (e) {
+          console.error(`[Job Manager] Failed to delete temp file:`, e.message);
+        }
+
+        if (ffmpegCode !== 0) {
+          console.error(`[Job Manager] ffmpeg remux exited with code ${ffmpegCode} for ${jobKey}`);
+          activeCompileJobs.set(jobKey, { status: 'failed', error: `Remux process failed (code ${ffmpegCode}).` });
+          return;
+        }
+
+        console.log(`[Job Manager] Remux complete for ${jobKey} -> ${localMp4}`);
+        const downloadUrl = type === 'tv'
+          ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
+          : `/uploads/movies/${id}/index.mp4`;
+        activeCompileJobs.set(jobKey, { status: 'ready', url: downloadUrl });
+      });
+
+      ffmpeg.stderr.on('data', (data) => {
+        const line = data.toString().trim();
+        if (line.includes('Error')) {
+          console.error(`[ffmpeg remux error] ${line}`);
+        }
+      });
     });
 
   } catch (err) {
