@@ -3629,7 +3629,69 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
       return res.sendFile(localMp4);
     }
 
-    // 2. Check if a compile job is already running
+    // A2. Try to resolve the Flixtor direct VIP MP4 download redirect first
+    let flixtorId = null;
+    let flixtorStreamUrl = null;
+    try {
+      console.log(`[Download] Attempting Flixtor download source for ${type} ${id}`);
+      flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
+      if (flixtorId) {
+        const watchUrl = type === 'tv'
+          ? `${FLIXTOR}/watch/tv/${flixtorId}/season-${season}/episode-${episode}`
+          : `${FLIXTOR}/watch/movie/${flixtorId}/`;
+        const downloadUrl = type === 'tv'
+          ? `https://flixtor.to/download?id=${flixtorId}:${season}:${episode}`
+          : `https://flixtor.to/download?id=${flixtorId}`;
+
+        console.log(`[Download] Resolving direct VIP redirect URL from Flixtor: ${downloadUrl}`);
+        const redirectRes = await fetch(downloadUrl, {
+          method: 'GET',
+          headers: {
+            Cookie: getFlixtorCookie(),
+            'User-Agent': HEADERS_BASE['User-Agent'],
+            'Referer': watchUrl
+          },
+          redirect: 'manual'
+        });
+
+        const redirectUrl = redirectRes.headers.get('location');
+        if (redirectUrl && redirectUrl.includes('cdn')) {
+          console.log(`[Download] Instantly resolved direct Flixtor CDN URL: ${redirectUrl.substring(0, 100)}...`);
+          
+          // Trigger the background caching job on JFilms server (in parallel)
+          // only if there isn't one already running or finished
+          if (!activeCompileJobs.has(jobKey)) {
+            startCompilationJob(jobKey, type, id, season, episode, null, localMp4, filename, flixtorId);
+          }
+
+          if (req.query.json === 'true') {
+            return res.json({ success: true, type: 'ready', url: redirectUrl });
+          }
+          return res.redirect(redirectUrl);
+        }
+
+        // Fallback: If direct redirect fails, we try to get player HLS stream from Flixtor
+        console.log(`[Download] Direct redirect failed. Trying Flixtor player stream API fallback...`);
+        const apiType = type === 'tv' ? 'e' : 'm';
+        const flixtorPath = type === 'tv'
+          ? `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}/${season}/${episode}`
+          : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
+
+        const raw = await curlFetch(flixtorPath, { 'Referer': watchUrl, 'User-Agent': req.headers['user-agent'] || HEADERS_BASE['User-Agent'] });
+        if (raw && !raw.includes('VIP Only') && !raw.includes('alert-info')) {
+          const decoded = decryptFlixtor(raw.trim());
+          const parsed = JSON.parse(decoded);
+          if (parsed && parsed.file) {
+            flixtorStreamUrl = parsed.file;
+            console.log(`[Download] Got Flixtor fallback player stream URL: ${flixtorStreamUrl.substring(0, 80)}...`);
+          }
+        }
+      }
+    } catch (flixtorErr) {
+      console.error(`[Download] Flixtor download source failed:`, flixtorErr.message);
+    }
+
+    // 2. Check if a compile job is already running (only needed if direct redirect failed)
     if (activeCompileJobs.has(jobKey)) {
       const job = activeCompileJobs.get(jobKey);
       if (job.status === 'processing') {
@@ -3642,45 +3704,6 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
         activeCompileJobs.delete(jobKey);
         return res.json({ success: false, error: job.error || 'Compilation failed.' });
       }
-    }
-
-    // A2. Try Flixtor first — they serve clean, direct MP4 downloads from cdn12.to
-    let flixtorStreamUrl = null;
-    let flixtorId = null;
-    try {
-      console.log(`[Download] Attempting Flixtor download source for ${type} ${id}`);
-      flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
-      if (flixtorId) {
-        const apiType = type === 'tv' ? 'e' : 'm';
-        const flixtorPath = type === 'tv'
-          ? `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}/${season}/${episode}`
-          : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
-        const watchUrl = type === 'tv'
-          ? `${FLIXTOR}/watch/tv/${flixtorId}/season-${season}/episode-${episode}`
-          : `${FLIXTOR}/watch/movie/${flixtorId}/`;
-
-        const raw = await curlFetch(flixtorPath, { 'Referer': watchUrl, 'User-Agent': req.headers['user-agent'] || HEADERS_BASE['User-Agent'] });
-        if (raw && !raw.includes('VIP Only') && !raw.includes('alert-info')) {
-          const decoded = decryptFlixtor(raw.trim());
-          const parsed = JSON.parse(decoded);
-          
-          if (parsed && parsed.file) {
-            flixtorStreamUrl = parsed.file;
-            console.log(`[Download] Got Flixtor stream URL: ${flixtorStreamUrl.substring(0, 80)}...`);
-            
-            // Check if Flixtor returns a direct MP4 URL (ideal for downloads)
-            if (flixtorStreamUrl.includes('.mp4') && !flixtorStreamUrl.includes('.m3u8')) {
-              console.log(`[Download] Flixtor returned direct MP4 download URL`);
-              if (req.query.json === 'true') {
-                return res.json({ success: true, type: 'ready', url: flixtorStreamUrl });
-              }
-              return res.redirect(flixtorStreamUrl);
-            }
-          }
-        }
-      }
-    } catch (flixtorErr) {
-      console.error(`[Download] Flixtor download source failed:`, flixtorErr.message);
     }
 
     // B. Use Flixtor HLS stream if available (real video segments), otherwise resolve via VidGod
