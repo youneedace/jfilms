@@ -345,7 +345,8 @@ const HEADERS_BASE = {
 
 function getFlixtorCookie() {
   try {
-    const data = JSON.parse(fs.readFileSync('./cookies.json', 'utf8'));
+    const cookieFilePath = path.join(__dirname, 'cookies.json');
+    const data = JSON.parse(fs.readFileSync(cookieFilePath, 'utf8'));
     return data.cookieString || '';
   } catch (e) {
     return '_clrnc=3abba7c177d070ecb1238eadf3308262';
@@ -2437,7 +2438,26 @@ async function prefetchSegment(segmentUrl, controller) {
   const ext = isTsSegment ? 'ts' : segmentUrl.includes('.aac') ? 'aac' : segmentUrl.includes('.m4s') ? 'm4s' : 'mp4';
   const cacheFilePath = path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
 
-  if (fs.existsSync(cacheFilePath)) return;
+  if (fs.existsSync(cacheFilePath)) {
+    if (ext === 'ts') {
+      try {
+        const fd = fs.openSync(cacheFilePath, 'r');
+        const headerBuffer = Buffer.alloc(8);
+        fs.readSync(fd, headerBuffer, 0, 8, 0);
+        fs.closeSync(fd);
+        if (headerBuffer[0] === 0x89 && headerBuffer[1] === 0x50 && headerBuffer[2] === 0x4e && headerBuffer[3] === 0x47) {
+          console.log(`[HLS Prefetch] Deleting corrupted cached segment: ${segmentHash}`);
+          fs.unlinkSync(cacheFilePath);
+        } else {
+          return;
+        }
+      } catch (e) {
+        try { fs.unlinkSync(cacheFilePath); } catch (err) {}
+      }
+    } else {
+      return;
+    }
+  }
 
   try {
     const refererVal = segmentReferers.get(segmentUrl) || 'https://play.xpass.top/';
@@ -2459,10 +2479,11 @@ async function prefetchSegment(segmentUrl, controller) {
 
       if (expectedLength === null || buffer.length === expectedLength) {
         let finalBuffer = buffer;
-        if (isTiktok && buffer.length > 120 &&
+        const hasPngHeader = buffer.length > 120 &&
             buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
-            buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a) {
-          console.log(`[HLS Prefetch] Stripping 120-byte PNG header from TikTok segment: ${segmentHash}`);
+            buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a;
+        if (hasPngHeader) {
+          console.log(`[HLS Prefetch] Stripping 120-byte PNG header from segment: ${segmentHash}`);
           finalBuffer = buffer.slice(120);
         }
 
@@ -2587,13 +2608,33 @@ app.get('/api/hls-stream', async (req, res) => {
     const cacheFilePath = path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
 
     if (fs.existsSync(cacheFilePath)) {
-      res.setHeader('Content-Type', ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'm4s' ? 'video/iso.segment' : 'video/mp4');
-      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
-      res.sendFile(cacheFilePath);
-      res.on('finish', () => {
-        triggerBackgroundPrefetch(url);
-      });
-      return;
+      let isCorrupted = false;
+      if (ext === 'ts') {
+        try {
+          const fd = fs.openSync(cacheFilePath, 'r');
+          const headerBuffer = Buffer.alloc(8);
+          fs.readSync(fd, headerBuffer, 0, 8, 0);
+          fs.closeSync(fd);
+          if (headerBuffer[0] === 0x89 && headerBuffer[1] === 0x50 && headerBuffer[2] === 0x4e && headerBuffer[3] === 0x47) {
+            isCorrupted = true;
+          }
+        } catch (e) {
+          isCorrupted = true;
+        }
+      }
+
+      if (isCorrupted) {
+        console.log(`[HLS Cache] Deleting corrupted cached segment with PNG header: ${segmentHash}`);
+        try { fs.unlinkSync(cacheFilePath); } catch (e) {}
+      } else {
+        res.setHeader('Content-Type', ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'm4s' ? 'video/iso.segment' : 'video/mp4');
+        res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+        res.sendFile(cacheFilePath);
+        res.on('finish', () => {
+          triggerBackgroundPrefetch(url);
+        });
+        return;
+      }
     }
 
     const controller = new AbortController();
@@ -2630,10 +2671,11 @@ app.get('/api/hls-stream', async (req, res) => {
 
       const buffer = await segmentResponse.buffer();
       let finalBuffer = buffer;
-      if (isTiktok && buffer.length > 120 &&
+      const hasPngHeader = buffer.length > 120 &&
           buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
-          buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a) {
-        console.log(`[HLS Proxy] Stripping 120-byte PNG header from TikTok segment: ${segmentHash}`);
+          buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a;
+      if (hasPngHeader) {
+        console.log(`[HLS Proxy] Stripping 120-byte PNG header from segment: ${segmentHash}`);
         finalBuffer = buffer.slice(120);
       }
 
@@ -3624,15 +3666,15 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
 
     // Helper to download segment with retry
     const downloadSegment = async (url, retryCount = 3) => {
-      const isTiktok = url.includes('tiktokcdn.com') || url.includes('tos-alisg-avt-');
       for (let attempt = 1; attempt <= retryCount; attempt++) {
         try {
           const sRes = await fetch(url, { headers, timeout: 20000 });
           if (sRes.ok) {
             const buffer = await sRes.buffer();
-            if (isTiktok && buffer.length > 120 &&
+            const hasPngHeader = buffer.length > 120 &&
                 buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
-                buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a) {
+                buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a;
+            if (hasPngHeader) {
               return buffer.slice(120);
             }
             return buffer;
