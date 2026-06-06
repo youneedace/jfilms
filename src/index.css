@@ -437,7 +437,7 @@ body {
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
   border-radius: 1rem;
-  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1) !important;
   will-change: transform, opacity;
 }
 
@@ -447,8 +447,33 @@ body {
   border-color: rgba(var(--accent), 0.25) !important;
 }
 
+/* Default state: Front face is active/clickable, back face is hidden/unclickable */
+.flip-card-front {
+  transform: rotateY(0deg) translateZ(1px);
+  z-index: 10;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
 .flip-card-back {
-  transform: rotateY(180deg);
+  transform: rotateY(180deg) translateZ(-1px);
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Flipped state: Front face becomes inactive/unclickable, back face becomes active/clickable */
+.group:hover .flip-card-front,
+.flip-card.is-flipped .flip-card-front {
+  transform: rotateY(0deg) translateZ(-1px) !important;
+  z-index: 0 !important;
+  pointer-events: none !important;
+}
+
+.group:hover .flip-card-back,
+.flip-card.is-flipped .flip-card-back {
+  transform: rotateY(180deg) translateZ(1px) !important;
+  z-index: 10 !important;
+  pointer-events: auto !important;
 }
 
 /* Pulsing Ambient Cinema Glow Backlight Animation */
