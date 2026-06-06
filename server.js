@@ -3381,6 +3381,7 @@ async function startCompilationJob(jobKey, type, id, season, episode, playlistUr
       '--add-header', 'User-Agent:Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       '--ffmpeg-location', path.dirname(ffmpegPath),
       '--merge-output-format', 'mp4',
+      '--remux-video', 'mp4',
       '-o', localMp4,
       '--newline',         // progress output per line
       '--progress',
