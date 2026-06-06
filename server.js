@@ -3571,7 +3571,16 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
     } else {
       for (let i = lines.length - 1; i >= 0; i--) {
         const line = lines[i].trim();
-        if (line && !line.startsWith('#')) {
+        if (!line) continue;
+
+        // Check if there is a URI="..." in the line (standard for some master manifests)
+        const uriMatch = line.match(/URI="([^"]+)"/i);
+        if (uriMatch) {
+          playlistPath = uriMatch[1];
+          break;
+        }
+
+        if (!line.startsWith('#')) {
           playlistPath = line;
           break;
         }
