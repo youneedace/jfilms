@@ -111,7 +111,7 @@ function Navbar({ onSearchClick }) {
     <>
       {/* Desktop Navigation Bar */}
       <div className="hidden md:block fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] w-auto">
-        <div className="nav-capsule rounded-[2rem] px-4.5 py-1.5 flex items-center gap-1.5">
+        <div className="nav-capsule rounded-[2rem] px-6 py-1.5 flex items-center gap-1.5">
           {desktopItems.map((item) => {
             const isItemActive = item.path && isActive(item.path);
             return renderNavItem(item, isItemActive);
@@ -121,7 +121,7 @@ function Navbar({ onSearchClick }) {
 
       {/* Mobile Navigation Bar */}
       <div className="block md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] w-[94%] max-w-sm">
-        <div className="nav-capsule rounded-[2rem] px-3.5 py-1.5 flex items-center justify-between">
+        <div className="nav-capsule rounded-[2rem] px-5 py-1.5 flex items-center justify-between">
           {mobileItems.map((item) => {
             const isItemActive = item.path && isActive(item.path);
             return renderNavItem(item, isItemActive);
