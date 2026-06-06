@@ -546,7 +546,12 @@ function Home() {
           <>
             {/* Backdrop image container with custom transition-key */}
             <div key={`backdrop-${hero.id}`} className="absolute inset-0 animate-in fade-in duration-1000 ease-in-out pointer-events-none select-none">
-              {showHeroVideo && heroTrailerKey && !isMobile && isHeroIntersecting ? (
+              {/* Cover image always rendered as base layer */}
+              <img src={(hero.backdrop && !hero.backdrop.includes('placehold.co') ? hero.backdrop : hero.poster || '').replace(/\/w[0-9]+\//, '/w1280/')} alt={hero.title}
+                className="w-full h-full object-cover object-center scale-105 transition-transform duration-1000 group-hover:scale-100 pointer-events-none" />
+
+              {/* YouTube video container fades in on top once ready */}
+              {showHeroVideo && heroTrailerKey && !isMobile && isHeroIntersecting && (
                 <div className={`absolute inset-0 w-full h-full overflow-hidden pointer-events-none transition-opacity duration-400 ease-in-out ${isTrailerReady ? 'opacity-100' : 'opacity-0'}`}>
                   <iframe
                     ref={heroIframeRef}
@@ -556,9 +561,6 @@ function Home() {
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                   />
                 </div>
-              ) : (
-                <img src={(hero.backdrop && !hero.backdrop.includes('placehold.co') ? hero.backdrop : hero.poster || '').replace(/\/w[0-9]+\//, '/w1280/')} alt={hero.title}
-                  className="w-full h-full object-cover object-center scale-105 transition-transform duration-1000 group-hover:scale-100 pointer-events-none" />
               )}
               <div className="absolute inset-0 bg-gradient-to-r from-black via-black/60 lg:via-black/40 to-transparent z-10 pointer-events-none" />
               <div className="absolute inset-0 bg-gradient-to-t from-[#050505] via-transparent to-transparent z-10 pointer-events-none" />
