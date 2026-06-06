@@ -205,6 +205,53 @@ function Home() {
     return () => observer.disconnect();
   }, []);
 
+  // Load YouTube Iframe API script on mount
+  useEffect(() => {
+    if (!window.YT) {
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      const firstScriptTag = document.getElementsByTagName('script')[0];
+      firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+    }
+  }, []);
+
+  // Monitor YouTube Video state changes and trigger isTrailerReady on actual playback start
+  useEffect(() => {
+    if (!heroTrailerKey || !heroIframeRef.current) return;
+    let player;
+
+    const initPlayer = () => {
+      player = new window.YT.Player(heroIframeRef.current, {
+        events: {
+          onStateChange: (event) => {
+            // event.data === 1 corresponds to playing state
+            if (event.data === 1) {
+              setIsTrailerReady(true);
+            }
+          }
+        }
+      });
+    };
+
+    if (window.YT && window.YT.Player) {
+      initPlayer();
+    } else {
+      const prevCallback = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        if (prevCallback) prevCallback();
+        initPlayer();
+      };
+    }
+
+    return () => {
+      if (player && player.destroy) {
+        try {
+          player.destroy();
+        } catch (e) {}
+      }
+    };
+  }, [heroTrailerKey]);
+
   const scrollAnimeLeft = () => {
     if (animeSliderRef.current) {
       animeSliderRef.current.scrollBy({ left: -500, behavior: 'smooth' });
@@ -457,10 +504,6 @@ function Home() {
           if (d.success && d.trailerKey) {
             setHeroTrailerKey(d.trailerKey);
             setShowHeroVideo(true);
-            // Wait 1.8s for the initial YouTube controls/overlays to fade out before revealing the video
-            setTimeout(() => {
-              setIsTrailerReady(true);
-            }, 1800);
           }
         })
         .catch(console.error);
