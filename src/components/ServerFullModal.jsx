@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Crown, Users, ServerCrash, RefreshCw, Loader } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 function ServerFullModal({ freeSlots = 0, totalSlots = 50, onRetry }) {
+  const { user } = useAuth();
   const [checking, setChecking] = useState(false);
   const [justChecked, setJustChecked] = useState(false);
 
@@ -69,6 +71,14 @@ function ServerFullModal({ freeSlots = 0, totalSlots = 50, onRetry }) {
             >
               <Crown size={15} /> Get VIP — Skip the Queue Forever
             </Link>
+            {!user && (
+              <Link
+                to="/login"
+                className="flex items-center justify-center gap-2 bg-white/10 hover:bg-white/20 text-white font-bold py-3 rounded-xl border border-white/10 transition text-sm"
+              >
+                Already VIP? Sign In
+              </Link>
+            )}
             <button
               onClick={handleRetry}
               disabled={checking}

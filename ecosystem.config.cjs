@@ -4,7 +4,6 @@ module.exports = {
       name: 'jfilms-backend',
       script: 'node',
       args: 'server.js',
-      cwd: '/Users/nic/CascadeProjects/jfilms',
       autorestart: true,
       watch: false,
       max_memory_restart: '1G',
@@ -13,16 +12,12 @@ module.exports = {
       }
     },
     {
-      name: 'jfilms-frontend',
-      script: 'npm',
-      args: 'run dev',
-      cwd: '/Users/nic/CascadeProjects/jfilms',
+      name: 'cloudflared-tunnel',
+      script: 'bash',
+      args: 'start-tunnel.sh',
       autorestart: true,
-      watch: false,
-      max_memory_restart: '1G',
-      env: {
-        NODE_ENV: 'development'
-      }
+      watch: false
     }
   ]
 };
+

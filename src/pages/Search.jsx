@@ -160,7 +160,7 @@ function Search() {
           </div>
         ) : (
           // Results Grid list
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6 lg:gap-8 animate-in fade-in duration-500">
+          <div key={activeFilter} className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6 lg:gap-8 tab-transition">
             {results.map(item => (
               <MovieCard key={`${item.type}-${item.id}`} movie={item} onInfo={setSelectedMovie} />
             ))}

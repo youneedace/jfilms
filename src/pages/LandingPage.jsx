@@ -1,144 +1,136 @@
 import { Link } from 'react-router-dom';
-import { Play, Download, Zap, Shield, Star, Monitor, Smartphone, Crown } from 'lucide-react';
+import { Home, Crown, ShieldAlert, Mail, Send } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 function LandingPage() {
+  const { user } = useAuth();
+
+  const handleShare = (platform) => {
+    const shareUrl = window.location.origin;
+    const shareText = "Enjoy movies and TV shows for free in HD on JFilms!";
+    
+    let url = '';
+    if (platform === 'facebook') {
+      url = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`;
+    } else if (platform === 'twitter') {
+      url = `https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}`;
+    } else if (platform === 'linkedin') {
+      url = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`;
+    } else if (platform === 'telegram') {
+      url = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}`;
+    } else if (platform === 'email') {
+      url = `mailto:?subject=${encodeURIComponent("Check out JFilms")}&body=${encodeURIComponent(`${shareText}\n\n${shareUrl}`)}`;
+    }
+    
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#0a0a0a]">
-      {/* Hero Section */}
-      <section className="relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-b from-white/5 via-transparent to-[#0a0a0a]" />
-        <div className="relative max-w-6xl mx-auto px-4 pt-24 pb-20 text-center">
-          <h1 className="text-4xl md:text-6xl font-bold text-white mb-6 leading-tight">
-            Watch Movies & TV Shows<br />
-            <span className="text-white">Free in HD</span>
-          </h1>
-          <p className="text-gray-400 text-lg md:text-xl max-w-2xl mx-auto mb-8">
-            Stream thousands of movies and TV shows instantly. No ads, no pop-ups, no redirects. 
-            Just press play and enjoy in full HD quality.
-          </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link to="/home" className="bg-white/10 hover:bg-white/20 text-white font-bold px-8 py-3.5 rounded-xl text-lg transition flex items-center gap-2 border border-white/20 hover:border-white/60 hover:shadow-[0_0_20px_rgba(255,255,255,0.2)]">
-              <Play size={20} fill="white" /> Start Watching Free
-            </Link>
-            <Link to="/vip" className="bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 font-bold px-8 py-3.5 rounded-xl text-lg transition hover:bg-yellow-400/20 flex items-center gap-2">
-              <Crown size={20} /> VIP from $10
-            </Link>
+    <div className="min-h-screen bg-[#050505] text-white flex flex-col justify-between relative overflow-hidden font-sans">
+      {/* Background Glows */}
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-yellow-400/5 rounded-full filter blur-[140px] pointer-events-none"></div>
+      <div className="absolute bottom-10 left-10 w-[400px] h-[400px] bg-cyan-500/5 rounded-full filter blur-[120px] pointer-events-none"></div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col items-center justify-center px-4 py-16 md:py-24 z-10 max-w-lg mx-auto w-full text-center">
+        
+        {/* Logo / Header */}
+        <div className="mb-12 select-none flex flex-col items-center">
+          <div className="w-28 h-28 md:w-36 md:h-36 relative mb-6 flex items-center justify-center">
+            <img src="/logo.png?v=8" alt="JFilms Logo" className="w-full h-full object-contain drop-shadow-[0_4px_30px_rgba(255,255,255,0.08)] animate-pulse" />
           </div>
-          <p className="text-gray-500 text-sm mt-4">No signup required to start watching</p>
+          <h1 className="text-3xl md:text-4xl font-black uppercase tracking-[0.25em] text-white mt-2 mb-3 bg-gradient-to-b from-white to-gray-400 bg-clip-text text-transparent">
+            Welcome to JFilms
+          </h1>
+          <p className="text-gray-500 text-[10px] md:text-xs font-black uppercase tracking-[0.18em] flex flex-wrap items-center justify-center gap-2 md:gap-3 mt-2">
+            <span>No Advertisements</span>
+            <span className="text-white/20">•</span>
+            <span>No tracking</span>
+            <span className="text-white/20">•</span>
+            <span>No malware</span>
+            <span className="text-white/20">•</span>
+            <span>No viruses</span>
+          </p>
         </div>
-      </section>
 
-      {/* Features Grid */}
-      <section className="max-w-6xl mx-auto px-4 py-16">
-        <h2 className="text-2xl md:text-3xl font-bold text-white text-center mb-12">
-          Why People Choose JFilms
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <FeatureCard icon={<Zap className="text-white" size={28} />} title="Instant Streaming" desc="No buffering, no waiting. Hit play and watch immediately in up to 1080p HD quality." />
-          <FeatureCard icon={<Shield className="text-white" size={28} />} title="Zero Ads & Pop-ups" desc="No annoying ads, no redirects, no malware. Just a clean, safe streaming experience." />
-          <FeatureCard icon={<Download className="text-yellow-400" size={28} />} title="Download for Offline" desc="VIP members can download any movie or episode as MP4 to watch offline anywhere." />
-          <FeatureCard icon={<Star className="text-white" size={28} />} title="Huge Library" desc="Thousands of movies and TV shows updated daily. From new releases to timeless classics." />
-          <FeatureCard icon={<Monitor className="text-white" size={28} />} title="Quality Selector" desc="Choose your streaming quality — 480p, 720p, or 1080p. You're in control." />
-          <FeatureCard icon={<Smartphone className="text-white" size={28} />} title="Works Everywhere" desc="Watch on desktop, tablet, or phone. Fully responsive design that works on any device." />
+        {/* Buttons Portal Container */}
+        <div className="flex flex-col gap-5 w-full max-w-[340px] px-2">
+          {/* Continue Button */}
+          <Link 
+            to="/home" 
+            className="group flex items-center justify-center gap-3 bg-white hover:bg-gray-100 text-black font-black uppercase tracking-[0.15em] py-4 px-6 rounded-full transition-all duration-300 transform hover:-translate-y-0.5 active:scale-95 active:translate-y-0 shadow-[0_4px_25px_rgba(255,255,255,0.08)] text-[11px] text-center"
+          >
+            <Home size={14} className="group-hover:scale-110 transition-transform duration-300" />
+            Continue to the Home Page
+          </Link>
+
+          {/* VIP Login Button */}
+          <Link 
+            to="/login" 
+            className="group flex items-center justify-center gap-3 bg-gradient-to-r from-yellow-500 to-amber-500 hover:from-yellow-400 hover:to-amber-400 text-black font-black uppercase tracking-[0.15em] py-4 px-6 rounded-full transition-all duration-300 transform hover:-translate-y-0.5 active:scale-95 active:translate-y-0 shadow-[0_4px_25px_rgba(234,179,8,0.2)] text-[11px] text-center"
+          >
+            <Crown size={14} className="group-hover:scale-110 transition-transform duration-300" />
+            VIP Login
+          </Link>
         </div>
-      </section>
 
-      {/* Comparison Section */}
-      <section className="max-w-4xl mx-auto px-4 py-16">
-        <h2 className="text-2xl md:text-3xl font-bold text-white text-center mb-10">
-          JFilms vs Other Streaming Sites
-        </h2>
-        <div className="bg-[#121212] border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-white/5">
-                <th className="text-left text-gray-400 px-6 py-4 font-medium">Feature</th>
-                <th className="text-center text-white px-4 py-4 font-bold uppercase tracking-widest text-[10px]">JFilms</th>
-                <th className="text-center text-gray-500 px-4 py-4 font-medium">Others</th>
-              </tr>
-            </thead>
-            <tbody className="text-gray-300">
-              <CompareRow feature="Ad-free streaming" us="✓" them="✗" />
-              <CompareRow feature="HD quality (1080p)" us="✓" them="Sometimes" />
-              <CompareRow feature="No pop-ups or redirects" us="✓" them="✗" />
-              <CompareRow feature="Download movies" us="✓ (VIP)" them="✗" />
-              <CompareRow feature="Watchlist & history" us="✓" them="Rare" />
-              <CompareRow feature="Comments & community" us="✓" them="✗" />
-              <CompareRow feature="VIP price" us="$10/mo" them="$30+/mo" />
-              <CompareRow feature="Mobile friendly" us="✓" them="Varies" />
-            </tbody>
-          </table>
+        {/* Domain Alert Info Text */}
+        <div className="mt-14 max-w-sm text-center px-4">
+          <p className="text-[10px] text-gray-500 font-semibold leading-relaxed flex items-center justify-center gap-1.5 flex-wrap">
+            <ShieldAlert size={12} className="text-yellow-500/70" />
+            <span>This domain (jfilms.net) is one of the Official JFilms domains.</span>
+            <span className="text-gray-400 font-bold">Please be aware of fake/copycat sites.</span>
+          </p>
         </div>
-      </section>
+      </div>
 
-      {/* FAQ Section */}
-      <section className="max-w-3xl mx-auto px-4 py-16">
-        <h2 className="text-2xl md:text-3xl font-bold text-white text-center mb-10">
-          Frequently Asked Questions
-        </h2>
-        <div className="space-y-4">
-          <FAQ q="Is JFilms really free?" a="Yes! You can watch any movie or TV show for free in HD. No signup required. VIP is optional for extra features like downloads." />
-          <FAQ q="Do I need to create an account?" a="No. You can watch without signing up. Creating an account unlocks watchlist, continue watching, and comment features." />
-          <FAQ q="What does VIP include?" a="VIP lets you download movies for offline viewing, access new releases first, and supports the site. Starting at just $10 for 30 days." />
-          <FAQ q="Is it safe? Are there viruses?" a="Absolutely safe. No ads, no pop-ups, no redirects, no malware. We don't run any third-party scripts." />
-          <FAQ q="What devices does it work on?" a="JFilms works on any device with a browser — desktop, laptop, tablet, iPhone, Android, smart TV browsers, etc." />
-          <FAQ q="How is the video quality?" a="Most content is available in 720p and 1080p HD. You can manually select quality using the quality picker below the player." />
-        </div>
-      </section>
+      {/* Portal Footer */}
+      <footer className="w-full bg-[#0d0d0d] border-t border-white/5 py-6 px-4 md:px-8 z-10">
+        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
+          
+          {/* Footer Left: Links */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[10px] font-black uppercase tracking-widest text-gray-500 text-center md:text-left justify-center md:justify-start">
+            <Link to="/support" className="hover:text-white transition-colors duration-200">F.A.Q.</Link>
+            <span className="text-gray-800 select-none">•</span>
+            <Link to="/vip" className="hover:text-white transition-colors duration-200">Become a VIP User</Link>
+            <span className="text-gray-800 select-none">•</span>
+            <Link to="/dmca" className="hover:text-white transition-colors duration-200">DMCA</Link>
+            <span className="text-gray-800 select-none">•</span>
+            <a href="https://discord.gg/ZZY54RWU7S" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors duration-200 text-indigo-400">Join our Discord</a>
+          </div>
 
-      {/* CTA */}
-      <section className="max-w-4xl mx-auto px-4 py-16 text-center">
-        <h2 className="text-3xl font-bold text-white mb-4">Ready to Watch?</h2>
-        <p className="text-gray-400 mb-8">Join thousands of users streaming movies and shows every day.</p>
-        <Link to="/home" className="bg-white/10 hover:bg-white/20 text-white font-bold px-10 py-4 rounded-xl text-lg transition inline-flex items-center gap-2 border border-white/20 hover:border-white/60 hover:shadow-[0_0_20px_rgba(255,255,255,0.2)]">
-          <Play size={20} fill="white" /> Browse Movies & Shows
-        </Link>
-      </section>
+          {/* Footer Center: Social share buttons */}
+          <div className="flex items-center gap-3">
+            <span className="text-[9px] font-black uppercase tracking-wider text-gray-600 hidden lg:inline select-none">Share:</span>
+            <button onClick={() => handleShare('facebook')} className="w-8 h-8 rounded-full bg-white/5 hover:bg-blue-600 text-gray-400 hover:text-white flex items-center justify-center transition-all duration-300 border border-white/5 hover:border-blue-500 hover:scale-110 active:scale-95 shadow-md" title="Share on Facebook">
+              <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M9 8h-3v4h3v12h5v-12h3.642l.358-4h-4v-1.667c0-.955.192-1.333 1.115-1.333h2.885v-5h-3.808c-3.596 0-5.192 1.583-5.192 4.615v3.385z"/></svg>
+            </button>
+            <button onClick={() => handleShare('twitter')} className="w-8 h-8 rounded-full bg-white/5 hover:bg-sky-500 text-gray-400 hover:text-white flex items-center justify-center transition-all duration-300 border border-white/5 hover:border-sky-400 hover:scale-110 active:scale-95 shadow-md" title="Share on Twitter">
+              <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z"/></svg>
+            </button>
+            <button onClick={() => handleShare('linkedin')} className="w-8 h-8 rounded-full bg-white/5 hover:bg-blue-700 text-gray-400 hover:text-white flex items-center justify-center transition-all duration-300 border border-white/5 hover:border-blue-600 hover:scale-110 active:scale-95 shadow-md" title="Share on LinkedIn">
+              <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.779-1.75-1.75s.784-1.75 1.75-1.75 1.75.779 1.75 1.75-.784 1.75-1.75 1.75zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg>
+            </button>
+            <button onClick={() => handleShare('telegram')} className="w-8 h-8 rounded-full bg-white/5 hover:bg-sky-600 text-gray-400 hover:text-white flex items-center justify-center transition-all duration-300 border border-white/5 hover:border-sky-500 hover:scale-110 active:scale-95 shadow-md" title="Share on Telegram">
+              <Send size={12} />
+            </button>
+            <button onClick={() => handleShare('email')} className="w-8 h-8 rounded-full bg-white/5 hover:bg-emerald-600 text-gray-400 hover:text-white flex items-center justify-center transition-all duration-300 border border-white/5 hover:border-emerald-500 hover:scale-110 active:scale-95 shadow-md" title="Share via Email">
+              <Mail size={12} />
+            </button>
+          </div>
 
-      {/* Footer */}
-      <footer className="border-t border-gray-800 mt-10">
-        <div className="max-w-6xl mx-auto px-4 py-8 flex flex-col md:flex-row items-center justify-between gap-4">
-          <p className="text-gray-500 text-sm">&copy; 2025 JFilms. Free HD streaming for everyone.</p>
-          <div className="flex gap-6 text-gray-500 text-sm">
-            <Link to="/home" className="hover:text-white transition">Browse</Link>
-            <Link to="/search" className="hover:text-white transition">Search</Link>
-            <Link to="/vip" className="hover:text-white transition">VIP</Link>
+          {/* Footer Right: Copyright */}
+          <div className="text-[10px] font-bold text-gray-600 uppercase tracking-widest select-none flex items-center justify-center md:justify-end gap-1.5">
+            <span>© 2026</span>
+            <img src="/logo.png?v=8" alt="JFilms Logo" className="h-6 w-auto object-contain" />
+            <span className="text-gray-400">JFilms</span>
+            <span>. All rights reserved.</span>
           </div>
         </div>
       </footer>
     </div>
-  );
-}
-
-function FeatureCard({ icon, title, desc }) {
-  return (
-    <div className="bg-[#121212] border border-white/5 rounded-xl p-6 hover:border-white/20 transition shadow-lg">
-      <div className="mb-4">{icon}</div>
-      <h3 className="text-white font-semibold text-lg mb-2">{title}</h3>
-      <p className="text-gray-400 text-sm leading-relaxed">{desc}</p>
-    </div>
-  );
-}
-
-function CompareRow({ feature, us, them }) {
-  return (
-    <tr className="border-b border-white/5 last:border-0">
-      <td className="px-6 py-3 text-gray-300">{feature}</td>
-      <td className="px-4 py-3 text-center text-white font-black">{us}</td>
-      <td className="px-4 py-3 text-center text-gray-600">{them}</td>
-    </tr>
-  );
-}
-
-function FAQ({ q, a }) {
-  return (
-    <details className="bg-[#121212] border border-white/5 rounded-xl group">
-      <summary className="px-5 py-4 cursor-pointer text-white font-medium text-sm hover:text-white transition list-none flex items-center justify-between">
-        {q}
-        <span className="text-gray-500 group-open:rotate-45 transition-transform text-lg">+</span>
-      </summary>
-      <p className="px-5 pb-4 text-gray-400 text-sm leading-relaxed">{a}</p>
-    </details>
   );
 }
 

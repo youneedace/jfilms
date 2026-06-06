@@ -15,8 +15,7 @@ async function refreshCookies() {
   try {
     const profileDir = path.join(__dirname, 'chrome_profile');
     browser = await puppeteer.launch({
-      headless: false,
-      executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      headless: true,
       userDataDir: profileDir,
       args: [
         '--no-sandbox',
@@ -55,14 +54,29 @@ async function refreshCookies() {
       return false;
     }
 
-    // ALWAYS use the original _clrnc that Flixtor's server recognizes
-    const clrncValue = '3abba7c177d070ecb1238eadf3308262';
+    // Use dynamic _clrnc if found in browser, otherwise fallback
+    const clrncValue = clrnc ? clrnc.value : '3abba7c177d070ecb1238eadf3308262';
 
-    const cookieString = `cf_clearance=${cfClearance.value}; _clrnc=${clrncValue}`;
+    // Preserve vipLogin from page cookies or existing cookies.json
+    let existingVipLogin = null;
+    try {
+      const existing = JSON.parse(fs.readFileSync(COOKIE_FILE, 'utf8'));
+      existingVipLogin = existing.vipLogin;
+    } catch (e) {}
+
+    const vipLogin = cookies.find(c => c.name === 'vipLogin');
+    const vipLoginValue = vipLogin ? vipLogin.value : existingVipLogin;
+
+    let cookieString = `cf_clearance=${cfClearance.value}; _clrnc=${clrncValue}`;
+    if (vipLoginValue) {
+      cookieString += `; vipLogin=${vipLoginValue}`;
+    }
+
     const cookieData = {
       cookieString,
       cf_clearance: cfClearance.value,
       _clrnc: clrncValue,
+      vipLogin: vipLoginValue || undefined,
       updatedAt: Date.now(),
       updatedAtHuman: new Date().toISOString(),
     };
@@ -79,7 +93,8 @@ async function refreshCookies() {
         'https://flixtor.to/ajax/listhome/m/new',
       ], { encoding: 'utf8', maxBuffer: 5 * 1024 * 1024 });
       if (!testResult.includes('cflip') && !testResult.includes('contentListM')) {
-        console.log(`[WARN] Cookie failed validation — no movie data returned. Skipping save.`);
+        console.log(`[WARN] Cookie failed validation — no movie data returned.`);
+        console.log(`Validation response snippet:\n${testResult.substring(0, 1000)}`);
         await browser.close();
         return false;
       }

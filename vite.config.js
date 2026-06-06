@@ -8,7 +8,12 @@ export default defineConfig({
     allowedHosts: ['jfilms.net'],
     proxy: {
       '/api': 'http://localhost:3002',
+      '/uploads': 'http://localhost:3002',
       '/proxy-stream': 'http://localhost:3002',
+      '/socket.io': {
+        target: 'http://localhost:3002',
+        ws: true,
+      },
     },
   },
   build: {

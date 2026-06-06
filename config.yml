@@ -2,5 +2,7 @@ tunnel: eyJhIjoiN2YxMjU4OTk3Yzg5NDhjNzIwNjg2NjRjOTIwYzAyMGUiLCJ0IjoiMDVmZmVjMjUt
 
 ingress:
   - hostname: jfilms.net
-    service: http://localhost:5173
+    service: http://127.0.0.1:3002
   - service: http_status:404
+
+

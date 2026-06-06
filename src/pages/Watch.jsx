@@ -1,25 +1,57 @@
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { ArrowLeft, Star, AlertCircle, Loader, Crown, ServerCrash, Users, Plus, Check, Download, Video, Play, Info, Maximize2, X } from 'lucide-react';
+import { ArrowLeft, Star, AlertCircle, Loader, Crown, ServerCrash, Users, Plus, Check, Download, Video, Play, Pause, Info, Maximize2, Minimize2, X, Volume2, VolumeX, Maximize, Minimize, Calendar, Settings, Airplay, PictureInPicture, FastForward } from 'lucide-react';
 import Hls from 'hls.js';
 import { useAuth } from '../context/AuthContext';
 import MovieCard from '../components/MovieCard';
 import MovieModal from '../components/MovieModal';
+import { extractColorPalette, applyMovieTheme, restoreGlobalTheme } from '../utils/themeMatcher';
+
+const _d = s => s.replace(/./g, (c, i) => String.fromCharCode(c.charCodeAt(0) - (i % 3 ? (i % 3 === 1 ? 1 : 4) : 3)));
+
+
+const appendStartTimeToUrl = (url, seconds) => {
+  if (!url || seconds <= 5) return url;
+  try {
+    const parsedUrl = new URL(url);
+    const secs = Math.round(seconds);
+    parsedUrl.searchParams.set('startAt', secs);
+    parsedUrl.searchParams.set('start', secs);
+    parsedUrl.searchParams.set('time', secs);
+    parsedUrl.searchParams.set('t', secs);
+    return parsedUrl.toString();
+  } catch (e) {
+    const separator = url.includes('?') ? '&' : '?';
+    const secs = Math.round(seconds);
+    return `${url}${separator}startAt=${secs}&start=${secs}&time=${secs}&t=${secs}`;
+  }
+};
 
 function Watch({ type }) {
+  const LOCAL_HISTORY_KEY = _d("mgplycopgdmckjwwpv|");
   const { id, season: urlSeason, episode: urlEpisode } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const state = location.state || {};
   const videoRef = useRef(null);
   const hlsRef = useRef(null);
-  const progressRef = useRef(null);
+  const qualityReportedRef = useRef(false);
+  const canvasRef = useRef(null);
+  const progressRef = useRef(null);  // tracks video currentTime
+  const saveIntervalRef = useRef(null); // setInterval handle for periodic saves
+  const lastSaveTimeRef = useRef(0);
+  const sourceLoadedTimeRef = useRef(0);
+  const receivedEmbedMessageRef = useRef(false);
+  const embedPlayStartRef = useRef(0);   // wall-clock ms when embed playback started
+  const embedBaseProgressRef = useRef(0); // saved progress at that moment (seconds)
+  const seekingRef = useRef(false);
 
   const season = parseInt(urlSeason) || 1;
   const episode = parseInt(urlEpisode) || 1;
 
   const { getToken, user, loading: authLoading, isVip, watchHistory, refreshHistory } = useAuth();
   const [downloading, setDownloading] = useState(false);
+  const [downloadProgressText, setDownloadProgressText] = useState('');
   const [info, setInfo] = useState({ 
     title: state?.title || '', 
     year: state?.year || '', 
@@ -48,6 +80,10 @@ function Watch({ type }) {
 
   useEffect(() => {
     if (!id) return;
+    qualityReportedRef.current = false;
+    setInfoLoaded(false);
+    setIsReleased(state.isReleased !== false);
+    setLoading(state.isReleased !== false);
     fetch(`/api/info/${type}/${id}`)
       .then(r => r.json())
       .then(d => {
@@ -58,31 +94,56 @@ function Watch({ type }) {
             country: d.country,
             tmdbId: d.tmdbId,
             genres: d.genres || [],
+            originCountry: d.originCountry || [],
+            originalLanguage: d.originalLanguage || '',
             seasons: d.seasons || prev.seasons,
             episodes: d.episodes || prev.episodes,
             episodeMap: d.episodeMap || {},
             maxEpisodesPerSeason: d.maxEpisodesPerSeason || {},
             title: d.title || prev.title,
             year: d.year || prev.year,
+            releaseDate: d.releaseDate || '',
             rating: d.rating || prev.rating,
             backdrop: d.backdrop || prev.backdrop,
             runtime: d.runtime || 0
           }));
           setIsReleased(d.isReleased !== false);
+          setIsCam(d.isCam || false);
           setDescription(d.description || '');
+          setInfoLoaded(true);
+        } else {
+          setInfoLoaded(true);
         }
       })
-      .catch(console.error);
+      .catch((err) => {
+        console.error(err);
+        setInfoLoaded(true);
+      });
   }, [id, type]);
 
+  // Movie Mood-Based Theme Matcher
+  useEffect(() => {
+    const imageUrl = info.backdrop || info.poster;
+    if (imageUrl) {
+      extractColorPalette(imageUrl).then(palette => {
+        if (palette) applyMovieTheme(palette);
+      });
+    }
+    return () => {
+      restoreGlobalTheme();
+    };
+  }, [info.backdrop, info.poster]);
+
+  const [infoLoaded, setInfoLoaded] = useState(false);
   const [source, setSource] = useState(null);
   const [isEmbed, setIsEmbed] = useState(false);
   const [servers, setServers] = useState([]);
   const [currentServerIndex, setCurrentServerIndex] = useState(0);
   const [quality, setQuality] = useState(null);
-  const [isReleased, setIsReleased] = useState(true);
+  const [isReleased, setIsReleased] = useState(state.isReleased !== false);
+  const [isCam, setIsCam] = useState(false);
   const [description, setDescription] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(state.isReleased !== false);
   const [vipOnly, setVipOnly] = useState(false);
   const [vipErrorMessage, setVipErrorMessage] = useState('This content requires a VIP subscription.');
   const [requiresLogin, setRequiresLogin] = useState(false);
@@ -99,19 +160,195 @@ function Watch({ type }) {
   const [subtitles, setSubtitles] = useState([]);
   const [selectedSubtitle, setSelectedSubtitle] = useState(null);
   const [expandedSeason, setExpandedSeason] = useState(season);
+  const [seasonEpisodesMap, setSeasonEpisodesMap] = useState({});
+  const [loadingEpisodes, setLoadingEpisodes] = useState(false);
   const [loopKey, setLoopKey] = useState(0);
   const [isMobileFullscreen, setIsMobileFullscreen] = useState(false);
-  const [useFluidPlayer, setUseFluidPlayer] = useState(false); // Toggle for testing Fluid Player
-  const fluidPlayerRef = useRef(null); // Ref for Fluid Player video element
+  const [resolvedSource, setResolvedSource] = useState(null); // URL of resolved HLS stream
+  const [isResolving, setIsResolving] = useState(false); // Tracking resolution progress
+  const [resolvingError, setResolvingError] = useState(null); // Resolver error message
+  const [retryTime, setRetryTime] = useState(0); // Timestamp of user-triggered playback retry
+  const [retryCount, setRetryCount] = useState(0); // Count of automatic retries to prevent infinite loops
+  
+  // Custom React Player states
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showControls, setShowControls] = useState(true);
+  const [bufferedPct, setBufferedPct] = useState(0);
+  const [showCenterIcon, setShowCenterIcon] = useState(null); // 'play' | 'pause' | null
+  const [showSettings, setShowSettings] = useState(false);
+  const [settingsPage, setSettingsPage] = useState('main'); // 'main' | 'subtitles' | 'speed' | 'quality'
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [selectedSubtitleLang, setSelectedSubtitleLang] = useState('off');
+  const [airplayAvailable, setAirplayAvailable] = useState(false);
+
+  const controlsTimeoutRef = useRef(null);
+
+  // Helper for embed determination
+  const isEmbedUrl = source ? (source.includes('vidgod.net') || source.includes('vidlink.pro') || source.includes('embed') || (!source.includes('.m3u8') && !source.includes('.mp4') && !source.includes('.txt') && !source.includes('master') && !source.includes('playlist'))) : false;
+
+  // Custom player overlay state
+  const [isMuted, setIsMuted] = useState(false);
+  const [showPlayerOverlay, setShowPlayerOverlay] = useState(false);
+  const embedIframeRef = useRef(null);
+  const overlayHideTimerRef = useRef(null);
+  const playerContainerRef = useRef(null);
+
+  // Smart Binge-Watching states
+  const [showNextEpisodeCountdown, setShowNextEpisodeCountdown] = useState(false);
+  const [countdownSeconds, setCountdownSeconds] = useState(10);
+  const [totalPlayDuration, setTotalPlayDuration] = useState(0);
+  const countdownIntervalRef = useRef(null);
+  const hasTriggeredNextRef = useRef(false);
 
   // Preview mode: ?preview=full forces the server-full screen
   const preview = new URLSearchParams(location.search).get('preview');
 
   const abortControllerRef = useRef(null);
 
-  const fetchSource = async (s = season, e = episode) => {
+  // Cinematic Ident state
+  const [showIdent, setShowIdent] = useState(false);
+  const [identPlayed, setIdentPlayed] = useState(false);
+  const identTimeoutRef = useRef(null);
+
+  // Cleanup timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (identTimeoutRef.current) {
+        clearTimeout(identTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const playIdentSound = () => {
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      const ctx = new AudioContext();
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+
+      const now = ctx.currentTime;
+      
+      // Lowpass filter for warm cinematic bass
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(150, now);
+      filter.frequency.exponentialRampToValueAtTime(80, now + 2.5);
+      filter.Q.setValueAtTime(1, now);
+      filter.connect(ctx.destination);
+
+      // Main bass oscillator (Triangle for sub-bass)
+      const osc1 = ctx.createOscillator();
+      osc1.type = 'triangle';
+      osc1.frequency.setValueAtTime(55, now); // A1 (55Hz)
+      osc1.frequency.linearRampToValueAtTime(45, now + 2.5);
+
+      // Detuned sawtooth oscillator for rich texture
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'sawtooth';
+      osc2.frequency.setValueAtTime(55.5, now);
+      osc2.frequency.linearRampToValueAtTime(45.2, now + 2.5);
+
+      // Bass gain envelope
+      const bassGain = ctx.createGain();
+      bassGain.gain.setValueAtTime(0.001, now);
+      bassGain.gain.linearRampToValueAtTime(0.6, now + 0.1); // rapid attack
+      bassGain.gain.exponentialRampToValueAtTime(0.001, now + 2.5); // smooth decay
+
+      osc1.connect(bassGain);
+      osc2.connect(bassGain);
+      bassGain.connect(filter);
+
+      // High-pitched soft chime / metallic impact
+      const chimeOsc = ctx.createOscillator();
+      chimeOsc.type = 'sine';
+      chimeOsc.frequency.setValueAtTime(880, now); // A5
+
+      const chimeGain = ctx.createGain();
+      chimeGain.gain.setValueAtTime(0.001, now);
+      chimeGain.gain.linearRampToValueAtTime(0.15, now + 0.05); // sharp attack
+      chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.8); // decay chime
+
+      chimeOsc.connect(chimeGain);
+      chimeGain.connect(ctx.destination);
+
+      // Start and stop
+      osc1.start(now);
+      osc2.start(now);
+      chimeOsc.start(now);
+
+      osc1.stop(now + 3.0);
+      osc2.stop(now + 3.0);
+      chimeOsc.stop(now + 1.0);
+    } catch (err) {
+      console.warn('Failed to play cinematic ident sound:', err);
+    }
+  };
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return 'N/A';
+    try {
+      const date = new Date(dateStr);
+      if (isNaN(date.getTime())) return dateStr;
+      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    } catch (e) {
+      return dateStr;
+    }
+  };
+
+  const loadSeasonEpisodes = async (seasonNum) => {
+    if (!id || type !== 'tv') return;
+    if (seasonEpisodesMap[seasonNum]) return; // already loaded
+    try {
+      setLoadingEpisodes(true);
+      const token = getToken();
+      const res = await fetch(`/api/info/tv/${id}/season/${seasonNum}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          setSeasonEpisodesMap(prev => ({
+            ...prev,
+            [seasonNum]: data.episodes
+          }));
+        }
+      }
+    } catch (err) {
+      console.error('Error loading season episodes:', err.message);
+    } finally {
+      setLoadingEpisodes(false);
+    }
+  };
+
+  const fetchSource = async (s = season, e = episode, useFallback = false) => {
     if (authLoading) return;
-    if (preview === 'full') { setLoading(false); setServerFull(true); return; }
+    if (preview === 'full') {
+      if (!isVip()) {
+        setLoading(false);
+        setServerFull(true);
+        return;
+      }
+    }
+    
+    if (useFallback) {
+      if (retryCount >= 2) {
+        console.warn('[Player] Maximum automatic retries reached. Stopping loop.');
+        setError("Playback failed. Please click Retry below to try again.");
+        setLoading(false);
+        return;
+      }
+      setRetryCount(prev => prev + 1);
+    } else {
+      setRetryCount(0);
+    }
+
+    qualityReportedRef.current = false;
     
     // Abort any pending requests
     if (abortControllerRef.current) abortControllerRef.current.abort();
@@ -122,53 +359,156 @@ function Watch({ type }) {
     setServerFull(false);
     setError(null);
     setSource(null);
+    setSubtitles([]);
+    setTracks([]);
+    setSelectedSubtitle(null);
+    setSelectedSubtitleLang('off');
     
     const token = getToken();
-    const userInfo = token ? JSON.parse(atob(token.split('.')[1])) : null;
 
-    // Check if content is older than 6 months
-    if (info.year) {
-      const releaseYear = parseInt(info.year);
-      const currentYear = new Date().getFullYear();
-      const currentMonth = new Date().getMonth();
-      
-      // If the movie is from a previous year, or more than 6 months old in current year
-      const isOldContent = (currentYear - releaseYear > 1) || 
-                          (currentYear - releaseYear === 1 && currentMonth > 0) ||
-                          (currentYear === releaseYear && false); // Not possible if we only check year
+    // Check if content is older than 6 months (for movies) or episode is older than 3 months (for TV shows)
+    let isOldContent = false;
+    let customVipMessage = 'Content older than 6 months requires VIP access to support server costs.';
 
-      if (releaseYear < currentYear || (releaseYear === currentYear && currentMonth > 6)) {
-        if (!isVip()) {
-          setVipOnly(true);
-          setVipErrorMessage('Content older than 6 months requires VIP access to support server costs.');
-          setRequiresLogin(!user);
-          setLoading(false);
-          return;
+    if (type === 'tv') {
+      const episodesList = seasonEpisodesMap[s] || [];
+      const epData = episodesList.find(ep => ep.episode_number === parseInt(e));
+      const airDateStr = epData ? epData.air_date : null;
+      if (airDateStr) {
+        const airDate = new Date(airDateStr);
+        const threeMonthsAgo = new Date();
+        threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+        isOldContent = airDate < threeMonthsAgo;
+      } else {
+        // Fallback: if episode air date is not in map yet, use the show's overall release date with 3 months check
+        if (info.releaseDate) {
+          const releaseDate = new Date(info.releaseDate);
+          const threeMonthsAgo = new Date();
+          threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+          isOldContent = releaseDate < threeMonthsAgo;
         }
+      }
+      customVipMessage = 'Episodes older than 3 months require VIP access to support server costs.';
+    } else {
+      // Movie
+      if (info.releaseDate) {
+        const releaseDate = new Date(info.releaseDate);
+        const sixMonthsAgo = new Date();
+        sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+        isOldContent = releaseDate < sixMonthsAgo;
+      } else if (info.year) {
+        const releaseYear = parseInt(info.year);
+        const currentYear = new Date().getFullYear();
+        isOldContent = (currentYear - releaseYear > 1) || 
+                       (currentYear - releaseYear === 1 && new Date().getMonth() > 5);
+      }
+    }
+
+    if (isOldContent) {
+      if (!isVip()) {
+        setVipOnly(true);
+        setVipErrorMessage(customVipMessage);
+        setRequiresLogin(!user);
+        setLoading(false);
+        return;
       }
     }
 
     try {
       console.log(`[Watch] Fetching source for TMDB ID ${id} S${s}E${e}...`);
       const qs = new URLSearchParams({ season: s, episode: e });
-      const res = await fetch(`/api/source/${type}/${id}?${qs}`, {
+      if (useFallback) {
+        qs.append('fallback', 'true');
+      }
+      const res = await fetch(_d("2btl0wrvvff3") + `${type}/${id}?${qs}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         signal: abortControllerRef.current.signal
       });
       const data = await res.json();
       
       if (data.success && data.data?.file) {
-        console.log(`[Watch] Source loaded successfully!`);
-        setServers(data.data.servers || []);
+        // Find saved progress to append to embed urls immediately
+        let initialProgress = 0;
+        if (type === 'tv') {
+          const existing = watchHistory.find(h => 
+            String(h.content_id) === String(id) && 
+            h.content_type === 'tv' && 
+            h.season === s && 
+            h.episode === e
+          );
+          if (existing) {
+            initialProgress = existing.progress;
+          } else {
+            try {
+              const localHistory = JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '[]');
+              const localEx = localHistory.find(h => 
+                String(h.content_id) === String(id) && 
+                h.content_type === 'tv' && 
+                h.season === s && 
+                h.episode === e
+              );
+              if (localEx) initialProgress = localEx.progress;
+            } catch (err) {}
+          }
+        } else {
+          const existing = watchHistory.find(h => 
+            String(h.content_id) === String(id) && 
+            h.content_type === 'movie'
+          );
+          if (existing) {
+            initialProgress = existing.progress;
+          } else {
+            try {
+              const localHistory = JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '[]');
+              const localEx = localHistory.find(h => 
+                String(h.content_id) === String(id) && 
+                h.content_type === 'movie'
+              );
+              if (localEx) initialProgress = localEx.progress;
+            } catch (err) {}
+          }
+        }
+
+        const isEmbedSource = data.data.embed || false;
+        let finalFileUrl = data.data.file;
+        let finalServers = data.data.servers || [];
+
+        if (isEmbedSource && initialProgress > 5) {
+          finalFileUrl = appendStartTimeToUrl(data.data.file, initialProgress);
+          finalServers = finalServers.map(srv => ({
+            ...srv,
+            url: appendStartTimeToUrl(srv.url, initialProgress)
+          }));
+        }
+
+        console.log(`[Watch] Source loaded successfully! Start time: ${initialProgress}s`);
+        setServers(finalServers);
         setCurrentServerIndex(0);
-        setSource(data.data.file);
-        setIsEmbed(data.data.embed || false);
+        
+        // Reset our refs for a new source stream load
+        sourceLoadedTimeRef.current = Date.now();
+        receivedEmbedMessageRef.current = false;
+        // Reset to 0 so saveProgress will snapshot embedProgressRef on first call
+        // (embedProgressRef gets the real saved position from the history effect, which runs after this)
+        embedPlayStartRef.current = 0;
+        embedBaseProgressRef.current = 0;
+        
+        setSource(finalFileUrl);
+        setIsEmbed(isEmbedSource);
         setLoading(false);
         
         // Fetch subtitles
         fetchSubtitles(s, e);
       } else {
-        setError(data.error || 'Could not load video source.');
+        if (data.error === 'server_full') {
+          setServerFull(true);
+        } else if (data.error === 'vip_only') {
+          setVipOnly(true);
+          setVipErrorMessage(data.message || 'Content older than 6 months requires VIP access to support server costs.');
+          setRequiresLogin(!user);
+        } else {
+          setError(data.error || 'Could not load video source.');
+        }
         setLoading(false);
       }
     } catch (err) {
@@ -181,13 +521,14 @@ function Watch({ type }) {
   const fetchSubtitles = async (s = season, e = episode) => {
     try {
       const qs = new URLSearchParams({ season: s, episode: e, language: 'en' });
-      const res = await fetch(`/api/subtitles/${type}/${id}?${qs}`);
+      const res = await fetch(_d("2btl0wxcxlupht3") + `${type}/${id}?${qs}`);
       const data = await res.json();
       if (data.success && data.subtitles) {
         setSubtitles(data.subtitles);
         if (data.subtitles.length > 0) {
           const defaultSub = data.subtitles.find(sub => sub.langCode === 'en') || data.subtitles[0];
           setSelectedSubtitle(defaultSub);
+          setSelectedSubtitleLang(defaultSub.langCode);
           
           // Add all subtitles as tracks
           const newTracks = data.subtitles.map(sub => ({
@@ -206,9 +547,395 @@ function Watch({ type }) {
   };
 
   useEffect(() => { 
+    if (!infoLoaded) return;
+    if (!isReleased) {
+      setLoading(false);
+      return;
+    }
+    setRetryTime(0);
     fetchSource(season, episode); 
     return () => { if (abortControllerRef.current) abortControllerRef.current.abort(); } 
-  }, [id, type, season, episode, authLoading]);
+  }, [id, type, season, episode, authLoading, infoLoaded, isReleased]);
+
+  useEffect(() => {
+    if (type === 'tv' && expandedSeason) {
+      loadSeasonEpisodes(expandedSeason);
+    }
+  }, [expandedSeason, id, type]);
+
+  useEffect(() => {
+    if (type === 'tv') {
+      setExpandedSeason(season);
+    }
+  }, [season, type]);
+
+  const infoRef = useRef(info);
+  useEffect(() => {
+    infoRef.current = info;
+  }, [info]);
+
+  const embedProgressRef = useRef(0);
+  const lastLoadedContentRef = useRef(null);
+  const [embedPct, setEmbedPct] = useState(0);
+
+  // Initialize/reset embedProgressRef whenever content changes
+  useEffect(() => {
+    const currentKey = `${id}-${type}-${season || 1}-${episode || 1}`;
+    if (lastLoadedContentRef.current === currentKey) {
+      return; // Already initialized for this content, do not overwrite our local tracking
+    }
+
+    let initialProgress = 0;
+    if (type === 'tv') {
+      const existing = watchHistory.find(h => 
+        String(h.content_id) === String(id) && 
+        h.content_type === 'tv' && 
+        h.season === season && 
+        h.episode === episode
+      );
+      if (existing) {
+        initialProgress = existing.progress;
+      } else {
+        try {
+          const localHistory = JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '[]');
+          const localEx = localHistory.find(h => 
+            String(h.content_id) === String(id) && 
+            h.content_type === 'tv' && 
+            h.season === season && 
+            h.episode === episode
+          );
+          if (localEx) initialProgress = localEx.progress;
+        } catch (e) {}
+      }
+    } else {
+      const existing = watchHistory.find(h => 
+        String(h.content_id) === String(id) && 
+        h.content_type === 'movie'
+      );
+      if (existing) {
+        initialProgress = existing.progress;
+      } else {
+        try {
+          const localHistory = JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '[]');
+          const localEx = localHistory.find(h => 
+            String(h.content_id) === String(id) && 
+            h.content_type === 'movie'
+          );
+          if (localEx) initialProgress = localEx.progress;
+        } catch (e) {}
+      }
+    }
+    // Start from saved position, or 0 for brand new content
+    embedProgressRef.current = initialProgress > 0 ? initialProgress : 0;
+
+    const dur = infoRef.current.runtime ? infoRef.current.runtime * 60 : 7200;
+    setEmbedPct(Math.round((embedProgressRef.current / dur) * 100));
+
+    // Mark as loaded if we got a valid history or if watchHistory has finished loading on mount
+    if (initialProgress > 0 || watchHistory.length > 0 || authLoading === false) {
+      lastLoadedContentRef.current = currentKey;
+    }
+  }, [id, type, season, episode, watchHistory, authLoading]);
+
+  const saveProgress = useCallback((force = false) => {
+    if (!source) return;
+    
+    // Safety check: Do not save progress until the initial progress has been successfully loaded!
+    const currentKey = `${id}-${type}-${season || 1}-${episode || 1}`;
+    if (lastLoadedContentRef.current !== currentKey) {
+      return;
+    }
+    
+    const v = videoRef.current;
+    let progress = 0;
+    let duration = 0;
+    
+    if (resolvedSource) {
+      if (!v || !v.duration) return;
+      progress = v.currentTime;
+      duration = v.duration;
+    } else if (isEmbed) {
+      duration = infoRef.current.runtime ? infoRef.current.runtime * 60 : 7200;
+
+      if (receivedEmbedMessageRef.current) {
+        // Use real progress from postMessage events (most accurate)
+        progress = embedProgressRef.current;
+        // Keep base in sync so if postMessage stops, wall-clock picks up from here
+        embedBaseProgressRef.current = progress;
+        embedPlayStartRef.current = Date.now();
+      } else {
+        // No postMessage — use wall-clock elapsed time from first saveProgress call
+        if (embedPlayStartRef.current === 0) {
+          // First call: snapshot current embedProgressRef as base
+          // (history effect has already set embedProgressRef to the real saved position)
+          embedPlayStartRef.current = Date.now();
+          embedBaseProgressRef.current = embedProgressRef.current > 0 ? embedProgressRef.current : 0;
+        }
+        const elapsedSecs = (Date.now() - embedPlayStartRef.current) / 1000;
+        progress = Math.min(embedBaseProgressRef.current + elapsedSecs, duration);
+        embedProgressRef.current = progress;
+      }
+
+      setEmbedPct(Math.round((progress / duration) * 100));
+    } else {
+      if (!v || !v.duration) return;
+      progress = v.currentTime;
+      duration = v.duration;
+    }
+
+    setCurrentTime(progress);
+    setTotalPlayDuration(duration);
+
+    // Throttle database/localstorage saving to at most once every 5 seconds unless forced
+    const now = Date.now();
+    if (!force && now - lastSaveTimeRef.current < 5000) {
+      return; // Skip writing to disk/db to prevent network and db spam
+    }
+    lastSaveTimeRef.current = now;
+
+    const currentInfo = infoRef.current;
+
+    // 1. Save to LocalStorage immediately as guest fallback and real-time cache
+    try {
+      const localHistory = JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '[]');
+      
+      let category = 'general';
+      const genres = currentInfo.genres || [];
+      const originCountry = currentInfo.originCountry || [];
+      const originalLanguage = currentInfo.originalLanguage || '';
+      
+      const isAnime = genres.includes('Animation') && (
+        originCountry.includes('JP') || 
+        originCountry.includes('CN') || 
+        originCountry.includes('TW') || 
+        originalLanguage === 'ja' || 
+        originalLanguage === 'zh'
+      );
+      
+      if (isAnime) {
+        category = 'anime';
+      } else if (originCountry.includes('KR') || originalLanguage === 'ko') {
+        category = 'kdrama';
+      }
+
+      const newItem = {
+        id: `local-${id}-${type}-${type === 'tv' ? `${season}-${episode}` : 'movie'}`,
+        content_id: id,
+        content_type: type,
+        title: currentInfo.title || '',
+        poster: currentInfo.poster || '',
+        backdrop: currentInfo.backdrop || '',
+        year: currentInfo.year || '',
+        progress,
+        duration,
+        season: type === 'tv' ? season : null,
+        episode: type === 'tv' ? episode : null,
+        timestamp: Math.floor(Date.now() / 1000),
+        category
+      };
+      // Filter out same item
+      const filtered = localHistory.filter(h => 
+        !(String(h.content_id) === String(id) && h.content_type === type && h.season === newItem.season && h.episode === newItem.episode)
+      );
+      filtered.unshift(newItem);
+      localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(filtered.slice(0, 14)));
+      
+      // 2. Save to DB if logged in
+      const token = getToken();
+      if (!token) return;
+
+      fetch('/api/history/update', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contentId: id, contentType: type, title: currentInfo.title || '', poster: currentInfo.poster || '',
+          backdrop: currentInfo.backdrop || '',
+          year: currentInfo.year || '', progress, duration,
+          season: type === 'tv' ? season : null, episode: type === 'tv' ? episode : null,
+          category
+        }),
+      }).then(() => refreshHistory()).catch(() => {});
+    } catch (e) {
+      console.error('[History Save] Error:', e);
+    }
+  }, [id, type, season, episode, source, isEmbed, getToken, refreshHistory]);
+
+  const saveProgressRef = useRef(saveProgress);
+  useEffect(() => {
+    saveProgressRef.current = saveProgress;
+  }, [saveProgress]);
+
+  // Save progress every 10s
+  useEffect(() => {
+    if (!source) return;
+    
+    // Save immediately and start interval (use force=true for mount/unmount to guarantee write)
+    saveProgressRef.current(true);
+    saveIntervalRef.current = setInterval(() => {
+      if (saveProgressRef.current) {
+        saveProgressRef.current();
+      }
+    }, 10000);
+    return () => { 
+      if (saveProgressRef.current) {
+        saveProgressRef.current(true); 
+      }
+      clearInterval(saveIntervalRef.current); 
+    };
+  }, [source]);
+
+  // Save progress immediately when user switches tabs or minimizes the window
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden && saveProgressRef.current) {
+        saveProgressRef.current(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
+
+
+
+  // Real-time canvas ambient glow
+  useEffect(() => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas || !resolvedSource) return;
+
+    let ctx = canvas.getContext('2d', { willReadFrequently: false });
+    let animationId;
+
+    canvas.width = 64;
+    canvas.height = 36;
+
+    const updateGlow = () => {
+      if (video.paused || video.ended) return;
+      try {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      } catch (e) {
+        // Ignore cross-origin canvas draw errors and stop the rendering loop to prevent CPU lockup/stuttering
+        console.warn('[Watch] Ambient glow canvas is tainted or failed. Stopping real-time draw loop.');
+        return;
+      }
+      animationId = requestAnimationFrame(updateGlow);
+    };
+
+    const handlePlay = () => {
+      cancelAnimationFrame(animationId);
+      updateGlow();
+    };
+
+    const handlePause = () => {
+      cancelAnimationFrame(animationId);
+    };
+
+    video.addEventListener('play', handlePlay);
+    video.addEventListener('playing', handlePlay);
+    video.addEventListener('pause', handlePause);
+    video.addEventListener('ended', handlePause);
+    
+    if (!video.paused) {
+      updateGlow();
+    }
+
+    return () => {
+      video.removeEventListener('play', handlePlay);
+      video.removeEventListener('playing', handlePlay);
+      video.removeEventListener('pause', handlePause);
+      video.removeEventListener('ended', handlePause);
+      cancelAnimationFrame(animationId);
+    };
+  }, [resolvedSource]);
+
+  // Listen for progress updates emitted by third-party iframe players via postMessage
+  useEffect(() => {
+    const handleMessage = (event) => {
+      if (!event.data) return;
+      
+      let data = event.data;
+      if (typeof data === 'string') {
+        try {
+          data = JSON.parse(data);
+        } catch (e) {
+          // Check if string contains key-value pattern like "timeupdate" or "currentTime"
+          if (data.includes('currentTime') || data.includes('timeupdate') || data.includes('progress') || data.includes('watched_time')) {
+            const timeMatch = data.match(/"(currentTime|time|progress|watched_time|seconds|position)"\s*:\s*([0-9.]+)/);
+            const durationMatch = data.match(/"(duration|totalTime|total_time|length)"\s*:\s*([0-9.]+)/);
+            if (timeMatch) {
+              const time = parseFloat(timeMatch[2]);
+              const duration = durationMatch ? parseFloat(durationMatch[2]) : (infoRef.current.runtime ? infoRef.current.runtime * 60 : 7200);
+              
+              // Ignore early low progress updates from iframe to prevent overwriting saved progress
+              const timeSinceLoad = Date.now() - sourceLoadedTimeRef.current;
+              if (timeSinceLoad < 8000 && time < 10 && embedProgressRef.current > 30) {
+                console.log(`[Watch] Ignoring early low progress string update (${time}s) to prevent overwriting saved progress (${embedProgressRef.current}s)`);
+                return;
+              }
+
+              receivedEmbedMessageRef.current = true;
+              embedProgressRef.current = time;
+              setEmbedPct(Math.round((time / duration) * 100));
+              setCurrentTime(time);
+              setTotalPlayDuration(duration);
+              saveProgress(); // Throttled internally
+            }
+          }
+          return;
+        }
+      }
+
+      // Recursive scanner to find progress/currentTime and duration in any nested object!
+      let foundTime = null;
+      let foundDuration = null;
+
+      const scanObject = (obj) => {
+        if (!obj || typeof obj !== 'object') return;
+        
+        const timeKeys = ['currentTime', 'watched_time', 'time', 'progress', 'seconds', 'position'];
+        const durationKeys = ['duration', 'totalTime', 'total_time', 'length'];
+        
+        for (const key of Object.keys(obj)) {
+          const val = obj[key];
+          
+          if (timeKeys.includes(key) && typeof val === 'number') {
+            foundTime = val;
+          } else if (durationKeys.includes(key) && typeof val === 'number') {
+            foundDuration = val;
+          } else if (typeof val === 'object') {
+            scanObject(val);
+          }
+        }
+      };
+
+      scanObject(data);
+
+      if (foundTime !== null) {
+        const duration = foundDuration || (infoRef.current.runtime ? infoRef.current.runtime * 60 : 7200);
+        
+        // Ignore early low progress updates from iframe to prevent overwriting saved progress
+        const timeSinceLoad = Date.now() - sourceLoadedTimeRef.current;
+        if (timeSinceLoad < 8000 && foundTime < 10 && embedProgressRef.current > 30) {
+          console.log(`[Watch] Ignoring early low progress object update (${foundTime}s) to prevent overwriting saved progress (${embedProgressRef.current}s)`);
+          return;
+        }
+
+        receivedEmbedMessageRef.current = true;
+        embedProgressRef.current = foundTime;
+        const pct = Math.round((foundTime / duration) * 100);
+        setEmbedPct(pct);
+        setCurrentTime(foundTime);
+        setTotalPlayDuration(duration);
+        saveProgress(); // Throttled internally
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [saveProgress]);
 
   // Track video progress and handle auto-restart for iframes
   useEffect(() => {
@@ -240,9 +967,9 @@ function Watch({ type }) {
   const [currentLevel, setCurrentLevel] = useState(-1);
 
   useEffect(() => {
-    if (!source || !videoRef.current) return;
+    if (!resolvedSource || !videoRef.current) return;
     
-    console.log(`[HLS] Setting up player with source: ${source.substring(0, 50)}...`);
+    console.log(`[HLS] Setting up player with source: ${resolvedSource.substring(0, 50)}...`);
     
     // Rigorous cleanup of previous state
     if (hlsRef.current) {
@@ -255,29 +982,120 @@ function Watch({ type }) {
     v.removeAttribute('src');
     v.load();
 
+    const handleWebkitEndFullscreen = () => {
+      setIsFullscreen(false);
+    };
+    v.addEventListener('webkitendfullscreen', handleWebkitEndFullscreen);
+
+    // Muted autoplay fallback wrapper to guarantee playback starts on all browsers
+    const attemptAutoPlay = (errorMsgPrefix) => {
+      v.play().catch(err => {
+        console.warn(`[Player] ${errorMsgPrefix} failed, retrying muted...`, err.message);
+        v.muted = true;
+        setIsMuted(true);
+        v.play().catch(mutedErr => {
+          console.error(`[Player] ${errorMsgPrefix} muted retry failed:`, mutedErr.message);
+          setLoading(false);
+          const startPlayback = () => {
+            v.play().catch(e => console.error(`[Player] ${errorMsgPrefix} click-to-play failed:`, e.message));
+            v.removeEventListener('click', startPlayback);
+          };
+          v.addEventListener('click', startPlayback, { once: true });
+        });
+      });
+    };
+
+    // Native error listener for iOS/Safari native HLS and MP4 streams
+    const handleNativeError = (e) => {
+      // Ignore native error events if HLS.js is active, or if video src is empty/aborted
+      if (hlsRef.current) return;
+      if (!v.src && !v.currentSrc) return;
+
+      console.error('[Player] Native video error event fired:', v.error);
+      setRetryTime(Date.now()); // Force refresh resolved cache on next attempt
+      setError("Video loading failed. Trying alternative server...");
+      fetchSource(season, episode, true);
+    };
+    v.addEventListener('error', handleNativeError);
+
     const resumeProgress = () => {
-      const token = getToken();
+      // 1. Check location.state first (from Continue Watching click) — instant, no network needed
+      const stateProgress = location.state?.resumeProgress;
+      if (stateProgress > 5 && v) {
+        console.log(`[HLS] Resuming from location state: ${stateProgress}s`);
+        v.currentTime = stateProgress;
+        return;
+      }
+
+      // 2. Check localStorage next — quick local lookup
+      const localProgressKey = `jfilms_progress_${type}_${id}`;
+      const localItem = JSON.parse(localStorage.getItem(localProgressKey) || 'null');
+      if (localItem && localItem.progress > 5 && (Date.now() - localItem.timestamp < 7 * 86400 * 1000)) {
+        console.log(`[HLS] Resuming from localStorage: ${localItem.progress}s`);
+        v.currentTime = localItem.progress;
+        return;
+      }
+
+      // 3. Fallback to API call — async network delay, query last saved database progress
+      const token = localStorage.getItem('jflix_token');
       if (!token) return;
+      
       const qs = type === 'tv' ? `?season=${season}&episode=${episode}` : '';
-      fetch(`/api/history/progress/${type}/${id}${qs}`, { headers: { Authorization: `Bearer ${token}` } })
-        .then(r => r.json()).then(d => {
-          if (d.progress > 5 && v) {
-            console.log(`[HLS] Resuming from ${d.progress}s`);
+      fetch(`/api/history/progress/${type}/${id}${qs}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      })
+        .then(r => r.json())
+        .then(d => {
+          if (d.success && d.progress > 5) {
+            console.log(`[HLS] Resuming from API: ${d.progress}s`);
             v.currentTime = d.progress;
           }
         }).catch(() => {});
     };
 
-    if (Hls.isSupported()) {
+    const isMp4 = resolvedSource && (resolvedSource.toLowerCase().includes('.mp4') || resolvedSource.toLowerCase().includes('.m4v') || resolvedSource.toLowerCase().includes('.mov') || resolvedSource.toLowerCase().includes('.webm'));
+
+    if (isMp4) {
+      console.log('[Player] Using native HTML5 video for MP4 playback');
+      v.src = resolvedSource;
+      v.addEventListener('loadedmetadata', () => {
+        resumeProgress();
+        if (!identPlayed) {
+          setShowIdent(true);
+          playIdentSound();
+          identTimeoutRef.current = setTimeout(() => {
+            setShowIdent(false);
+            setIdentPlayed(true);
+            attemptAutoPlay('Native MP4 play after ident');
+          }, 3000);
+        } else {
+          attemptAutoPlay('Native MP4 play');
+        }
+      }, { once: true });
+    } else if (Hls.isSupported()) {
       console.log('[HLS] Using HLS.js for playback');
       const hls = new Hls({
-        maxBufferLength: 120,
-        maxMaxBufferLength: 300,
-        maxBufferSize: 60 * 1024 * 1024,
-        enableWorker: false,
-        manifestLoadingMaxRetry: 5,
-        levelLoadingMaxRetry: 5,
-        fragLoadingMaxRetry: 5,
+        // Buffer tuning — buffer up to 90s ahead to prevent stuttering on fluctuating connections
+        maxBufferLength: 90,          // keep up to 90s ahead (was 60)
+        maxMaxBufferLength: 120,      // hard cap at 120s (was 90)
+        maxBufferSize: 200 * 1024 * 1024, // 200MB max buffer (was 80MB) to allow storing large 1080p chunks
+        maxBufferHole: 2.0,          // tolerate larger gaps when seeking without stalling
+        highBufferWatchdogPeriod: 2, // recover from stall faster
+        nudgeMaxRetry: 10,           // try to nudge past stalls more times (was 8)
+        nudgeDelay: 0.15,            // nudge delay in seconds (was 0.2)
+        enableWorker: true,          // use Web Worker for demuxing (off = main thread blocking)
+        lowLatencyMode: false,
+        capLevelToPlayerSize: false, // disable capping to container size to prevent black screens
+        abrBandwidthFactor: 0.85,    // conservative bandwidth scaling to prevent choosing bitrates that are too high
+        abrBandwidthUpFactor: 0.7,   // scale up factor
+        startLevel: -1,              // auto quality level selection at start
+        abrEwmaDefaultEstimate: 500000, // 500kbps initial bandwidth guess
+        // Retry settings
+        manifestLoadingMaxRetry: 8,
+        levelLoadingMaxRetry: 8,
+        fragLoadingMaxRetry: 10,
+        fragLoadingRetryDelay: 500,  // wait 0.5s before retrying failed chunks (was 1s)
+        // Follow redirects (our proxy does 302 for segments)
         xhrSetup: (xhr, url) => {
           xhr.withCredentials = false;
         }
@@ -292,7 +1110,7 @@ function Watch({ type }) {
               if (data.details === 'manifestLoadError' || data.details === 'manifestParsingError') {
                 console.log("[HLS] Manifest error, trying fallback to VidSrc...");
                 hls.destroy();
-                // Trigger fallback by setting source to null and calling fetchSource with a forced fallback hint
+                setRetryTime(Date.now()); // Force refresh resolved cache on next attempt
                 setSource(null);
                 fetchSource(season, episode, true); 
                 return;
@@ -306,9 +1124,16 @@ function Watch({ type }) {
             default:
               console.error("Fatal error, cannot recover");
               hls.destroy();
+              setRetryTime(Date.now()); // Force refresh resolved cache on next attempt
               setError("Video loading failed. Trying alternative server...");
               fetchSource(season, episode, true);
               break;
+          }
+        } else {
+          // Handle non-fatal buffer stalls visually
+          if (data.details === 'bufferStalledError') {
+            console.warn('[HLS] Non-fatal buffer stall detected, showing loading state');
+            setLoading(true);
           }
         }
       });
@@ -320,15 +1145,18 @@ function Watch({ type }) {
         setCurrentLevel(-1);
         resumeProgress();
         console.log('[HLS] Starting playback');
-        v.play().catch(err => {
-          console.error('[HLS] Play failed:', err);
-          // Add a click listener to start playback on user interaction
-          const startPlayback = () => {
-            v.play().catch(e => console.error('[HLS] Click-to-play failed:', e));
-            v.removeEventListener('click', startPlayback);
-          };
-          v.addEventListener('click', startPlayback, { once: true });
-        });
+        
+        if (!identPlayed) {
+          setShowIdent(true);
+          playIdentSound();
+          identTimeoutRef.current = setTimeout(() => {
+            setShowIdent(false);
+            setIdentPlayed(true);
+            attemptAutoPlay('HLS play after ident');
+          }, 3000);
+        } else {
+          attemptAutoPlay('HLS play');
+        }
       });
 
       hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
@@ -337,22 +1165,24 @@ function Watch({ type }) {
       });
 
       hls.attachMedia(v);
-      hls.loadSource(source);
+      hls.loadSource(resolvedSource);
       hlsRef.current = hls;
     } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
       console.log('[HLS] Using native HLS playback');
-      v.src = source;
+      v.src = resolvedSource;
       v.addEventListener('loadedmetadata', () => {
         resumeProgress();
-        v.play().catch(err => {
-          console.error('[HLS] Native play failed:', err);
-          // Add a click listener to start playback on user interaction
-          const startPlayback = () => {
-            v.play().catch(e => console.error('[HLS] Native click-to-play failed:', e));
-            v.removeEventListener('click', startPlayback);
-          };
-          v.addEventListener('click', startPlayback, { once: true });
-        });
+        if (!identPlayed) {
+          setShowIdent(true);
+          playIdentSound();
+          identTimeoutRef.current = setTimeout(() => {
+            setShowIdent(false);
+            setIdentPlayed(true);
+            attemptAutoPlay('Native HLS play after ident');
+          }, 3000);
+        } else {
+          attemptAutoPlay('Native HLS play');
+        }
       }, { once: true });
     } else {
       console.error('[HLS] No HLS support detected');
@@ -360,77 +1190,378 @@ function Watch({ type }) {
     }
 
     return () => {
+      v.removeEventListener('webkitendfullscreen', handleWebkitEndFullscreen);
+      v.removeEventListener('error', handleNativeError);
       if (hlsRef.current) {
         hlsRef.current.detachMedia();
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
     };
-  }, [source, season, episode]);
+  }, [resolvedSource, season, episode]);
 
-  // Fluid Player initialization for testing
+  // Resolve direct stream from embed URL
   useEffect(() => {
-    console.log('[Fluid Player] useEffect triggered, useFluidPlayer:', useFluidPlayer, 'source:', !!source);
+    if (!source) {
+      setResolvedSource(null);
+      setIsResolving(false);
+      setResolvingError(null);
+      return;
+    }
+
+    if (!isEmbedUrl) {
+      const shouldProxy = source && (source.includes('.m3u8') || source.includes('.txt') || source.includes('master') || source.includes('playlist')) && !source.startsWith('/uploads');
+      setResolvedSource(shouldProxy ? _d("2btl0lot1vuvhbqBvvo>") + encodeURIComponent(btoa(source)) : source);
+      return;
+    }
+
+    let active = true;
+    const fetchResolvedStream = async () => {
+      try {
+        setIsResolving(true);
+        setResolvingError(null);
+        console.log('[Stream Resolver] Requesting stream resolution for:', source);
+        const token = getToken();
+        let resolveUrl = _d("2btl0vhtsowi0txufep@yumA") + encodeURIComponent(source);
+        if (retryTime > 0) {
+          resolveUrl += '&refresh=true';
+        }
+        const res = await fetch(resolveUrl, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        if (!res.ok) throw new Error(`HTTP status ${res.status}`);
+        const data = await res.json();
+        if (!active) return;
+
+        if (data.success && data.url) {
+          console.log('[Stream Resolver] Decoded direct stream URL:', data.url);
+          const shouldProxy = (data.url.includes('.m3u8') || data.url.includes('.txt') || data.url.includes('master') || data.url.includes('playlist')) && !data.url.startsWith('/uploads');
+          setResolvedSource(shouldProxy ? _d("2btl0lot1vuvhbqBvvo>") + encodeURIComponent(btoa(data.url)) : data.url);
+          if (data.isCam !== undefined) {
+            setIsCam(data.isCam);
+          }
+        } else {
+          throw new Error(data.error || 'Failed to extract stream.');
+        }
+      } catch (err) {
+        if (!active) return;
+        console.error('[Stream Resolver] Error:', err.message);
+        setResolvingError(err.message);
+        setResolvedSource(null);
+        if (type === 'tv') {
+          // Remove from local episodes map so it disappears in real-time
+          setSeasonEpisodesMap(prev => {
+            const currentList = prev[season] || [];
+            return {
+              ...prev,
+              [season]: currentList.filter(ep => ep.episode_number !== episode)
+            };
+          });
+        }
+      } finally {
+        if (active) setIsResolving(false);
+      }
+    };
+
+    fetchResolvedStream();
+
+    return () => {
+      active = false;
+    };
+  }, [source, id, season, episode, isEmbedUrl, retryTime]);
+
+  const handleSkipIntro = useCallback(() => {
+    const v = videoRef.current;
+    if (v) {
+      const targetTime = type === 'tv' ? 90 : 30;
+      console.log(`[Watch] Skipping intro from ${v.currentTime}s to ${targetTime}s`);
+      v.currentTime = targetTime;
+      setCurrentTime(targetTime);
+      saveProgress(true);
+    }
+  }, [type, saveProgress]);
+
+  // Custom Video Player Controls Handlers
+  const togglePlay = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      v.play().catch(console.error);
+      setIsPlaying(true);
+      setShowCenterIcon('play');
+    } else {
+      v.pause();
+      setIsPlaying(false);
+      setShowCenterIcon('pause');
+    }
+  }, []);
+
+  // Clear center icon animation after 800ms
+  useEffect(() => {
+    if (showCenterIcon) {
+      const timer = setTimeout(() => setShowCenterIcon(null), 800);
+      return () => clearTimeout(timer);
+    }
+  }, [showCenterIcon]);
+
+  const handleVolumeChange = useCallback((val) => {
+    const v = videoRef.current;
+    if (!v) return;
+    const newVol = Math.max(0, Math.min(1, val));
+    v.volume = newVol;
+    setVolume(newVol);
+    if (newVol > 0 && isMuted) {
+      v.muted = false;
+      setIsMuted(false);
+    }
+  }, [isMuted]);
+
+  const toggleMute = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const newMuted = !isMuted;
+    v.muted = newMuted;
+    setIsMuted(newMuted);
+  }, [isMuted]);
+
+  const handleSeek = useCallback((time) => {
+    const v = videoRef.current;
+    if (!v) return;
+    const newTime = Math.max(0, Math.min(v.duration || 0, time));
+    v.currentTime = newTime;
+    setCurrentTime(newTime);
+  }, []);
+
+  const handleTimeUpdate = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const time = v.currentTime;
+    setCurrentTime(time);
+    progressRef.current = time;
+  }, []);
+
+  const handleProgress = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.buffered.length > 0) {
+      const bufferedEnd = v.buffered.end(v.buffered.length - 1);
+      const duration = v.duration || 0;
+      if (duration > 0) {
+        setBufferedPct((bufferedEnd / duration) * 100);
+      }
+    }
+  }, []);
+
+  const handleDurationChange = useCallback((e) => {
+    const dur = e.target.duration;
+    setDuration(dur);
+    setTotalPlayDuration(dur);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const container = playerContainerRef.current;
+    const video = videoRef.current;
+    if (!container) return;
     
-    if (!useFluidPlayer || !source) return;
+    // Check if standard fullscreen is supported on the container element
+    if (container.requestFullscreen) {
+      if (!document.fullscreenElement) {
+        container.requestFullscreen().then(() => {
+          setIsFullscreen(true);
+        }).catch(err => {
+          console.error('Fullscreen request failed:', err);
+        });
+      } else {
+        document.exitFullscreen().then(() => {
+          setIsFullscreen(false);
+        }).catch(err => {
+          console.error('Exit fullscreen failed:', err);
+        });
+      }
+    } 
+    // iOS iPhone fallback: standard requestFullscreen is missing, use native webkitEnterFullscreen on video tag
+    else if (video && video.webkitEnterFullscreen) {
+      try {
+        video.webkitEnterFullscreen();
+      } catch (err) {
+        console.error('webkitEnterFullscreen failed:', err);
+      }
+    } 
+    else {
+      // Toggle custom CSS classes as a pseudo-fullscreen fallback for older mobile devices
+      setIsMobileFullscreen(prev => !prev);
+    }
+  }, []);
+
+  // Listen for fullscreen change event to sync state (e.g. if user exits via Escape or native controls)
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(
+        !!(document.fullscreenElement || 
+           document.webkitFullscreenElement || 
+           document.mozFullScreenElement || 
+           document.msFullscreenElement)
+      );
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    document.addEventListener('mozfullscreenchange', handleFullscreenChange);
+    document.addEventListener('MSFullscreenChange', handleFullscreenChange);
     
-    // Small delay to ensure DOM is updated with the video element
-    const timer = setTimeout(() => {
-      console.log('[Fluid Player] Timeout fired, checking ref...');
-      const videoElement = fluidPlayerRef.current;
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+      document.removeEventListener('mozfullscreenchange', handleFullscreenChange);
+      document.removeEventListener('MSFullscreenChange', handleFullscreenChange);
+    };
+  }, []);
+
+  // Sync selected subtitle track with native textTracks API
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !v.textTracks) return;
+
+    for (let i = 0; i < v.textTracks.length; i++) {
+      const track = v.textTracks[i];
+      const isSelected = (selectedSubtitleLang === 'off') ? false : (
+        track.language === selectedSubtitleLang ||
+        track.label === selectedSubtitleLang ||
+        `native-${i}` === selectedSubtitleLang ||
+        (selectedSubtitleLang.startsWith('native-') && parseInt(selectedSubtitleLang.split('-')[1]) === i)
+      );
+      track.mode = isSelected ? 'showing' : 'disabled';
+    }
+  }, [selectedSubtitleLang, subtitles]);
+
+  // Automatically discover and import native HLS subtitles from the video element
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !v.textTracks) return;
+
+    const syncNativeTracks = () => {
+      const textTracks = v.textTracks;
+      const discovered = [];
+      for (let i = 0; i < textTracks.length; i++) {
+        const track = textTracks[i];
+        if (track.kind === 'subtitles' || track.kind === 'captions') {
+          const label = track.label || track.language || `Subtitle Track ${i + 1}`;
+          discovered.push({
+            language: label,
+            langCode: `native-${i}`
+          });
+        }
+      }
       
-      console.log('[Fluid Player] fluidPlayerRef.current:', videoElement);
-      
-      if (!videoElement) {
-        console.error('[Fluid Player] Video element ref not found after delay');
+      if (discovered.length > 0) {
+        setSubtitles(prev => {
+          const merged = [...prev];
+          discovered.forEach(item => {
+            // Avoid adding duplicate languages
+            if (!merged.some(m => m.language.toLowerCase() === item.language.toLowerCase() || m.langCode === item.langCode)) {
+              merged.push(item);
+            }
+          });
+          return merged;
+        });
+      }
+    };
+
+    v.textTracks.addEventListener('addtrack', syncNativeTracks);
+    v.textTracks.addEventListener('removetrack', syncNativeTracks);
+    
+    // Check immediately (in case tracks are already loaded)
+    syncNativeTracks();
+
+    return () => {
+      if (v && v.textTracks) {
+        v.textTracks.removeEventListener('addtrack', syncNativeTracks);
+        v.textTracks.removeEventListener('removetrack', syncNativeTracks);
+      }
+    };
+  }, [resolvedSource]);
+
+  const triggerAirPlay = useCallback(() => {
+    const v = videoRef.current;
+    if (v && v.webkitShowPlaybackTargetPicker) {
+      v.webkitShowPlaybackTargetPicker();
+    } else {
+      alert("AirPlay casting is supported natively in Apple Safari on macOS, iOS, and iPadOS devices.");
+    }
+  }, []);
+
+  // Keyboard Shortcuts Hook
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA') {
         return;
       }
       
-      console.log('[Fluid Player] Initializing with source:', source);
-      
-      try {
-        // Initialize Fluid Player with video source
-        const fluidPlayer = new fluidPlayer(videoElement, {
-          layoutControls: {
-            primaryColor: '#ffffff',
-            secondaryColor: '#000000',
-            controlBar: {
-              autoHide: true,
-              autoHideTimeout: 3,
-              animated: true
-            },
-            timelinePreview: {},
-            htmlOnPauseBlock: {
-              html: `<div style="background: rgba(0,0,0,0.8); width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: white; font-family: sans-serif;">Paused</div>`,
-              height: '100%',
-              width: '100%'
-            },
-            autoPlay: false,
-            mute: false,
-            allowTheatre: true,
-            allowDownload: false,
-            playbackRateEnabled: true,
-            subtitlesEnabled: true,
-          }
-        });
-        
-        // Set the video source
-        fluidPlayer.attachSource(source);
-        
-        fluidPlayer.on('play', () => console.log('[Fluid Player] Play'));
-        fluidPlayer.on('pause', () => console.log('[Fluid Player] Pause'));
-        fluidPlayer.on('error', (error) => console.error('[Fluid Player] Error:', error));
-        
-        console.log('[Fluid Player] Successfully initialized');
-      } catch (error) {
-        console.error('[Fluid Player] Initialization error:', error);
+      const v = videoRef.current;
+      if (!v) return;
+
+      switch (e.key.toLowerCase()) {
+        case ' ':
+          e.preventDefault();
+          togglePlay();
+          break;
+        case 'arrowleft':
+          e.preventDefault();
+          handleSeek(v.currentTime - 10);
+          break;
+        case 'arrowright':
+          e.preventDefault();
+          handleSeek(v.currentTime + 10);
+          break;
+        case 'arrowup':
+          e.preventDefault();
+          handleVolumeChange(v.volume + 0.1);
+          break;
+        case 'arrowdown':
+          e.preventDefault();
+          handleVolumeChange(v.volume - 0.1);
+          break;
+        case 'f':
+          e.preventDefault();
+          toggleFullscreen();
+          break;
+        default:
+          break;
       }
-    }, 500);
-    
-    return () => {
-      clearTimeout(timer);
     };
-  }, [useFluidPlayer, source, id, season, episode]);
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [togglePlay, handleSeek, handleVolumeChange, toggleFullscreen]);
+
+  // Controls Visibility Timer Hook (MouseMove listener)
+  const handleMouseMove = useCallback(() => {
+    setShowControls(true);
+    clearTimeout(controlsTimeoutRef.current);
+    
+    const v = videoRef.current;
+    if (v && !v.paused) {
+      controlsTimeoutRef.current = setTimeout(() => {
+        setShowControls(false);
+      }, 3000);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearTimeout(controlsTimeoutRef.current);
+  }, []);
+
+  // Helper to format time format
+  const formatTime = (seconds) => {
+    if (isNaN(seconds) || seconds === null) return '00:00';
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = Math.floor(seconds % 60);
+    const format = (num) => String(num).padStart(2, '0');
+    if (h > 0) {
+      return `${h}:${format(m)}:${format(s)}`;
+    }
+    return `${format(m)}:${format(s)}`;
+  };
 
   const setQualityLevel = (level) => {
     if (!hlsRef.current) return;
@@ -439,8 +1570,24 @@ function Watch({ type }) {
   };
 
   const handleEpisodeChange = (s, e) => {
-    navigate(`/watch/tv/${id}/${s}/${e}`, { state });
+    navigate(`/watch/tv/${id}/${s}/${e}`, { replace: true, state });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBack = () => {
+    const lastCatalogPage = sessionStorage.getItem('lastCatalogPage');
+    if (lastCatalogPage) {
+      navigate(lastCatalogPage);
+      return;
+    }
+
+    if (type === 'movie') {
+      navigate('/movies');
+    } else {
+      const isAnime = info.genres?.some(g => g.toLowerCase().includes('animation')) && 
+                      (info.originCountry?.includes('JP') || info.originCountry?.includes('KR') || info.originCountry?.includes('CN'));
+      navigate(isAnime ? '/anime' : '/tvshows');
+    }
   };
 
   const handleVideoEnded = () => {
@@ -487,6 +1634,20 @@ function Watch({ type }) {
     }
   };
 
+  // Update document title for active watcher tracking
+  useEffect(() => {
+    if (info.title) {
+      if (type === 'tv') {
+        document.title = `JFilms - Watching ${info.title} S${season}E${episode}`;
+      } else {
+        document.title = `JFilms - Watching ${info.title}`;
+      }
+    }
+    return () => {
+      document.title = 'JFilms - Watch Free Movies & TV Shows in HD';
+    };
+  }, [info.title, type, season, episode]);
+
   // Check watchlist status
   useEffect(() => {
     const token = getToken();
@@ -506,77 +1667,13 @@ function Watch({ type }) {
       ...(genre ? { genre } : {}),
       ...(info.description ? { description: info.description } : {})
     });
-    fetch(`/api/recommendations/${type}/${id}?${params}`).then(r => r.json())
+    fetch(_d("2btl0vhdspniqeewjsqt3") + `${type}/${id}?${params}`).then(r => r.json())
       .then(d => setRecommendations(d.results || []))
       .catch(() => setRecommendations([]))
       .finally(() => setRecsLoading(false));
   }, [id, type, info.title, info.year, info.genres, info.description]);
 
-  const infoRef = useRef(info);
-  useEffect(() => {
-    infoRef.current = info;
-  }, [info]);
 
-  // Save progress every 10s
-  useEffect(() => {
-    if (!source) return;
-    
-    const save = () => {
-      const v = videoRef.current;
-      if (!v || !v.duration) return;
-      
-      const currentInfo = infoRef.current;
-      const progress = v.currentTime;
-      const duration = v.duration;
-
-      // 1. Save to LocalStorage immediately as guest fallback and real-time cache
-      try {
-        const localHistory = JSON.parse(localStorage.getItem('jflix_local_history') || '[]');
-        const newItem = {
-          id: `local-${id}-${type}-${type === 'tv' ? `${season}-${episode}` : 'movie'}`,
-          content_id: id,
-          content_type: type,
-          title: currentInfo.title || '',
-          poster: currentInfo.poster || '',
-          backdrop: currentInfo.backdrop || '',
-          year: currentInfo.year || '',
-          progress,
-          duration,
-          season: type === 'tv' ? season : null,
-          episode: type === 'tv' ? episode : null,
-          timestamp: Math.floor(Date.now() / 1000)
-        };
-        // Filter out same item
-        const filtered = localHistory.filter(h => 
-          !(h.content_id === id && h.content_type === type && h.season === newItem.season && h.episode === newItem.episode)
-        );
-        filtered.unshift(newItem);
-        localStorage.setItem('jflix_local_history', JSON.stringify(filtered.slice(0, 14)));
-      } catch (e) {
-        console.error('[Local History Save] Error:', e);
-      }
-
-      // 2. Save to DB if logged in
-      const token = getToken();
-      if (!token) return;
-
-      fetch('/api/history/update', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contentId: id, contentType: type, title: currentInfo.title || '', poster: currentInfo.poster || '',
-          backdrop: currentInfo.backdrop || '',
-          year: currentInfo.year || '', progress, duration,
-          season: type === 'tv' ? season : null, episode: type === 'tv' ? episode : null,
-        }),
-      }).then(() => refreshHistory()).catch(() => {});
-    };
-
-    // Save immediately and start interval
-    save();
-    progressRef.current = setInterval(save, 10000);
-    return () => { save(); clearInterval(progressRef.current); };
-  }, [source, season, episode]);
 
   const toggleWatchlist = async () => {
     const token = getToken();
@@ -592,7 +1689,7 @@ function Watch({ type }) {
 
   // Fetch comments
   const fetchComments = () => {
-    fetch(`/api/comments/${type}/${id}`).then(r => r.json())
+    fetch(_d("2btl0grnqhoxv0") + `${type}/${id}`).then(r => r.json())
       .then(d => setComments(d.comments || [])).catch(() => {});
   };
   useEffect(() => { fetchComments(); }, [id, type]);
@@ -602,7 +1699,7 @@ function Watch({ type }) {
     const token = getToken();
     if (!token) return navigate('/login');
     if (!commentText.trim() && !selectedReaction) return;
-    await fetch(`/api/comments/${type}/${id}`, {
+    await fetch(_d("2btl0grnqhoxv0") + `${type}/${id}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: commentText.trim(), reaction: selectedReaction || null }),
@@ -615,41 +1712,121 @@ function Watch({ type }) {
   const deleteComment = async (commentId) => {
     const token = getToken();
     if (!token) return;
-    await fetch(`/api/comments/${commentId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    await fetch(_d("2btl0grnqhoxv0") + `${commentId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     fetchComments();
   };
 
   const REACTIONS = ['🔥', '❤️', '😂', '😱', '👏', '💯'];
 
-  const handleDownload = async () => {
+  const handleDownload = async (s = season, e = episode) => {
     const token = getToken();
     if (!token) return navigate('/login');
+    
     setDownloading(true);
-    try {
-      const params = new URLSearchParams({ title: info.title || '', ...(type === 'tv' ? { season, episode } : {}) });
-      const resp = await fetch(`/api/download/${type}/${id}?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      
-      const data = await resp.json();
-      
-      if (!resp.ok) {
-        alert(data.error || 'Download failed');
-        return;
+    setDownloadProgressText('Preparing...');
+
+    const poll = async () => {
+      try {
+        const params = new URLSearchParams({
+          token,
+          title: info.title || '',
+          json: 'true',
+          ...(type === 'tv' ? { season: s, episode: e } : {})
+        });
+        
+        const res = await fetch(`/api/download/${type}/${id}?${params.toString()}`);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || `HTTP error ${res.status}`);
+        }
+        
+        const data = await res.json();
+        if (!data.success) {
+          throw new Error(data.error || 'Failed to resolve download.');
+        }
+
+        if (data.type === 'processing') {
+          setDownloadProgressText(`Processing: ${data.progress}%`);
+          setTimeout(poll, 2000);
+        } else if (data.type === 'ready') {
+          setDownloadProgressText('Starting...');
+          setTimeout(() => {
+            setDownloading(false);
+            setDownloadProgressText('');
+          }, 3000);
+
+          const a = document.createElement('a');
+          a.href = data.url;
+          const fileExtension = data.url.split('.').pop().split('?')[0] || 'mp4';
+          const cleanTitle = info.title.replace(/[^a-zA-Z0-9\s-_]/g, '').trim() || 'video';
+          const downloadFilename = type === 'tv' 
+            ? `${cleanTitle}_S${s}E${e}.${fileExtension}` 
+            : `${cleanTitle}.${fileExtension}`;
+          
+          a.download = downloadFilename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        }
+      } catch (err) {
+        alert(`Download failed: ${err.message}`);
+        setDownloading(false);
+        setDownloadProgressText('');
       }
-      
-      if (data.url) {
-        // Inform user about JFilms Premium Downloader
-        alert('Opening JFilms Premium Downloader. Please click the download button on the page that opens.');
-        window.open(data.url, '_blank');
-      } else {
-        alert('Could not find a valid download link');
+    };
+
+    poll();
+  };
+
+  // Reset binge watcher trigger flags when content changes
+  useEffect(() => {
+    setShowNextEpisodeCountdown(false);
+    hasTriggeredNextRef.current = false;
+    clearTimeout(countdownIntervalRef.current);
+  }, [id, season, episode]);
+
+  // Monitor playback time to trigger next episode countdown
+  useEffect(() => {
+    // Next Episode Countdown Trigger (Within final 35s of series episode)
+    if (type === 'tv' && totalPlayDuration > 60 && currentTime >= totalPlayDuration - 35) {
+      if (!showNextEpisodeCountdown && !hasTriggeredNextRef.current) {
+        setShowNextEpisodeCountdown(true);
+        setCountdownSeconds(10);
+        hasTriggeredNextRef.current = true;
       }
-    } catch (err) { 
-      console.error('Download error:', err);
-      alert('Download failed. Please try again later.'); 
-    } finally { 
-      setDownloading(false); 
+    }
+  }, [currentTime, totalPlayDuration, type, showNextEpisodeCountdown]);
+
+  // Countdown timer for next episode trigger
+  useEffect(() => {
+    if (showNextEpisodeCountdown && countdownSeconds > 0) {
+      countdownIntervalRef.current = setTimeout(() => {
+        setCountdownSeconds(prev => prev - 1);
+      }, 1000);
+    } else if (showNextEpisodeCountdown && countdownSeconds === 0) {
+      handleTriggerNextEpisode();
+    }
+    return () => clearTimeout(countdownIntervalRef.current);
+  }, [showNextEpisodeCountdown, countdownSeconds]);
+
+
+
+  const handleTriggerNextEpisode = () => {
+    setShowNextEpisodeCountdown(false);
+    clearTimeout(countdownIntervalRef.current);
+    
+    const nextEpisode = episode + 1;
+    const maxInCurrent = info?.maxEpisodesPerSeason?.[season] || 0;
+    
+    if (nextEpisode <= maxInCurrent) {
+      handleEpisodeChange(season, nextEpisode);
+    } else {
+      // Try next season
+      const seasons = Object.keys(info?.maxEpisodesPerSeason || {}).map(Number).sort((a,b) => a - b);
+      const nextSeason = seasons.find(s => s > season);
+      if (nextSeason !== undefined) {
+        handleEpisodeChange(nextSeason, 1);
+      }
     }
   };
 
@@ -658,7 +1835,7 @@ function Watch({ type }) {
       <div className="max-w-[1600px] mx-auto px-6 lg:px-12 py-8">
         {/* Back Button */}
         <button 
-          onClick={() => navigate(-1)} 
+          onClick={handleBack} 
           className="flex items-center space-x-2 text-gray-500 hover:text-white mb-8 transition-colors group"
         >
           <ArrowLeft size={20} className="group-hover:-translate-x-1 transition-transform" />
@@ -670,7 +1847,7 @@ function Watch({ type }) {
           <div className="flex gap-6 lg:gap-8 items-start">
             {info.poster && (
               <div className="w-24 lg:w-32 aspect-[2/3] rounded-2xl lg:rounded-[2rem] overflow-hidden shadow-2xl border border-white/5 flex-shrink-0">
-                <img src={info.poster} alt={info.title} className="w-full h-full object-cover" />
+                <img src={info.poster} alt={info.title} className="w-full h-full object-cover" loading="lazy" />
               </div>
             )}
             <div className="space-y-2 lg:space-y-4">
@@ -709,9 +1886,9 @@ function Watch({ type }) {
               {inWatchlist ? <><Check size={20} /> In List</> : <><Plus size={20} /> Add to List</>}
             </button>
             {isVip() ? (
-              <button onClick={handleDownload} disabled={downloading}
+              <button onClick={() => handleDownload()} disabled={downloading}
                 className="flex-1 lg:flex-none flex items-center justify-center gap-3 px-6 lg:px-8 py-3 lg:py-4 rounded-full font-bold bg-white/5 text-white border border-white/10 hover:bg-white/10 transition-all disabled:opacity-50">
-                <Download size={20} /> {downloading ? 'Wait...' : 'Download'}
+                <Download size={20} /> {downloading ? (downloadProgressText || 'Downloading...') : 'Download'}
               </button>
             ) : (
               <Link to="/vip" className="flex-1 lg:flex-none flex items-center justify-center gap-3 px-6 lg:px-8 py-3 lg:py-4 rounded-full font-bold bg-yellow-400/10 text-yellow-400 border border-yellow-400/20 hover:bg-yellow-400/20 transition-all">
@@ -725,141 +1902,612 @@ function Watch({ type }) {
         <div className="w-full space-y-10 animate-in fade-in duration-500">
           {/* Main Content Area */}
           <div className="w-full space-y-10">
-            {/* Video Player Container with custom pseudo-fullscreen fallback for mobile web browsers */}
-            <div className={`transition-all duration-300 ${
-              isMobileFullscreen 
-                ? 'fixed inset-0 z-[9999] w-screen h-screen rounded-none border-none bg-black flex items-center justify-center' 
-                : 'relative aspect-video w-full bg-black rounded-2xl lg:rounded-[2rem] overflow-hidden shadow-2xl border border-white/5'
-            }`}>
-              {!isReleased && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0a0a0a] z-30 text-center px-6">
-                  <Calendar className="text-white mb-4" size={64} />
-                  <h2 className="text-3xl font-black text-white uppercase tracking-tighter mb-2">Coming Soon</h2>
-                  <p className="text-gray-400 max-w-md mx-auto">This content has not been released yet. Please check back later or try an alternative server if available.</p>
+            {/* Notice for Pre-released / CAM version */}
+            {isCam && (
+              <div className="bg-yellow-500/10 border border-yellow-500/20 text-yellow-400 p-5 rounded-[2rem] flex items-start gap-4 text-sm font-semibold mb-6 animate-in slide-in-from-top-4 duration-300">
+                <AlertCircle size={20} className="flex-shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="font-black uppercase tracking-wide text-xs mb-1">Pre-Recorded Theatrical Version</h4>
+                  <p className="text-yellow-400/80 font-medium text-xs leading-relaxed">This is currently a pre-released theatrical version (CAM). It is not the official HD version yet. As soon as a high-quality digital release is available, our servers will automatically update to the official HD stream.</p>
                 </div>
-              )}
-              
-              {loading && !isEmbed && (
-                <div className="absolute inset-0 flex items-center justify-center bg-black/60 backdrop-blur-md z-10">
-                  <Loader className="animate-spin text-white" size={48} />
-                </div>
-              )}
-              
-              {vipOnly && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xl text-center px-8 z-20">
-                  <Crown className="text-yellow-400 mb-4" size={48} />
-                  <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">VIP Only</h2>
-                  <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">{vipErrorMessage}</p>
-                  <div className="flex gap-4">
-                    {requiresLogin && <button onClick={() => navigate('/login')} className="bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-3 rounded-full border border-white/10">Sign In</button>}
-                    <Link to="/vip" className="bg-white text-black font-bold px-6 py-3 rounded-full shadow-lg shadow-white/20 flex items-center gap-2"><Crown size={16} /> Get VIP</Link>
-                  </div>
-                </div>
-              )}
+              </div>
+            )}
 
-              {serverFull && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xl text-center px-8 z-20">
-                  <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">Server Is Full</h2>
-                  <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">All streaming slots are currently taken. VIP users can skip the wait and watch immediately.</p>
-                  <div className="flex gap-4">
-                    <button onClick={() => fetchSource(season, episode)} className="bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-3 rounded-full border border-white/10">Retry</button>
-                    <Link to="/vip" className="bg-white text-black font-bold px-6 py-3 rounded-full shadow-lg shadow-white/20 flex items-center gap-2"><Crown size={16} /> Skip Wait with VIP</Link>
-                  </div>
-                </div>
-              )}
-
-              {error && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xl text-center px-8 z-20">
-                  <AlertCircle className="text-red-400 mb-4" size={48} />
-                  <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">Playback Error</h2>
-                  <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">{error}</p>
-                  <button onClick={() => fetchSource(season, episode)} className="bg-white text-black font-bold px-6 py-3 rounded-full shadow-lg shadow-white/20">
-                    Retry
-                  </button>
-                </div>
-              )}
-
-              {console.log('[Video Render] Conditions - loading:', loading, 'vipOnly:', vipOnly, 'serverFull:', serverFull, 'error:', error, 'isEmbed:', isEmbed, 'useFluidPlayer:', useFluidPlayer)}
-              {!loading && !vipOnly && !serverFull && !error && (
-                <>
-                  {console.log('[Video Render] Passed loading/vipOnly/serverFull/error checks')}
-                  {isEmbed ? (
-                    <div className="relative w-full h-full">
-                      {console.log('[Video Render] Rendering iframe')}
-                      <iframe
-                        key={`${id}-${season}-${episode}-${loopKey}`}
-                        src={source}
-                        className="w-full h-full"
-                        allowFullScreen={true}
-                        webkitallowfullscreen="true"
-                        mozallowfullscreen="true"
-                        oallowfullscreen="true"
-                        msallowfullscreen="true"
-                        allow="autoplay; fullscreen; picture-in-picture; xr-spatial-tracking; encrypted-media; gyroscope; accelerometer; clipboard-write; webkit-fullscreen; moz-fullscreen; o-fullscreen; ms-fullscreen"
-                        playsInline
-                        webkit-playsinline="true"
-                        frameBorder="0"
-                      />
-                    </div>
-                  ) : (
-                    useFluidPlayer ? (
-                      <div className="relative w-full h-full">
-                        {console.log('[Fluid Player] Rendering video element, ref:', fluidPlayerRef)}
-                        <video
-                          ref={fluidPlayerRef}
-                          className="w-full h-full"
-                          crossOrigin="anonymous"
-                          playsInline
-                          webkit-playsinline="true"
-                        />
-                      </div>
-                    ) : (
-                      <video 
-                        key={`${id}-${season}-${episode}`}
-                        ref={videoRef} 
-                        className="w-full h-full" 
-                        controls 
-                        playsInline 
-                        webkit-playsinline="true"
-                        crossOrigin="anonymous"
-                        disablePictureInPicture={false}
-                        onEnded={handleVideoEnded}
-                        loop={type === 'movie'}
-                      >
-                        {tracks.map((t, i) => (
-                          <track key={i} kind={t.kind || 'subtitles'} src={t.file} label={t.label || 'Subtitle'} />
-                        ))}
-                      </video>
-                    )
+            {/* Ambient Cinema Glow Backlight Wrapper */}
+            <div className="relative w-full">
+              {!isMobileFullscreen && (
+                <div className="absolute inset-0 z-0 scale-x-[1.15] scale-y-[1.08] transition-all duration-1000 blur-[40px] md:blur-[60px] pointer-events-none">
+                  {/* Dynamic pulsing ambient color glow fallback (extremely vibrant and premium!) */}
+                  <div 
+                    className="absolute inset-0 opacity-80 transition-all duration-1000"
+                    style={{
+                      background: 'radial-gradient(circle, rgba(var(--accent, 255, 255, 255), 0.6) 0%, rgba(var(--accent, 255, 255, 255), 0.15) 50%, transparent 70%)',
+                      animation: 'pulseGlow 8s ease-in-out infinite'
+                    }}
+                  />
+                  {info.backdrop && (
+                    <div 
+                      className="absolute inset-0 opacity-20 bg-center bg-cover transition-opacity duration-1000"
+                      style={{ backgroundImage: `url(${info.backdrop})` }}
+                    />
                   )}
-                </>
+                  <canvas 
+                    ref={canvasRef}
+                    className="absolute inset-0 w-full h-full object-cover opacity-50"
+                  />
+                </div>
               )}
+              {/* Video Player Container with custom pseudo-fullscreen fallback for mobile web browsers */}
+              <div 
+                ref={playerContainerRef}
+                onMouseMove={handleMouseMove}
+                onMouseLeave={() => { if (isPlaying) setShowControls(false); }}
+                className={`transition-all duration-300 ${
+                  isMobileFullscreen 
+                    ? 'fixed inset-0 z-[9999] w-screen h-screen rounded-none border-none bg-black flex items-center justify-center' 
+                    : 'relative z-10 aspect-video w-full bg-black rounded-2xl lg:rounded-[2rem] overflow-hidden shadow-2xl border border-white/5'
+                }`}
+              >
+                {!isReleased && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0a0a0a] z-30 text-center px-6">
+                    <Calendar className="text-white mb-4" size={64} />
+                    <h2 className="text-3xl font-black text-white uppercase tracking-tighter mb-2">
+                      {type === 'movie' ? 'Movie Not Available' : 'Content Not Available'}
+                    </h2>
+                    <p className="text-gray-400 max-w-md mx-auto font-semibold text-sm">
+                      There is no release version of this content yet. Once there is, we will update it.
+                    </p>
+                  </div>
+                )}
+                
+                {loading && !resolvedSource && !isEmbed && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/60 backdrop-blur-md z-10">
+                    <Loader className="animate-spin text-white" size={48} />
+                  </div>
+                )}
+                
+                {vipOnly && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xl text-center px-8 z-20">
+                    <Crown className="text-yellow-400 mb-4" size={48} />
+                    <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">VIP Only</h2>
+                    <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">{vipErrorMessage}</p>
+                    <div className="flex gap-4">
+                      {requiresLogin && <button onClick={() => navigate('/login')} className="bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-3 rounded-full border border-white/10">Sign In</button>}
+                      <Link to="/vip" className="bg-white text-black font-bold px-6 py-3 rounded-full shadow-lg shadow-white/20 flex items-center gap-2"><Crown size={16} /> Get VIP</Link>
+                    </div>
+                  </div>
+                )}
 
-              {/* Close Fullscreen Overlay Button (visible only in mobile fullscreen) */}
-              {isMobileFullscreen && (
-                <button 
-                  onClick={() => setIsMobileFullscreen(false)} 
-                  className="absolute top-4 right-4 z-[10000] bg-black/60 text-white p-3 rounded-full border border-white/10 backdrop-blur-md hover:bg-black/80 active:scale-95 transition-all"
-                  title="Exit Fullscreen"
-                >
-                  <X size={24} />
-                </button>
-              )}
+                {serverFull && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xl text-center px-8 z-20">
+                    <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">Server Is Full</h2>
+                    <p className="text-gray-400 text-sm mb-8 max-w-md font-medium">All streaming slots are currently taken. VIP users can skip the wait and watch immediately.</p>
+                    <div className="flex gap-4">
+                      <button onClick={() => { setRetryTime(Date.now()); fetchSource(season, episode); }} className="bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-3 rounded-full border border-white/10">Retry</button>
+                      <Link to="/vip" className="bg-white text-black font-bold px-6 py-3 rounded-full shadow-lg shadow-white/20 flex items-center gap-2"><Crown size={16} /> Skip Wait with VIP</Link>
+                    </div>
+                  </div>
+                )}
 
-              {/* Enter Fullscreen Fallback Button (visible only on mobile, when not loading/error and player is visible) */}
-              {!isMobileFullscreen && !loading && !vipOnly && !serverFull && !error && (
-                <button 
-                  onClick={() => setIsMobileFullscreen(true)}
-                  className="absolute bottom-4 right-4 z-40 bg-black/60 hover:bg-black/80 text-white p-2.5 rounded-full border border-white/10 backdrop-blur-md transition-all active:scale-95 lg:hidden shadow-lg shadow-black/20"
-                  title="Enter Fullscreen"
-                >
-                  <Maximize2 size={16} />
-                </button>
-              )}
+                {error && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0a0a0a] text-center px-8 z-20">
+                    <AlertCircle className="text-yellow-500/90 mb-4" size={48} />
+                    <h2 className="text-white text-2xl font-black uppercase tracking-tighter mb-2">
+                      {error.includes('Authentication') || error.includes('sign in')
+                        ? 'Authentication Required'
+                        : (error.toLowerCase().includes('source') || error.toLowerCase().includes('video') || error.toLowerCase().includes('available')
+                          ? 'Releasing Soon'
+                          : (type === 'movie' ? 'Movie Not Available' : 'Content Not Available'))}
+                    </h2>
+                    <p className="text-gray-400 text-sm mb-8 max-w-md font-semibold">
+                      {error.includes('Authentication') || error.includes('sign in')
+                        ? 'Please sign in to watch this content.'
+                        : (error.toLowerCase().includes('source') || error.toLowerCase().includes('video') || error.toLowerCase().includes('available')
+                          ? 'Releasing a version soon, please wait'
+                          : error)}
+                    </p>
+                    {error.includes('Authentication') || error.includes('sign in') ? (
+                      <button onClick={() => navigate('/login')} className="bg-white hover:bg-gray-100 text-black font-black uppercase tracking-widest py-3 px-8 rounded-full shadow-[0_4px_20px_rgba(255,255,255,0.15)] text-xs transition-all active:scale-95">
+                        Sign In
+                      </button>
+                    ) : (
+                      <button onClick={() => { setRetryTime(Date.now()); fetchSource(season, episode); }} className="bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-3 rounded-full border border-white/10 active:scale-95 transition-all">
+                        Retry
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!vipOnly && !serverFull && !error && (
+                  <div className="relative w-full h-full group bg-black">
+                    {resolvedSource ? (
+                      <>
+                        {/* JFilms Tudum Ident Overlay */}
+                        {showIdent && (
+                          <div className="absolute inset-0 z-50 bg-[#050505] flex flex-col items-center justify-center pointer-events-auto overflow-hidden animate-ident-overlay">
+                            <div className="relative flex flex-col items-center justify-center h-full w-full">
+                              {/* 3D Logo */}
+                              <div className="h-[40%] md:h-[45%] max-w-[85vw] aspect-[682/979] relative select-none animate-ident-logo flex items-center justify-center">
+                                <img src="/logo.png?v=8" alt="JFilms Logo" className="h-full w-auto object-contain" />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        <video 
+                          key={`${id}-${season}-${episode}`}
+                          ref={videoRef} 
+                          className="w-full h-full object-contain cursor-pointer"
+                          playsInline 
+                          webkit-playsinline="true"
+                          crossOrigin="anonymous"
+                          disablePictureInPicture={false}
+                          autoPlay
+                          muted={isMuted}
+                          onPlay={() => { setIsPlaying(true); setLoading(false); }}
+                          onPause={() => { setIsPlaying(false); setLoading(false); }}
+                          onPlaying={() => setLoading(false)}
+                          onCanPlay={() => setLoading(false)}
+                          onCanPlayThrough={() => setLoading(false)}
+                          onTimeUpdate={handleTimeUpdate}
+                          onDurationChange={handleDurationChange}
+                          onProgress={handleProgress}
+                          onEnded={handleVideoEnded}
+                          onWaiting={() => {
+                            const v = videoRef.current;
+                            if (seekingRef.current || (v && !v.paused)) {
+                              setLoading(true);
+                            }
+                          }}
+                          onSeeking={() => {
+                            seekingRef.current = true;
+                            setLoading(true);
+                          }}
+                          onSeeked={(e) => {
+                            seekingRef.current = false;
+                            setLoading(false);
+                            saveProgress(e);
+                          }}
+                          onClick={togglePlay}
+                          loop={type === 'movie'}
+                        >
+                          {tracks.map((t, i) => (
+                            <track key={i} kind={t.kind || 'subtitles'} src={t.src || t.file} label={t.label || 'Subtitle'} srcLang={t.srclang} default={t.default} />
+                          ))}
+                        </video>
+
+                        {/* Buffer / Seek Loading Spinner (While video is active) */}
+                        {loading && !showIdent && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-sm z-20 pointer-events-none">
+                            <Loader className="animate-spin text-white" size={48} />
+                          </div>
+                        )}
+
+                        {/* Persistent play button when paused or autoplay blocked */}
+                        {!isPlaying && !loading && !showIdent && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/30 cursor-pointer z-10" onClick={togglePlay}>
+                            <div className="bg-black/60 hover:bg-black/85 p-6 rounded-full border border-white/10 transition-all transform hover:scale-110 active:scale-95 shadow-2xl">
+                              <Play size={44} className="text-white fill-white ml-1" />
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Custom video player controls overlay */}
+                        {showCenterIcon && (
+                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
+                            <div className="bg-black/60 p-6 rounded-full border border-white/10 animate-ping-once">
+                              {showCenterIcon === 'play' ? (
+                                <Play size={40} className="text-white fill-white animate-pulse" />
+                              ) : (
+                                <Pause size={40} className="text-white fill-white animate-pulse" />
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Skip Intro Button Overlay */}
+                        {currentTime >= 5 && currentTime <= (type === 'tv' ? 90 : 30) && (
+                          <button
+                            onClick={handleSkipIntro}
+                            className="absolute bottom-24 right-8 z-30 flex items-center gap-2 bg-black/60 hover:bg-black/85 text-white font-black uppercase tracking-wider text-[10px] px-5 py-3 rounded-full border border-white/10 backdrop-blur-md transition-all duration-300 active:scale-95 shadow-[0_4px_20px_rgba(0,0,0,0.5)] animate-in fade-in zoom-in-95 duration-300"
+                            title="Skip Intro"
+                          >
+                            <FastForward size={12} className="text-white fill-white stroke-none" />
+                            <span>Skip Intro</span>
+                          </button>
+                        )}
+
+                        {/* Settings Fly-Out Menu Panel */}
+                        {showSettings && showControls && (
+                          <div className="absolute bottom-20 right-6 w-64 bg-[#0a0a0a]/95 backdrop-blur-md border border-white/10 rounded-2xl p-4 z-30 shadow-2xl flex flex-col gap-3 text-xs">
+                            {settingsPage === 'main' && (
+                              <>
+                                <div className="text-gray-500 font-black uppercase tracking-widest text-[9px] mb-1">Player Settings</div>
+                                
+                                {qualityLevels.length > 0 && (
+                                  <button 
+                                    onClick={() => setSettingsPage('quality')}
+                                    className="flex items-center justify-between py-2 px-3 rounded-xl hover:bg-white/5 text-white/80 hover:text-white transition-all text-left"
+                                  >
+                                    <span className="font-bold">Quality</span>
+                                    <span className="text-gray-400">{currentLevel === -1 ? 'Auto' : `${qualityLevels[currentLevel]?.height}p`} ›</span>
+                                  </button>
+                                )}
+
+                                <button 
+                                  onClick={() => setSettingsPage('subtitles')}
+                                  className="flex items-center justify-between py-2 px-3 rounded-xl hover:bg-white/5 text-white/80 hover:text-white transition-all text-left"
+                                >
+                                  <span className="font-bold">Subtitles</span>
+                                  <span className="text-gray-400">
+                                    {selectedSubtitleLang === 'off' 
+                                      ? 'Off' 
+                                      : subtitles.find(s => s.langCode === selectedSubtitleLang)?.language || 'Off'} ›
+                                  </span>
+                                </button>
+
+                                <button 
+                                  onClick={() => setSettingsPage('speed')}
+                                  className="flex items-center justify-between py-2 px-3 rounded-xl hover:bg-white/5 text-white/80 hover:text-white transition-all text-left"
+                                >
+                                  <span className="font-bold">Playback Speed</span>
+                                  <span className="text-gray-400">{playbackSpeed === 1 ? 'Normal' : `${playbackSpeed}x`} ›</span>
+                                </button>
+                              </>
+                            )}
+
+                            {settingsPage === 'subtitles' && (
+                              <>
+                                <button 
+                                  onClick={() => setSettingsPage('main')}
+                                  className="text-left font-black uppercase tracking-widest text-[9px] text-gray-500 hover:text-white mb-1 transition-all"
+                                >
+                                  ‹ Back to Settings
+                                </button>
+                                <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-1">
+                                  <button 
+                                    onClick={() => { setSelectedSubtitleLang('off'); setSettingsPage('main'); }}
+                                    className={`text-left px-3 py-2 rounded-xl transition-all ${selectedSubtitleLang === 'off' ? 'text-black font-black' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
+                                    style={selectedSubtitleLang === 'off' ? { backgroundColor: 'var(--accent-hex)' } : {}}
+                                  >
+                                    Off
+                                  </button>
+                                  {subtitles.map((sub) => (
+                                    <button 
+                                      key={sub.langCode}
+                                      onClick={() => { setSelectedSubtitleLang(sub.langCode); setSettingsPage('main'); }}
+                                      className={`text-left px-3 py-2 rounded-xl transition-all ${selectedSubtitleLang === sub.langCode ? 'text-black font-black' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
+                                      style={selectedSubtitleLang === sub.langCode ? { backgroundColor: 'var(--accent-hex)' } : {}}
+                                    >
+                                      {sub.language}
+                                    </button>
+                                  ))}
+                                  {subtitles.length === 0 && (
+                                    <div className="text-[11px] text-gray-500 px-3 py-2 leading-relaxed italic border-t border-white/5 mt-1">
+                                      No subtitles available yet. (Recent theatrical/CAM releases typically lack subtitle files).
+                                    </div>
+                                  )}
+                                </div>
+                              </>
+                            )}
+
+                            {settingsPage === 'speed' && (
+                              <>
+                                <button 
+                                  onClick={() => setSettingsPage('main')}
+                                  className="text-left font-black uppercase tracking-widest text-[9px] text-gray-500 hover:text-white mb-1 transition-all"
+                                >
+                                  ‹ Back to Settings
+                                </button>
+                                <div className="flex flex-col gap-1">
+                                  {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
+                                    <button 
+                                      key={spd}
+                                      onClick={() => { 
+                                        const v = videoRef.current;
+                                        if (v) v.playbackRate = spd;
+                                        setPlaybackSpeed(spd);
+                                        setSettingsPage('main');
+                                      }}
+                                      className={`text-left px-3 py-2 rounded-xl transition-all ${playbackSpeed === spd ? 'text-black font-black' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
+                                      style={playbackSpeed === spd ? { backgroundColor: 'var(--accent-hex)' } : {}}
+                                    >
+                                      {spd === 1 ? 'Normal' : `${spd}x`}
+                                    </button>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+
+                            {settingsPage === 'quality' && (
+                              <>
+                                <button 
+                                  onClick={() => setSettingsPage('main')}
+                                  className="text-left font-black uppercase tracking-widest text-[9px] text-gray-500 hover:text-white mb-1 transition-all"
+                                >
+                                  ‹ Back to Settings
+                                </button>
+                                <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-1">
+                                  <button 
+                                    onClick={() => { setQualityLevel(-1); setSettingsPage('main'); }}
+                                    className={`text-left px-3 py-2 rounded-xl transition-all ${currentLevel === -1 ? 'text-black font-black' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
+                                    style={currentLevel === -1 ? { backgroundColor: 'var(--accent-hex)' } : {}}
+                                  >
+                                    Auto
+                                  </button>
+                                  {qualityLevels.map((lvl) => (
+                                    <button 
+                                      key={lvl.index}
+                                      onClick={() => { setQualityLevel(lvl.index); setSettingsPage('main'); }}
+                                      className={`text-left px-3 py-2 rounded-xl transition-all ${currentLevel === lvl.index ? 'text-black font-black' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
+                                      style={currentLevel === lvl.index ? { backgroundColor: 'var(--accent-hex)' } : {}}
+                                    >
+                                      {lvl.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
+
+                        <div 
+                          className={`absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/90 via-black/40 to-transparent flex flex-col transition-opacity duration-300 z-20 ${
+                            showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                          }`}
+                        >
+                          {/* Seek Timeline */}
+                          <div className="relative w-full h-1.5 group/seek flex items-center cursor-pointer mb-4">
+                            {/* Background Track */}
+                            <div className="absolute inset-0 bg-white/10 rounded-full" />
+                            {/* Buffered Progress */}
+                            <div 
+                              className="absolute top-0 bottom-0 left-0 bg-white/20 rounded-full pointer-events-none" 
+                              style={{ width: `${bufferedPct}%` }}
+                            />
+                            {/* Played Progress */}
+                            <div 
+                              className="absolute top-0 bottom-0 left-0 rounded-full pointer-events-none" 
+                              style={{ 
+                                width: `${(currentTime / (duration || 1)) * 100}%`,
+                                backgroundColor: 'var(--accent-hex)'
+                              }}
+                            />
+                            {/* Native range input overlay (transparent) */}
+                            <input 
+                              type="range"
+                              min={0}
+                              max={duration || 100}
+                              step={0.1}
+                              value={currentTime}
+                              onChange={(e) => handleSeek(parseFloat(e.target.value))}
+                              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                            />
+                            {/* Thumb (visible on hover) */}
+                            <div 
+                              className="absolute w-3.5 h-3.5 rounded-full -ml-1.75 opacity-0 group-hover/seek:opacity-100 transition-opacity pointer-events-none shadow-lg shadow-black/40"
+                              style={{ 
+                                left: `${(currentTime / (duration || 1)) * 100}%`,
+                                backgroundColor: 'var(--accent-hex)'
+                              }}
+                            />
+                          </div>
+
+                          {/* Controls Row */}
+                          <div className="flex items-center justify-between">
+                            {/* Left group */}
+                            <div className="flex items-center gap-6">
+                              <button 
+                                onClick={togglePlay} 
+                                className="text-white hover:text-white/80 active:scale-95 transition-all"
+                              >
+                                {isPlaying ? <Pause size={16} className="fill-white stroke-none" /> : <Play size={16} className="fill-white stroke-none" />}
+                              </button>
+
+                              {/* Volume with hover slide-out */}
+                              <div className="flex items-center gap-2 group/volume">
+                                <button 
+                                  onClick={toggleMute} 
+                                  className="text-white hover:text-white/80 active:scale-95 transition-all"
+                                >
+                                  {isMuted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                                </button>
+                                <div className="w-0 group-hover/volume:w-24 transition-all duration-300 overflow-hidden flex items-center h-5">
+                                  <input 
+                                    type="range"
+                                    min={0}
+                                    max={1}
+                                    step={0.05}
+                                    value={isMuted ? 0 : volume}
+                                    onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
+                                    className="w-20 accent-white bg-white/20 h-1 rounded-full appearance-none cursor-pointer"
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Time Display */}
+                              <div className="text-white/80 text-xs font-semibold select-none tabular-nums">
+                                {formatTime(currentTime)} <span className="text-white/30 mx-1">/</span> {formatTime(duration)}
+                              </div>
+                            </div>
+
+                            {/* Middle Brand Label */}
+                            <div className="hidden md:block text-white/40 text-[10px] font-black uppercase tracking-[0.25em] select-none text-center">
+                              JFilms.net Server
+                            </div>
+
+                            {/* Right group */}
+                            <div className="flex items-center gap-4">
+                              {/* AirPlay Button */}
+                              <button 
+                                onClick={triggerAirPlay}
+                                className="text-white/80 hover:text-white transition-all active:scale-95"
+                                title="AirPlay"
+                              >
+                                <Airplay size={16} />
+                              </button>
+
+                              {/* PiP Button */}
+                              <button 
+                                onClick={togglePiP}
+                                className="text-white/80 hover:text-white transition-all active:scale-95"
+                                title="Picture in Picture"
+                              >
+                                <PictureInPicture size={16} />
+                              </button>
+
+                              {/* Settings Gear Button */}
+                              <button 
+                                onClick={() => { 
+                                  setSettingsPage('main');
+                                  setShowSettings(!showSettings);
+                                }}
+                                className={`text-white/80 hover:text-white transition-all active:scale-95 ${showSettings ? 'rotate-45 text-white' : ''}`}
+                                title="Settings"
+                              >
+                                <Settings size={16} />
+                              </button>
+
+                              {/* Fullscreen Button */}
+                              <button 
+                                onClick={toggleFullscreen}
+                                className="text-white/80 hover:text-white transition-all active:scale-95"
+                                title="Toggle Fullscreen"
+                              >
+                                {isFullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#050505] z-10">
+                        {isResolving ? (
+                          <div className="flex flex-col items-center gap-4">
+                            <div className="relative w-12 h-12">
+                              <div className="absolute inset-0 rounded-full border-2 border-white/5"></div>
+                              <div className="absolute inset-0 rounded-full border-2 border-t-white border-r-transparent border-b-transparent border-l-transparent animate-spin"></div>
+                            </div>
+                            <span className="text-gray-400 text-[10px] font-black uppercase tracking-[0.25em] animate-pulse">Loading Player...</span>
+                          </div>
+                        ) : resolvingError ? (
+                          <div className="flex flex-col items-center gap-4 px-6 text-center max-w-md animate-in fade-in duration-300">
+                            <AlertCircle className="text-yellow-500/90 mb-1" size={44} />
+                            <h3 className="text-white text-base font-black uppercase tracking-tight">
+                              {resolvingError.toLowerCase().includes('source') || resolvingError.toLowerCase().includes('video') || resolvingError.toLowerCase().includes('available') || resolvingError.toLowerCase().includes('extract') || resolvingError.toLowerCase().includes('timeout') || resolvingError.toLowerCase().includes('timed out')
+                                ? 'Releasing Soon'
+                                : 'Playback Error'}
+                            </h3>
+                            <p className="text-gray-400 text-xs font-semibold leading-relaxed">
+                              {resolvingError.toLowerCase().includes('source') || resolvingError.toLowerCase().includes('video') || resolvingError.toLowerCase().includes('available') || resolvingError.toLowerCase().includes('extract') || resolvingError.toLowerCase().includes('timeout') || resolvingError.toLowerCase().includes('timed out')
+                                ? 'Releasing a version soon, please wait'
+                                : resolvingError}
+                            </p>
+                            <button 
+                              onClick={() => {
+                                setResolvingError(null);
+                                setRetryTime(Date.now());
+                                fetchSource(season, episode);
+                              }} 
+                              className="mt-2 bg-white/10 hover:bg-white/20 text-white font-bold px-6 py-2.5 rounded-full border border-white/10 active:scale-95 transition-all text-xs"
+                            >
+                              Retry Playback
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-center gap-4 px-6 text-center max-w-md animate-in fade-in duration-300">
+                            <AlertCircle className="text-yellow-500/90 mb-1" size={44} />
+                            <h3 className="text-white text-base font-black uppercase tracking-tight">
+                              {type === 'movie' ? 'Movie Not Available' : 'Content Not Available'}
+                            </h3>
+                            <p className="text-gray-400 text-xs font-semibold leading-relaxed">
+                              There is no release version of this content yet. Once there is, we will update it.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Next Episode Binge Countdown Card */}
+                {showNextEpisodeCountdown && type === 'tv' && (
+                  <div className="absolute bottom-6 right-6 z-40 bg-[#0a0a0a]/90 backdrop-blur-3xl border border-white/10 p-5 rounded-[2rem] w-80 shadow-[0_10px_50px_rgba(0,0,0,0.8)] animate-in slide-in-from-bottom-4 duration-300 flex flex-col gap-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-gray-500 text-[9px] font-black uppercase tracking-widest">Next Episode</span>
+                      <button 
+                        onClick={() => { setShowNextEpisodeCountdown(false); clearTimeout(countdownIntervalRef.current); }}
+                        className="text-gray-500 hover:text-white text-[10px] font-black uppercase tracking-widest"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    
+                    <div className="flex items-center gap-3.5">
+                      {info?.poster ? (
+                        <img src={info.poster} alt="" className="w-10 h-14 object-cover rounded-xl shadow-lg border border-white/5" />
+                      ) : (
+                        <div className="w-10 h-14 bg-white/5 rounded-xl" />
+                      )}
+                      <div className="min-w-0">
+                        <h4 className="text-white text-xs font-black uppercase tracking-tight truncate leading-tight">
+                          {info?.title || 'Up Next'}
+                        </h4>
+                        <p className="text-gray-500 text-[9px] font-black uppercase tracking-widest mt-1">
+                          S{season} E{episode + 1}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 mt-1">
+                      <button 
+                        onClick={handleTriggerNextEpisode}
+                        className="flex-1 bg-white hover:bg-white/90 text-black text-[10px] font-black uppercase tracking-widest py-3 rounded-xl transition-all active:scale-95 shadow-md flex items-center justify-center gap-2"
+                      >
+                        <Play size={12} className="fill-black stroke-black" />
+                        <span>Watch Now</span>
+                      </button>
+
+                      {/* Circular SVG Ring Countdown */}
+                      <div className="relative w-9 h-9 flex items-center justify-center flex-shrink-0">
+                        <svg className="w-full h-full transform -rotate-90">
+                          <circle cx="18" cy="18" r="14" stroke="rgba(255,255,255,0.05)" strokeWidth="2.5" fill="transparent" />
+                          <circle 
+                            cx="18" 
+                            cy="18" 
+                            r="14" 
+                            stroke="var(--accent-hex)" 
+                            strokeWidth="2.5" 
+                            fill="transparent" 
+                            strokeDasharray={2 * Math.PI * 14}
+                            strokeDashoffset={(2 * Math.PI * 14) * (1 - countdownSeconds / 10)}
+                            strokeLinecap="round"
+                            className="transition-all duration-1000 ease-linear"
+                          />
+                        </svg>
+                        <span className="absolute text-[10px] font-black text-white">{countdownSeconds}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Close Fullscreen Overlay Button (visible only in mobile fullscreen) */}
+                {isMobileFullscreen && (
+                  <button 
+                    onClick={() => setIsMobileFullscreen(false)} 
+                    className="absolute top-4 right-4 z-[10000] bg-black/60 text-white p-3 rounded-full border border-white/10 backdrop-blur-md hover:bg-black/80 active:scale-95 transition-all"
+                    title="Exit Fullscreen"
+                  >
+                    <X size={24} />
+                  </button>
+                )}
+              </div>
             </div>
 
+
+
             {/* JFilms Server Selector */}
-            {servers.length > 0 && (
+            {servers.length > 1 && (
               <div className="flex flex-wrap items-center gap-4 animate-in fade-in duration-500">
                 <span className="text-gray-500 text-[10px] font-black uppercase tracking-widest">Select Server:</span>
                 <div className="flex flex-wrap items-center gap-2 p-1 bg-[#1a1a1a] rounded-full border border-white/5">
@@ -867,77 +2515,16 @@ function Watch({ type }) {
                     <button 
                       key={server.name}
                       onClick={() => {
-                        setSource(server.url);
+                        const updatedUrl = appendStartTimeToUrl(server.url, embedProgressRef.current);
+                        sourceLoadedTimeRef.current = Date.now();
+                        receivedEmbedMessageRef.current = false;
+                        setSource(updatedUrl);
+                        setLoopKey(prev => prev + 1); // Force iframe recreation on server switch
                         setCurrentServerIndex(idx);
                       }}
                       className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${currentServerIndex === idx ? 'bg-white text-black shadow-lg shadow-white/20' : 'text-gray-500 hover:text-white'}`}
                     >
                       {server.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Quality Selector */}
-            {qualityLevels.length > 1 && (
-              <div className="flex flex-wrap items-center gap-4 animate-in fade-in duration-500">
-                <span className="text-gray-500 text-[10px] font-black uppercase tracking-widest">Quality:</span>
-                <div className="flex flex-wrap items-center gap-2 p-1 bg-[#1a1a1a] rounded-full lg:rounded-full border border-white/5">
-                  <button onClick={() => setQualityLevel(-1)}
-                    className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${currentLevel === -1 ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>
-                    Auto
-                  </button>
-                  {qualityLevels.map((level, idx) => (
-                    <button key={idx} onClick={() => setQualityLevel(idx)}
-                      className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${currentLevel === idx ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>
-                      {level.height}p
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Player Toggle for Testing - only show when not using embed */}
-            {!isEmbed && (
-              <div className="flex flex-wrap items-center gap-4 animate-in fade-in duration-500">
-                <span className="text-gray-500 text-[10px] font-black uppercase tracking-widest">Player:</span>
-                <div className="flex flex-wrap items-center gap-2 p-1 bg-[#1a1a1a] rounded-full border border-white/5">
-                  <button
-                    onClick={() => {
-                      console.log('[Player Toggle] Switching to Native');
-                      setUseFluidPlayer(false);
-                    }}
-                    className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${!useFluidPlayer ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}
-                  >
-                    Native
-                  </button>
-                  <button
-                    onClick={() => {
-                      console.log('[Player Toggle] Switching to Fluid Player, current state:', useFluidPlayer);
-                      setUseFluidPlayer(true);
-                    }}
-                    className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${useFluidPlayer ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}
-                  >
-                    Fluid Player
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Subtitle Selector */}
-            {subtitles.length > 0 && (
-              <div className="flex flex-wrap items-center gap-4 animate-in fade-in duration-500">
-                <span className="text-gray-500 text-[10px] font-black uppercase tracking-widest">Subtitles:</span>
-                <div className="flex flex-wrap items-center gap-2 p-1 bg-[#1a1a1a] rounded-full border border-white/5">
-                  <button onClick={() => { setSelectedSubtitle(null); setTracks([]); }}
-                    className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${!selectedSubtitle ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>
-                    Off
-                  </button>
-                  {subtitles.map((sub, idx) => (
-                    <button key={idx} onClick={() => { setSelectedSubtitle(sub); setTracks([{ kind: 'subtitles', src: sub.url, label: sub.language, srclang: 'en' }]); }}
-                      className={`px-4 lg:px-6 py-2 rounded-full text-xs font-bold transition-all duration-300 ${selectedSubtitle === sub ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'}`}>
-                      {sub.language}
                     </button>
                   ))}
                 </div>
@@ -981,9 +2568,9 @@ function Watch({ type }) {
                             </svg>
                           </button>
                           
-                          {/* Right Side - Thumbnail (placeholder) */}
+                          {/* Right Side - Thumbnail */}
                           <div className="w-16 h-12 rounded-lg bg-[#0a0a0a] ml-4 flex-shrink-0 overflow-hidden border border-white/5">
-                            <img src={info.poster} alt="" className="w-full h-full object-cover opacity-50" />
+                            <img src={info.backdrop || info.poster} alt="" className="w-full h-full object-cover opacity-50" />
                           </div>
                         </div>
 
@@ -1004,67 +2591,86 @@ function Watch({ type }) {
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {Array.from({ length: episodeCount }, (_, i) => i + 1).map(e => {
-                                    const progress = getEpisodeProgress(seasonNum, e);
-                                    const isActive = season === seasonNum && episode === e;
-                                    
-                                    return (
-                                      <tr 
-                                        key={e}
-                                        onClick={() => !isActive && handleEpisodeChange(seasonNum, e)}
-                                        className={`border-b border-white/5 hover:bg-white/5 transition-all cursor-pointer ${isActive ? 'bg-white/10' : ''}`}
-                                      >
-                                        <td className="p-4">
-                                          <span className={`text-sm font-bold ${isActive ? 'text-white' : 'text-gray-400'}`}>{e}</span>
-                                        </td>
-                                        <td className="p-4">
-                                          <div className="flex items-center gap-3">
+                                  {(() => {
+                                    const episodesList = seasonEpisodesMap[seasonNum] || Array.from({ length: episodeCount }, (_, i) => ({
+                                      episode_number: i + 1,
+                                      name: `Episode ${i + 1}`,
+                                      air_date: null,
+                                      still_path: null,
+                                      overview: ''
+                                    }));
+
+                                    return episodesList.map((epData) => {
+                                      const e = epData.episode_number;
+                                      const progress = getEpisodeProgress(seasonNum, e);
+                                      const isActive = season === seasonNum && episode === e;
+                                      const epImage = epData.still_path || info.backdrop || info.poster;
+                                      
+                                      return (
+                                        <tr 
+                                          key={e}
+                                          onClick={() => !isActive && handleEpisodeChange(seasonNum, e)}
+                                          className={`border-b border-white/5 hover:bg-white/5 transition-all cursor-pointer ${isActive ? 'bg-white/10' : ''}`}
+                                        >
+                                          <td className="p-4">
+                                            <span className={`text-sm font-bold ${isActive ? 'text-white' : 'text-gray-400'}`}>{e}</span>
+                                          </td>
+                                          <td className="p-4">
+                                            <div className="flex items-center gap-3">
+                                              <button 
+                                                onClick={(evt) => { evt.stopPropagation(); if (!isActive) handleEpisodeChange(seasonNum, e); }}
+                                                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-all group"
+                                              >
+                                                <Play size={14} className="fill-white text-white group-hover:scale-110 transition-transform" />
+                                              </button>
+                                              <span className="text-white text-sm font-medium">{epData.name}</span>
+                                            </div>
+                                          </td>
+                                          <td className="p-4 hidden sm:table-cell">
+                                            <div className="w-16 h-1 bg-gray-700 rounded-full overflow-hidden">
+                                              <div 
+                                                className="h-full bg-white transition-all"
+                                                style={{ width: `${progress}%` }}
+                                              />
+                                            </div>
+                                          </td>
+                                          <td className="p-4 hidden md:table-cell">
+                                            <span className="text-gray-500 text-xs">
+                                              {epData.air_date ? formatDate(epData.air_date) : `Jun ${e + 15}, 2019`}
+                                            </span>
+                                          </td>
+                                          <td className="p-4 text-center hidden lg:table-cell">
+                                            {isVip() && (
+                                              <button 
+                                                onClick={(evt) => {
+                                                  evt.stopPropagation();
+                                                  handleDownload(seasonNum, e);
+                                                }}
+                                                className="text-gray-500 hover:text-white transition-all"
+                                                title="Download this episode"
+                                              >
+                                                <Download size={16} />
+                                              </button>
+                                            )}
+                                          </td>
+                                          <td className="p-4 text-center hidden lg:table-cell">
                                             <button 
-                                              onClick={(e) => { e.stopPropagation(); if (!isActive) handleEpisodeChange(seasonNum, e); }}
-                                              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-all group"
+                                              onClick={(evt) => evt.stopPropagation()}
+                                              className="text-gray-500 hover:text-primary transition-all"
+                                              title={epData.overview || "No description available"}
                                             >
-                                              <Play size={14} className="fill-white text-white group-hover:scale-110 transition-transform" />
+                                              <Info size={16} />
                                             </button>
-                                            <span className="text-white text-sm font-medium">Episode {e}</span>
-                                          </div>
-                                        </td>
-                                        <td className="p-4 hidden sm:table-cell">
-                                          <div className="w-16 h-1 bg-gray-700 rounded-full overflow-hidden">
-                                            <div 
-                                              className="h-full bg-white transition-all"
-                                              style={{ width: `${progress}%` }}
-                                            />
-                                          </div>
-                                        </td>
-                                        <td className="p-4 hidden md:table-cell">
-                                          <span className="text-gray-500 text-xs">Jun {e + 15}, 2019</span>
-                                        </td>
-                                        <td className="p-4 text-center hidden lg:table-cell">
-                                          {isVip() && (
-                                            <button 
-                                              onClick={(e) => e.stopPropagation()}
-                                              className="text-gray-500 hover:text-white transition-all"
-                                            >
-                                              <Download size={16} />
-                                            </button>
-                                          )}
-                                        </td>
-                                        <td className="p-4 text-center hidden lg:table-cell">
-                                          <button 
-                                            onClick={(e) => e.stopPropagation()}
-                                            className="text-gray-500 hover:text-primary transition-all"
-                                          >
-                                            <Info size={16} />
-                                          </button>
-                                        </td>
-                                        <td className="p-4 hidden xl:table-cell">
-                                          <div className="w-12 h-16 rounded-lg bg-[#0a0a0a] overflow-hidden border border-white/5 mx-auto">
-                                            <img src={info.poster} alt="" className="w-full h-full object-cover opacity-50" />
-                                          </div>
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
+                                          </td>
+                                          <td className="p-4 hidden xl:table-cell">
+                                            <div className="w-20 h-12 rounded-lg bg-[#0a0a0a] overflow-hidden border border-white/5 mx-auto">
+                                              <img src={epImage} alt="" className="w-full h-full object-cover opacity-80 hover:opacity-100 transition-opacity duration-300" />
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      );
+                                    });
+                                  })()}
                                 </tbody>
                               </table>
                             </div>
@@ -1118,7 +2724,7 @@ function Watch({ type }) {
                       className="flex items-center gap-5 group"
                     >
                       <div className="w-28 lg:w-36 aspect-video rounded-2xl overflow-hidden bg-[#1a1a1a] flex-shrink-0 border border-white/5 group-hover:border-white/20 transition-all shadow-md">
-                        <img src={item.backdrop || item.poster} alt={item.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
+                        <img src={item.backdrop || item.poster} alt={item.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" loading="lazy" />
                       </div>
                       <div className="min-w-0">
                         <h4 className="text-white font-bold text-base leading-tight group-hover:text-white/80 transition-colors line-clamp-2 uppercase tracking-tight">{item.title}</h4>

@@ -2,6 +2,86 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Core Custom Themes & Variables */
+:root {
+  --accent: 255, 255, 255;
+  --accent-hex: #ffffff;
+  --accent-glow: rgba(255, 255, 255, 0.15);
+  --bg-gradient: radial-gradient(circle at top, #0f0f0f 0%, #050505 100%);
+  --bg-color: #050505;
+}
+
+:root.theme-obsidian {
+  --accent: 255, 255, 255;
+  --accent-hex: #ffffff;
+  --accent-glow: rgba(255, 255, 255, 0.15);
+  --bg-gradient: radial-gradient(circle at top, #0f0f0f 0%, #050505 100%);
+  --bg-color: #050505;
+}
+
+:root.theme-emerald {
+  --accent: 16, 185, 129;
+  --accent-hex: #10b981;
+  --accent-glow: rgba(16, 185, 129, 0.25);
+  --bg-gradient: radial-gradient(circle at top, #081a12 0%, #020504 100%);
+  --bg-color: #020504;
+}
+
+:root.theme-amethyst {
+  --accent: 168, 85, 247;
+  --accent-hex: #a855f7;
+  --accent-glow: rgba(168, 85, 247, 0.25);
+  --bg-gradient: radial-gradient(circle at top, #140724 0%, #030107 100%);
+  --bg-color: #030107;
+}
+
+body {
+  background-color: var(--bg-color) !important;
+  position: relative;
+}
+
+body::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -10;
+  background: var(--bg-gradient) !important;
+  pointer-events: none;
+  min-height: 100vh;
+}
+
+/* Accent helper utilities */
+.accent-border {
+  border-color: rgba(var(--accent), 0.1) !important;
+  transition: border-color 0.4s ease;
+}
+.accent-border-hover:hover {
+  border-color: rgba(var(--accent), 0.35) !important;
+}
+.accent-bg {
+  background-color: var(--accent-hex) !important;
+  transition: background-color 0.4s ease;
+}
+.accent-bg-glow {
+  background-color: rgba(var(--accent), 0.08) !important;
+  border-color: rgba(var(--accent), 0.1) !important;
+}
+.accent-bg-glow-hover:hover {
+  background-color: rgba(var(--accent), 0.12) !important;
+  border-color: rgba(var(--accent), 0.2) !important;
+}
+.accent-text {
+  color: var(--accent-hex) !important;
+  transition: color 0.4s ease;
+}
+.accent-glow {
+  box-shadow: 0 0 20px var(--accent-glow) !important;
+}
+.accent-glow-hover:hover {
+  box-shadow: 0 0 25px var(--accent-glow) !important;
+}
+
+
 @layer utilities {
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
@@ -16,10 +96,17 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+*:focus {
+  outline: none;
 }
 
 html {
   scroll-behavior: smooth;
+  background-color: var(--bg-color);
+  overscroll-behavior-y: auto;
 }
 
 body {
@@ -28,7 +115,7 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #050505;
+  background-color: var(--bg-color);
   color: #ffffff;
   overflow-x: hidden;
 }
@@ -40,7 +127,7 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #050505;
+  background: var(--bg-color);
 }
 
 ::-webkit-scrollbar-thumb {
@@ -54,38 +141,343 @@ body {
 
 #root {
   min-height: 100vh;
+  background-color: var(--bg-color);
 }
 
-/* Page Transition Keyframes */
+/* Scroll-reveal animation */
+@keyframes revealUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.reveal-card {
+  opacity: 0;
+}
+
+.reveal-card.is-visible {
+  animation: revealUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Shimmer skeleton loader (GPU-accelerated) */
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: #161616;
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.04),
+    transparent
+  );
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* Page Transition Keyframes (Immersive Cinematic Zoom & Focus - Lag-free) */
 @keyframes pageFadeIn {
   from {
     opacity: 0;
-    transform: translateY(12px);
-    filter: blur(4px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 }
 
 .page-transition {
-  animation: pageFadeIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: pageFadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Tab Transition Keyframes */
+/* Tab Transition Keyframes (Sleek Grid Scale & Elevation Slide - Lag-free) */
 @keyframes tabFadeIn {
   from {
     opacity: 0;
-    transform: scale(0.985);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translateY(0);
   }
 }
 
 .tab-transition {
-  animation: tabFadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: tabFadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+/* Premium Staggered Card Entry Animations with GPU Promotion */
+.tab-transition > * {
+  opacity: 0;
+  animation: cardFadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.tab-transition > *:nth-child(1) { animation-delay: 0.02s; }
+.tab-transition > *:nth-child(2) { animation-delay: 0.04s; }
+.tab-transition > *:nth-child(3) { animation-delay: 0.06s; }
+.tab-transition > *:nth-child(4) { animation-delay: 0.08s; }
+.tab-transition > *:nth-child(5) { animation-delay: 0.10s; }
+.tab-transition > *:nth-child(6) { animation-delay: 0.12s; }
+.tab-transition > *:nth-child(7) { animation-delay: 0.14s; }
+.tab-transition > *:nth-child(8) { animation-delay: 0.16s; }
+.tab-transition > *:nth-child(9) { animation-delay: 0.18s; }
+.tab-transition > *:nth-child(10) { animation-delay: 0.20s; }
+.tab-transition > *:nth-child(11) { animation-delay: 0.22s; }
+.tab-transition > *:nth-child(12) { animation-delay: 0.24s; }
+.tab-transition > *:nth-child(13) { animation-delay: 0.26s; }
+.tab-transition > *:nth-child(14) { animation-delay: 0.28s; }
+.tab-transition > *:nth-child(15) { animation-delay: 0.30s; }
+.tab-transition > *:nth-child(16) { animation-delay: 0.32s; }
+.tab-transition > *:nth-child(17) { animation-delay: 0.34s; }
+.tab-transition > *:nth-child(18) { animation-delay: 0.36s; }
+
+@keyframes cardFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Custom Play/Pause Overlay Animation */
+@keyframes pingOnce {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+.animate-ping-once {
+  animation: pingOnce 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* JFilms Cinematic Ident Animations */
+@keyframes identFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes identLogoEffect {
+  0% {
+    opacity: 0;
+    transform: perspective(800px) rotateX(14deg) rotateY(-10deg) rotateZ(-1deg) scale(0.9) translateY(8px);
+    letter-spacing: 0.15em;
+  }
+  20% {
+    opacity: 1;
+    transform: perspective(800px) rotateX(14deg) rotateY(-10deg) rotateZ(-1deg) scale(1.02) translateY(0);
+    letter-spacing: 0.25em;
+  }
+  80% {
+    opacity: 1;
+    transform: perspective(800px) rotateX(14deg) rotateY(-10deg) rotateZ(-1deg) scale(1.05) translateY(0);
+    letter-spacing: 0.28em;
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(800px) rotateX(14deg) rotateY(-10deg) rotateZ(-1deg) scale(1.12) translateY(-8px);
+    letter-spacing: 0.3em;
+  }
+}
+@keyframes identLineEffect {
+  0% {
+    transform: scaleX(0) translateX(-50%);
+    opacity: 0;
+  }
+  20% {
+    transform: scaleX(1) translateX(-50%);
+    opacity: 0.8;
+  }
+  80% {
+    transform: scaleX(1.1) translateX(-50%);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scaleX(1.2) translateX(-50%);
+    opacity: 0;
+  }
+}
+
+.animate-ident-overlay {
+  animation: identFadeIn 0.3s ease-out forwards;
+}
+
+.animate-ident-logo {
+  animation: identLogoEffect 3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-ident-line {
+  animation: identLineEffect 3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* 3D Card Flip Utilities */
+.flip-card {
+  perspective: 1000px;
+}
+
+.flip-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  transform-style: preserve-3d;
+}
+
+.group:hover .flip-card-inner,
+.flip-card.is-flipped .flip-card-inner {
+  transform: rotateY(180deg);
+}
+
+.flip-card-front,
+.flip-card-back {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  border-radius: 1rem;
+}
+
+.flip-card-back {
+  transform: rotateY(180deg);
+}
+
+/* Pulsing Ambient Cinema Glow Backlight Animation */
+@keyframes pulseGlow {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.3;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.6;
+  }
+}
+
+/* Centered Header Logo 3D Styling */
+.logo-3d-container {
+  transform: perspective(800px) rotateX(14deg) rotateY(-10deg) rotateZ(-1deg);
+  transform-style: preserve-3d;
+}
+
+/* Smart TV Optimization CSS */
+body.tv-device * {
+  /* Disable heavy blur filters which kill smart TV browser performance */
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  
+  /* Disable transitions and heavy animations to stop lag */
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+}
+
+/* TV layout optimization: reduce columns to avoid squishing and make cards larger and readable from a distance */
+body.tv-device .grid-cols-2,
+body.tv-device .grid-cols-3,
+body.tv-device .grid-cols-4,
+body.tv-device .grid-cols-5,
+body.tv-device .grid-cols-6,
+body.tv-device .sm\:grid-cols-3,
+body.tv-device .md\:grid-cols-4,
+body.tv-device .lg\:grid-cols-5,
+body.tv-device .xl\:grid-cols-6 {
+  /* Limit grids to exactly 4 columns on TV so posters are big and look like a premium TV app (Netflix/Disney+) */
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+@media (min-width: 1400px) {
+  body.tv-device .grid-cols-2,
+  body.tv-device .grid-cols-3,
+  body.tv-device .grid-cols-4,
+  body.tv-device .grid-cols-5,
+  body.tv-device .grid-cols-6,
+  body.tv-device .sm\:grid-cols-3,
+  body.tv-device .md\:grid-cols-4,
+  body.tv-device .lg\:grid-cols-5,
+  body.tv-device .xl\:grid-cols-6 {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+}
+
+/* Adjust paddings so layout isn't cramped/squished on TVs */
+body.tv-device .max-w-\[1600px\],
+body.tv-device .max-w-\[1400px\] {
+  max-width: none !important;
+  padding-left: 2.5rem !important;
+  padding-right: 2.5rem !important;
+}
+
+/* Disable hover scales that cause redraw lag on TV browsers */
+body.tv-device .group:hover {
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+body.tv-device .group:hover .scale-105 {
+  transform: none !important;
+}
+
+/* Keep watch page button scale or positioning scales working, but remove transition lag */
+body.tv-device .active\:scale-\[0\.98\] {
+  transform: none !important;
+}
+
+/* Reposition HTML5 subtitles/captions above the custom player controls */
+video::-webkit-media-text-track-container {
+  transform: translateY(-60px) !important;
+  overflow: visible !important;
+}
+
+video::-webkit-media-text-track-display {
+  overflow: visible !important;
+}
+
+video::cue {
+  background-color: rgba(5, 5, 5, 0.8) !important;
+  color: #ffffff !important;
+  font-size: 1.05em !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9) !important;
+}
+
+.announcement-banner {
+  background: linear-gradient(90deg, rgba(var(--accent), 0.08) 0%, rgba(var(--accent), 0.22) 50%, rgba(var(--accent), 0.08) 100%) !important;
+  border-bottom: 1px solid rgba(var(--accent), 0.25) !important;
+  box-shadow: 0 4px 25px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.03) !important;
+}
+
+
+

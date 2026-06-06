@@ -2,26 +2,174 @@ import fs from 'fs';
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
+import rateLimit from 'express-rate-limit';
+import cookieParser from 'cookie-parser';
+import puppeteer from 'puppeteer';
 import fetch from 'node-fetch';
 import crypto from 'crypto';
+import * as cheerio from 'cheerio';
 import Database from 'better-sqlite3';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import Stripe from 'stripe';
+import nodemailer from 'nodemailer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import multer from 'multer';
+import http from 'http';
+import https from 'https';
+import { spawn, execFileSync, execFile } from 'child_process';
+
+// Persistent Keep-Alive connection pool agents
+const keepAliveHttpsAgent = new https.Agent({
+  keepAlive: true,
+  maxSockets: 128,
+  maxFreeSockets: 16,
+  timeout: 60000,
+  freeSocketTimeout: 30000
+});
+
+const keepAliveHttpAgent = new http.Agent({
+  keepAlive: true,
+  maxSockets: 128,
+  maxFreeSockets: 16,
+  timeout: 60000,
+  freeSocketTimeout: 30000
+});
+
+const getAgent = (urlStr) => {
+  try {
+    return String(urlStr).startsWith('https') ? keepAliveHttpsAgent : keepAliveHttpAgent;
+  } catch (e) {
+    return keepAliveHttpsAgent;
+  }
+};
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+const HLS_CACHE_DIR = path.resolve(__dirname, 'uploads', 'hls_cache');
+if (!fs.existsSync(HLS_CACHE_DIR)) {
+  fs.mkdirSync(HLS_CACHE_DIR, { recursive: true });
+}
+
+// Global handlers to prevent server crashes on unhandled errors/rejections
+process.on('uncaughtException', (err) => {
+  console.error('CRITICAL: Uncaught Exception:', err);
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('CRITICAL: Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', true);
 const PORT = process.env.PORT || 3002;
 const JWT_SECRET = process.env.JWT_SECRET || 'jflix-secret-key';
 const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || '';
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
 
 const stripe = STRIPE_SECRET_KEY ? new Stripe(STRIPE_SECRET_KEY) : null;
+
+// Email Transporter Configuration for sending VIP keys/receipts
+const SMTP_HOST = process.env.SMTP_HOST || 'mail.jfilms.net';
+const SMTP_PORT = parseInt(process.env.SMTP_PORT || '465');
+const SMTP_SECURE = process.env.SMTP_SECURE !== 'false'; // defaults to true (SSL) for 465
+const SMTP_USER = process.env.SMTP_USER || 'support@jfilms.net';
+const SMTP_PASS = process.env.SMTP_PASS || '';
+
+const transporter = nodemailer.createTransport({
+  host: SMTP_HOST,
+  port: SMTP_PORT,
+  secure: SMTP_SECURE,
+  auth: {
+    user: SMTP_USER,
+    pass: SMTP_PASS
+  }
+});
+
+async function sendVipKeyEmail(toEmail, vipKey, days) {
+  const mailOptions = {
+    from: `"JFilms Support" <support@jfilms.net>`,
+    to: toEmail,
+    subject: 'Your JFilms VIP Access Key',
+    text: `Hello,\n\nThank you for purchasing VIP Access on JFilms!\n\nHere is your VIP Key which acts as your login password:\n\nVIP Key: ${vipKey}\n\nThis key is active for ${days} days.\n\nYou can log in with your email (${toEmail}) and this VIP Key to enjoy VIP benefits like skipping server queues and viewing high-quality streaming.\n\nIf you have any questions, feel free to reply to this email.\n\nBest regards,\nJFilms Support`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #222; background-color: #0c0c0c; color: #fff; border-radius: 10px;">
+        <div style="text-align: center; border-bottom: 1px solid #333; padding-bottom: 20px;">
+          <h1 style="color: #f59e0b; margin: 0;">JFilms VIP Access</h1>
+        </div>
+        <div style="padding: 20px 0; line-height: 1.6;">
+          <p>Hello,</p>
+          <p>Thank you for purchasing VIP Access on <strong>JFilms</strong>!</p>
+          <p>Here is your VIP Key which will serve as your login password:</p>
+          <div style="background-color: #1a1a1a; border: 1px dashed #f59e0b; padding: 15px; text-align: center; font-size: 20px; font-weight: bold; letter-spacing: 2px; color: #f59e0b; margin: 20px 0; border-radius: 5px;">
+            ${vipKey}
+          </div>
+          <p><strong>Subscription details:</strong></p>
+          <ul>
+            <li><strong>Username / Email:</strong> ${toEmail}</li>
+            <li><strong>Duration:</strong> ${days} days</li>
+          </ul>
+          <p>To start watching, visit the website, click <strong>Login</strong>, and enter your email and the VIP key above.</p>
+          <p>Enjoy your premium benefits, including skipping queue restrictions when servers are full!</p>
+        </div>
+        <div style="text-align: center; border-top: 1px solid #333; padding-top: 20px; font-size: 12px; color: #666;">
+          <p>Sent automatically by JFilms. Need support? Reply to this email or contact <a href="mailto:support@jfilms.net" style="color: #f59e0b;">support@jfilms.net</a>.</p>
+        </div>
+      </div>
+    `,
+  };
+
+  try {
+    const info = await transporter.sendMail(mailOptions);
+    console.log(`Email sent successfully to ${toEmail}: ${info.messageId}`);
+    return true;
+  } catch (error) {
+    console.error(`Error sending email to ${toEmail}:`, error);
+    logAdminActivity('billing', `Failed to send VIP Key email to ${toEmail}. Error: ${error.message}`);
+    return false;
+  }
+}
+
+async function sendVipExtensionEmail(toEmail, days) {
+  const mailOptions = {
+    from: `"JFilms Support" <support@jfilms.net>`,
+    to: toEmail,
+    subject: 'Your JFilms VIP Access Has Been Extended!',
+    text: `Hello,\n\nThank you for your purchase!\n\nYour VIP Access on JFilms has been extended by ${days} days.\n\nYou can continue logging in with your email (${toEmail}) and your existing VIP Key.\n\nBest regards,\nJFilms Support`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #222; background-color: #0c0c0c; color: #fff; border-radius: 10px;">
+        <div style="text-align: center; border-bottom: 1px solid #333; padding-bottom: 20px;">
+          <h1 style="color: #f59e0b; margin: 0;">VIP Access Extended</h1>
+        </div>
+        <div style="padding: 20px 0; line-height: 1.6;">
+          <p>Hello,</p>
+          <p>Thank you for your purchase on <strong>JFilms</strong>!</p>
+          <p>Your VIP Access has been successfully extended by <strong>${days} days</strong>.</p>
+          <p>You can continue using your existing login email and VIP Key to access the website.</p>
+        </div>
+        <div style="text-align: center; border-top: 1px solid #333; padding-top: 20px; font-size: 12px; color: #666;">
+          <p>Sent automatically by JFilms. Need support? Contact <a href="mailto:support@jfilms.net" style="color: #f59e0b;">support@jfilms.net</a>.</p>
+        </div>
+      </div>
+    `,
+  };
+
+  try {
+    const info = await transporter.sendMail(mailOptions);
+    console.log(`Extension email sent successfully to ${toEmail}: ${info.messageId}`);
+    return true;
+  } catch (error) {
+    console.error(`Error sending extension email to ${toEmail}:`, error);
+    logAdminActivity('billing', `Failed to send VIP Extension email to ${toEmail}. Error: ${error.message}`);
+    return false;
+  }
+}
+
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
@@ -58,7 +206,13 @@ const CACHE_TIME = 10 * 60 * 1000;
 
 function getCache(key) {
   const item = cache.get(key);
-  if (item && Date.now() - item.time < CACHE_TIME) return item.data;
+  if (item) {
+    if (Date.now() - item.time < CACHE_TIME) {
+      return item.data;
+    } else {
+      cache.delete(key);
+    }
+  }
   return null;
 }
 
@@ -67,6 +221,402 @@ function setCache(key, data) {
 }
 
 const db = new Database('./jflix.db');
+db.pragma('journal_mode = WAL');
+db.pragma('synchronous = NORMAL');
+db.pragma('temp_store = MEMORY');
+db.pragma('cache_size = -2000');
+
+// Prepared statements auto-caching to avoid query compiling overhead
+const originalPrepare = db.prepare.bind(db);
+const preparedCache = new Map();
+db.prepare = function(sql) {
+  let stmt = preparedCache.get(sql);
+  if (!stmt) {
+    stmt = originalPrepare(sql);
+    preparedCache.set(sql, stmt);
+  }
+  return stmt;
+};
+
+const analyzeManifestAndSave = async (tmdbId, m3u8Url) => {
+  if (!m3u8Url) return;
+  try {
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      'Referer': 'https://play.xpass.top/'
+    };
+    const res = await fetch(m3u8Url, { headers, timeout: 4000, agent: getAgent(m3u8Url) });
+    if (res.ok) {
+      const text = await res.text();
+      let isCamVal = null;
+      if (text.includes('#EXT-X-STREAM-INF')) {
+        const resolutionMatches = text.matchAll(/RESOLUTION=(\d+)x(\d+)/gi);
+        let hasHd = false;
+        let hasResolutions = false;
+        for (const match of resolutionMatches) {
+          hasResolutions = true;
+          const width = parseInt(match[1]);
+          const height = parseInt(match[2]);
+          if (height >= 720 || width >= 1280) {
+            hasHd = true;
+          }
+        }
+        if (hasResolutions && !hasHd) {
+          isCamVal = 1;
+          console.log(`[Manifest Analyzer] TMDB ${tmdbId} has manifest but no HD resolutions (CAM).`);
+        } else if (hasResolutions && hasHd) {
+          isCamVal = 0;
+          console.log(`[Manifest Analyzer] TMDB ${tmdbId} has manifest with HD resolutions (HD).`);
+        }
+      }
+      
+      if (isCamVal !== null) {
+        db.prepare('UPDATE stream_resolutions SET is_cam = ? WHERE tmdb_id = ?').run(isCamVal, tmdbId.toString());
+        
+        // Clear home/movies caches so changes reflect immediately!
+        for (const key of cache.keys()) {
+          if (key.startsWith('tmdb_movies') || key.startsWith('tmdb_upcoming') || key === 'tmdb_home') {
+            cache.delete(key);
+          }
+        }
+      }
+    } else {
+      console.warn(`[Manifest Analyzer] Fetch returned non-OK status: ${res.status}`);
+    }
+  } catch (err) {
+    console.error(`[Manifest Analyzer] Error analyzing manifest for TMDB ${tmdbId}:`, err.message);
+  }
+};
+
+const updateResolutionStatus = (tmdbId, isAvailable, m3u8Url = null) => {
+  if (!tmdbId) return;
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    let isCamVal = null;
+    
+    if (isAvailable && m3u8Url) {
+      const lowerUrl = m3u8Url.toLowerCase();
+      if (lowerUrl.includes('/cam/') || lowerUrl.includes('_cam') || lowerUrl.includes('-cam') || lowerUrl.includes('camrip') || lowerUrl.includes('hdcam') || lowerUrl.includes('hdts') || lowerUrl.includes('tc-')) {
+        isCamVal = 1;
+      }
+    }
+    
+    // Check if record exists
+    const existing = db.prepare('SELECT is_cam FROM stream_resolutions WHERE tmdb_id = ?').get(tmdbId.toString());
+    
+    if (existing) {
+      const finalIsCam = isCamVal !== null ? isCamVal : existing.is_cam;
+      db.prepare('UPDATE stream_resolutions SET is_available = ?, last_checked = ?, is_cam = ? WHERE tmdb_id = ?')
+        .run(isAvailable ? 1 : 0, now, finalIsCam, tmdbId.toString());
+    } else {
+      db.prepare('INSERT INTO stream_resolutions (tmdb_id, is_available, last_checked, is_cam) VALUES (?, ?, ?, ?)')
+        .run(tmdbId.toString(), isAvailable ? 1 : 0, now, isCamVal);
+    }
+    
+    // Clear home/movies caches so changes reflect immediately!
+    for (const key of cache.keys()) {
+      if (key.startsWith('tmdb_movies') || key.startsWith('tmdb_upcoming') || key === 'tmdb_home' || key.startsWith('tv_') || key.includes('_episodes')) {
+        cache.delete(key);
+      }
+    }
+
+    // If stream is available and we don't have a verified is_cam status yet, analyze manifest in background
+    if (isAvailable && m3u8Url && isCamVal === null && (!existing || existing.is_cam === null)) {
+      analyzeManifestAndSave(tmdbId, m3u8Url);
+    }
+  } catch (e) {
+    console.error('Failed to update resolution status:', e.message);
+  }
+};
+
+// --- Flixtor Integration Helpers ---
+const FLIXTOR = 'https://flixtor.to';
+const IMG_BASE = 'https://img.xcdn.to/t/p/w500';
+const flixtorIdMap = new Map();
+
+const HEADERS_BASE = {
+  'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Accept': 'application/json, text/javascript, */*; q=0.01',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'X-Requested-With': 'XMLHttpRequest',
+  'Origin': 'https://flixtor.to',
+  'Referer': 'https://flixtor.to/',
+};
+
+function getFlixtorCookie() {
+  try {
+    const data = JSON.parse(fs.readFileSync('./cookies.json', 'utf8'));
+    return data.cookieString || '';
+  } catch (e) {
+    return '_clrnc=3abba7c177d070ecb1238eadf3308262';
+  }
+}
+
+function curlFetch(url, extraHeaders = {}) {
+  return new Promise((resolve, reject) => {
+    const cookie = getFlixtorCookie();
+    const allHeaders = { ...HEADERS_BASE, Cookie: cookie, ...extraHeaders };
+    const args = ['-4', '-s', '-L', '--compressed', '--max-time', '15'];
+    for (const [k, v] of Object.entries(allHeaders)) {
+      args.push('-H', `${k}: ${v}`);
+    }
+    args.push(url);
+    execFile('curl', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }, (e, stdout, stderr) => {
+      if (e) {
+        console.error(`[curlFetch] Error for ${url.substring(0, 60)}: ${e.message}`);
+        reject(new Error(`curlFetch failed: ${e.message}`));
+      } else {
+        resolve(stdout);
+      }
+    });
+  });
+}
+
+function decryptFlixtor(h) {
+  const rot13 = h.replace(/[a-zA-Z]/g, function(f) {
+    return String.fromCharCode(
+      ("Z" >= f ? 90 : 122) >= (f = f.charCodeAt(0) + 13) ? f : f - 26
+    );
+  });
+  
+  const binary = Buffer.from(rot13, 'base64').toString('binary');
+  const b64 = decodeURIComponent(escape(binary));
+  
+  const r = [];
+  for (let n = 0; n < b64.length; n++) {
+    const p = b64.charCodeAt(n);
+    r[n] = (33 <= p && 126 >= p) 
+      ? String.fromCharCode(33 + (p + 14) % 94) 
+      : String.fromCharCode(p);
+  }
+  return r.join("");
+}
+
+function parsePsearchHtml(html) {
+  const $ = cheerio.load(html);
+  const results = [];
+  $('.search-result[data-href]').each((_, el) => {
+    const href = $(el).attr('data-href') || '';
+    const parts = href.split('/').filter(Boolean);
+    const type = parts[1] === 'tv' ? 'tv' : 'movie';
+    const id = parts[2];
+    const slug = parts[3];
+    const imgPath = $(el).find('img').attr('data-img') || '';
+    const title = $(el).find('.title').text().trim();
+    const year = $(el).find('.caption').first().text().replace(/\D/g, '').substring(0, 4);
+    const ratingText = $(el).find('.fa-star').parent().text().trim();
+    const rating = ratingText.match(/[\d.]+/)?.[0] || 'N/A';
+    if (id && title) results.push({ id, slug, type, title, year, rating, poster: imgPath ? `${IMG_BASE}${imgPath}` : null });
+  });
+  return results;
+}
+
+async function getFlixtorId(type, tmdbId, clientUA) {
+  const cacheKey = `${type}_${tmdbId}`;
+  if (flixtorIdMap.has(cacheKey)) {
+    return flixtorIdMap.get(cacheKey);
+  }
+  
+  try {
+    const tmdbType = type === 'tv' ? 'tv' : 'movie';
+    const tmdbInfo = await fetchTMDB(`/${tmdbType}/${tmdbId}`);
+    if (tmdbInfo && (tmdbInfo.title || tmdbInfo.name)) {
+      const title = tmdbInfo.title || tmdbInfo.name;
+      console.log(`[Flixtor Map] Searching Flixtor for: ${title}`);
+      const searchHtml = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(title)}`, clientUA ? { 'User-Agent': clientUA } : {});
+      const searchResults = parsePsearchHtml(searchHtml);
+      const matches = searchResults.filter(r => r.type === type);
+      if (matches.length > 0) {
+        let matchedId = matches[0].id;
+        const releaseYear = (tmdbInfo.release_date || tmdbInfo.first_air_date || '').substring(0, 4);
+        if (releaseYear) {
+          const yearMatch = matches.find(m => m.year === releaseYear);
+          if (yearMatch) matchedId = yearMatch.id;
+        }
+        console.log(`[Flixtor Map] Mapped TMDB ${tmdbId} to Flixtor ${matchedId}`);
+        flixtorIdMap.set(cacheKey, matchedId);
+        return matchedId;
+      }
+    }
+  } catch (err) {
+    console.error(`[Flixtor Map] Error mapping TMDB ID ${tmdbId}:`, err.message);
+  }
+  return null;
+}
+
+const isResolutionStatusExpired = (resStatus, releaseDateStr) => {
+  if (!resStatus) return true;
+  if (resStatus.is_available === 1) return false;
+
+  const now = Math.floor(Date.now() / 1000);
+  const age = now - resStatus.last_checked;
+
+  if (!releaseDateStr) {
+    return age >= 24 * 60 * 60;
+  }
+
+  try {
+    const releaseDate = new Date(releaseDateStr);
+    const today = new Date();
+    const diffTime = Math.abs(today - releaseDate);
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+    if (diffDays < 30) {
+      return age >= 7 * 24 * 60 * 60; // 7 days cache for fresh releases
+    } else if (diffDays < 90) {
+      return age >= 3 * 24 * 60 * 60; // 3 days cache
+    } else {
+      return age >= 24 * 60 * 60; // 24 hours cache
+    }
+  } catch (err) {
+    return age >= 24 * 60 * 60;
+  }
+};
+
+const resolutionQueue = [];
+let isQueueProcessing = false;
+
+const addToResolutionQueue = (type, id, prioritize = false) => {
+  if (!id) return;
+  const existingIdx = resolutionQueue.findIndex(item => String(item.id) === String(id) && item.type === type);
+  
+  if (existingIdx !== -1) {
+    if (prioritize && existingIdx > 0) {
+      const [item] = resolutionQueue.splice(existingIdx, 1);
+      resolutionQueue.unshift(item);
+      console.log(`[Queue Manager] Prioritizing TMDB ID ${id} (${type}) by moving to front of queue.`);
+    }
+    return;
+  }
+  
+  if (prioritize) {
+    console.log(`[Queue Manager] Prioritizing and adding TMDB ID ${id} (${type}) to front of queue.`);
+    resolutionQueue.unshift({ type, id: id.toString() });
+  } else {
+    console.log(`[Queue Manager] Adding TMDB ID ${id} (${type}) to end of queue.`);
+    resolutionQueue.push({ type, id: id.toString() });
+  }
+  triggerQueueProcessing();
+};
+
+const triggerQueueProcessing = async () => {
+  if (isQueueProcessing) return;
+  isQueueProcessing = true;
+  
+  while (resolutionQueue.length > 0) {
+    const item = resolutionQueue.shift();
+    let checkSuccess = false;
+    try {
+      const url = item.type === 'tv'
+        ? `https://vidgod.net/tv/${item.id}/1/1`
+        : `https://vidgod.net/movie/${item.id}`;
+      
+      const port = process.env.PORT || 3002;
+      const resolveUrl = `http://127.0.0.1:${port}/api/resolve-stream?url=${encodeURIComponent(url)}`;
+      
+      console.log(`[Queue Resolver] Processing check for TMDB ${item.id} (${item.type})...`);
+      const res = await fetch(resolveUrl, { timeout: 45000, agent: getAgent(resolveUrl) });
+      const data = await res.json();
+      checkSuccess = !!data.success;
+      console.log(`[Queue Resolver] Completed check for TMDB ${item.id}:`, checkSuccess ? 'Stream Available' : 'No Stream');
+    } catch (err) {
+      console.error(`[Queue Resolver] Error checking TMDB ${item.id}:`, err.message);
+    }
+    
+    // Wait between checks if there are more items:
+    // 2 seconds for successes (fast Layer 1 resolution), 30 seconds for failures (Layer 2 Puppeteer fallback)
+    if (resolutionQueue.length > 0) {
+      const delay = checkSuccess ? 2000 : 30000;
+      console.log(`[Queue Resolver] Waiting ${delay / 1000}s before next check...`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+  
+  isQueueProcessing = false;
+};
+
+const scanComingSoonMovies = async () => {
+  try {
+    console.log('[Coming Soon Scanner] Initiating scan for unreleased theatrical and upcoming releases...');
+    const apiKey = '2dca580c2a14b55200e784d157207b4d';
+    const urls = [
+      `https://api.themoviedb.org/3/trending/movie/day?api_key=${apiKey}`,
+      `https://api.themoviedb.org/3/movie/upcoming?api_key=${apiKey}`
+    ];
+    
+    const allItems = [];
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, { timeout: 10000, agent: getAgent(url) });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.results) {
+            allItems.push(...data.results);
+          }
+        }
+      } catch (e) {
+        console.error(`[Coming Soon Scanner] Failed to fetch url ${url}:`, e.message);
+      }
+    }
+    
+    // Deduplicate by ID
+    const uniqueItems = [];
+    const seenIds = new Set();
+    for (const item of allItems) {
+      if (item.id && !seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        uniqueItems.push(item);
+      }
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    for (const item of uniqueItems) {
+      const dateStr = item.release_date || '';
+      
+      let isCandidate = false;
+      if (dateStr) {
+        const releaseDate = new Date(dateStr);
+        const today = new Date();
+        const diffTime = releaseDate - today;
+        const diffDays = diffTime / (1000 * 60 * 60 * 24);
+        
+        if (diffDays <= 0) {
+          const daysSinceRelease = Math.ceil(Math.abs(diffDays));
+          if (daysSinceRelease < 60) {
+            isCandidate = true;
+          }
+        } else {
+          if (diffDays <= 15) {
+            isCandidate = true;
+          }
+        }
+      }
+
+      if (isCandidate) {
+        const resStatus = db.prepare('SELECT is_available, last_checked FROM stream_resolutions WHERE tmdb_id = ?').get(item.id.toString());
+        const now = Math.floor(Date.now() / 1000);
+        
+        // Queue if:
+        // 1. Never checked before
+        // 2. Marked as unavailable, and last check was more than 12 hours ago
+        if (!resStatus || (resStatus.is_available === 0 && (now - resStatus.last_checked) > 12 * 60 * 60)) {
+          console.log(`[Coming Soon Scanner] Found candidate unverified release: "${item.title}" (ID: ${item.id}, Date: ${dateStr}). Queueing check.`);
+          addToResolutionQueue('movie', item.id.toString());
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[Coming Soon Scanner] Error during scan:', err.message);
+  }
+};
+
+// Schedule Coming Soon scanning
+setTimeout(() => {
+  scanComingSoonMovies().catch(console.error);
+}, 30000); // 30s delay on startup to let server fully initialize
+setInterval(() => {
+  scanComingSoonMovies().catch(console.error);
+}, 4 * 60 * 60 * 1000); // every 4 hours
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT, 
@@ -126,7 +676,86 @@ db.exec(`
     timestamp INTEGER DEFAULT (unixepoch()),
     FOREIGN KEY (chat_id) REFERENCES support_chats(id)
   );
+  CREATE TABLE IF NOT EXISTS stream_resolutions (
+    tmdb_id TEXT PRIMARY KEY,
+    is_available INTEGER,
+    last_checked INTEGER,
+    is_cam INTEGER DEFAULT NULL
+  );
+  CREATE TABLE IF NOT EXISTS system_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT
+  );
+  CREATE TABLE IF NOT EXISTS activity_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    timestamp INTEGER DEFAULT (unixepoch())
+  );
+  CREATE TABLE IF NOT EXISTS session_replays (
+    session_id TEXT PRIMARY KEY,
+    visitor_id TEXT NOT NULL,
+    ip TEXT,
+    device TEXT,
+    browser TEXT,
+    os TEXT,
+    current_path TEXT,
+    created_at INTEGER,
+    updated_at INTEGER
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+  CREATE INDEX IF NOT EXISTS idx_comments_content ON comments(content_id, content_type);
+  CREATE INDEX IF NOT EXISTS idx_comments_user_id ON comments(user_id);
+  CREATE INDEX IF NOT EXISTS idx_watchlist_user_id ON watchlist(user_id);
+  CREATE INDEX IF NOT EXISTS idx_history_user_id ON history(user_id);
+  CREATE INDEX IF NOT EXISTS idx_history_timestamp ON history(timestamp);
+  CREATE INDEX IF NOT EXISTS idx_support_chats_user ON support_chats(user_id);
+  CREATE INDEX IF NOT EXISTS idx_chat_messages_chat ON chat_messages(chat_id);
+  CREATE INDEX IF NOT EXISTS idx_activity_log_timestamp ON activity_log(timestamp);
+  CREATE INDEX IF NOT EXISTS idx_watchlist_user_content ON watchlist(user_id, content_id, content_type);
+  CREATE INDEX IF NOT EXISTS idx_history_user_content ON history(user_id, content_id, season, episode);
+  CREATE INDEX IF NOT EXISTS idx_session_replays_updated ON session_replays(updated_at);
 `);
+
+// Seed default settings if not exists
+try {
+  const hasSlots = db.prepare("SELECT value FROM system_settings WHERE key = 'totalSlots'").get();
+  if (!hasSlots) {
+    db.prepare("INSERT INTO system_settings (key, value) VALUES ('totalSlots', '100')").run();
+  }
+  const hasOverride = db.prepare("SELECT value FROM system_settings WHERE key = 'serverFullOverride'").get();
+  if (!hasOverride) {
+    db.prepare("INSERT INTO system_settings (key, value) VALUES ('serverFullOverride', '0')").run();
+  }
+  const hasAnnText = db.prepare("SELECT value FROM system_settings WHERE key = 'announcementText'").get();
+  if (!hasAnnText) {
+    db.prepare("INSERT INTO system_settings (key, value) VALUES ('announcementText', 'Welcome to JFilms.net!')").run();
+  }
+  const hasAnnActive = db.prepare("SELECT value FROM system_settings WHERE key = 'announcementActive'").get();
+  if (!hasAnnActive) {
+    db.prepare("INSERT INTO system_settings (key, value) VALUES ('announcementActive', '0')").run();
+  }
+} catch (e) {
+  console.error("Error seeding system_settings:", e);
+}
+
+const getSystemSetting = (key, defaultVal) => {
+  try {
+    const row = db.prepare('SELECT value FROM system_settings WHERE key = ?').get(key);
+    return row ? row.value : defaultVal;
+  } catch (e) {
+    return defaultVal;
+  }
+};
+
+const logAdminActivity = (type, detail) => {
+  try {
+    db.prepare('INSERT INTO activity_log (type, detail) VALUES (?, ?)').run(type, detail);
+  } catch (err) {
+    console.error('Failed to log admin activity:', err.message);
+  }
+};
 
 try {
   db.exec('ALTER TABLE history ADD COLUMN backdrop TEXT;');
@@ -134,11 +763,58 @@ try {
   // Column already exists
 }
 
+try {
+  db.exec('ALTER TABLE history ADD COLUMN category TEXT DEFAULT "general";');
+} catch (e) {
+  // Column already exists
+}
+
+try {
+  db.exec('ALTER TABLE stream_resolutions ADD COLUMN is_cam INTEGER;');
+} catch (e) {
+  // Column already exists
+}
+
+try {
+  db.exec('ALTER TABLE users ADD COLUMN reset_token TEXT DEFAULT NULL;');
+} catch (e) {
+  // Column already exists
+}
+
+try {
+  db.exec('ALTER TABLE users ADD COLUMN reset_token_expires INTEGER DEFAULT NULL;');
+} catch (e) {
+  // Column already exists
+}
+
+// Database query optimization indexes
+try {
+  db.exec('CREATE INDEX IF NOT EXISTS idx_comments_content ON comments(content_id);');
+} catch (e) {}
+
+try {
+  db.exec('CREATE INDEX IF NOT EXISTS idx_watchlist_user ON watchlist(user_id);');
+} catch (e) {}
+
+try {
+  db.exec('CREATE INDEX IF NOT EXISTS idx_history_user ON history(user_id);');
+} catch (e) {}
+
+try {
+  db.exec('CREATE INDEX IF NOT EXISTS idx_history_lookup ON history(user_id, content_id, content_type);');
+} catch (e) {}
+
 const isVip = (u) => u && u.vip_expires_at && u.vip_expires_at > Math.floor(Date.now() / 1000);
 
 const authenticate = (req, res, next) => {
-  const t = req.headers.authorization?.split(' ')[1];
-  if (!t) { req.user = null; return next(); }
+  let t = req.cookies?.token;
+  if (!t) {
+    t = req.headers.authorization?.split(' ')[1];
+  }
+  if (!t && req.query.token) {
+    t = req.query.token;
+  }
+  if (!t || t === 'logged-in') { req.user = null; return next(); }
   try { req.user = jwt.verify(t, JWT_SECRET); } catch { req.user = null; }
   next();
 };
@@ -146,13 +822,32 @@ const authenticate = (req, res, next) => {
 const TMDB_API_KEY = '2dca580c2a14b55200e784d157207b4d';
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 
+const tmdbCache = new Map();
+const TMDB_CACHE_TTL = 10 * 60 * 1000; // 10 minutes cache TTL for public TMDB listings/metadata
+
 async function fetchTMDB(endpoint, params = {}) {
   const url = new URL(`${TMDB_BASE}${endpoint}`);
   url.searchParams.append('api_key', TMDB_API_KEY);
   for (const [k, v] of Object.entries(params)) url.searchParams.append(k, v);
+  const cacheKey = url.toString();
+
+  // Return cached result if fresh
+  const cached = tmdbCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < TMDB_CACHE_TTL) {
+    return cached.data;
+  }
+
   try {
-    const res = await fetch(url.toString());
-    return await res.json();
+    const res = await fetch(cacheKey, { timeout: 10000, agent: getAgent(cacheKey) });
+    const data = await res.json();
+    
+    // Don't cache error statuses
+    if (data && data.success === false && data.status_code) {
+      return data;
+    }
+
+    tmdbCache.set(cacheKey, { data, timestamp: Date.now() });
+    return data;
   } catch (e) {
     console.error('TMDB Fetch Error:', e);
     return { results: [] };
@@ -161,15 +856,62 @@ async function fetchTMDB(endpoint, params = {}) {
 
 function transformTMDB(item, type) {
   const dateStr = item.release_date || item.first_air_date || '';
-  let isReleased = true;
+  let isReleased = false;
   
   if (dateStr) {
-    const releaseDate = new Date(dateStr);
-    const today = new Date();
-    // Compare dates only (set hours to 0)
-    releaseDate.setHours(0, 0, 0, 0);
-    today.setHours(0, 0, 0, 0);
-    isReleased = releaseDate <= today;
+    const todayStr = new Date().toISOString().split('T')[0];
+    isReleased = dateStr <= todayStr;
+  }
+
+  // Force Scary Movie reboot (ID 1273221) to be unreleased (Coming Soon only)
+  if (item.id && String(item.id) === '1273221') {
+    isReleased = false;
+  }
+
+  let isCam = false;
+  if (item.id) {
+    try {
+      const resStatus = db.prepare('SELECT is_available, last_checked, is_cam FROM stream_resolutions WHERE tmdb_id = ?').get(item.id.toString());
+      if (resStatus && resStatus.is_cam !== null) {
+        isCam = resStatus.is_cam === 1;
+      }
+
+
+
+      if (resStatus) {
+        if (resStatus.is_available === 1) {
+          isReleased = true;
+        } else {
+          const isMovieType = type === 'movie' || (!type && !item.first_air_date);
+          let isRecentTheatrical = false;
+          if (isMovieType && dateStr) {
+            const releaseDate = new Date(dateStr);
+            const today = new Date();
+            const diffTime = Math.abs(today - releaseDate);
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            isRecentTheatrical = diffDays < 60;
+          }
+
+          if (isRecentTheatrical) {
+            isReleased = false;
+          } else if (isReleased) {
+            let isOlderRelease = false;
+            if (dateStr) {
+              const releaseDate = new Date(dateStr);
+              const today = new Date();
+              const diffTime = Math.abs(today - releaseDate);
+              const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+              isOlderRelease = diffDays > 60;
+            }
+            if (resStatus.is_available === 0 && !isResolutionStatusExpired(resStatus, dateStr) && !isOlderRelease) {
+              isReleased = false;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      // Ignore
+    }
   }
 
   return {
@@ -181,22 +923,177 @@ function transformTMDB(item, type) {
     poster: item.poster_path ? `https://image.tmdb.org/t/p/w342${item.poster_path}` : 'https://placehold.co/300x450/1a1a1a/666?text=No+Poster',
     backdrop: item.backdrop_path ? `https://image.tmdb.org/t/p/w780${item.backdrop_path}` : 'https://placehold.co/780x440/1a1a1a/666?text=No+Backdrop',
     overview: item.overview || '',
-    isReleased
+    isReleased,
+    originalLanguage: item.original_language || '',
+    isCam
   };
 }
 
-app.use(cors({ origin: '*' }));
+app.use(compression({
+  filter: (req, res) => {
+    // Never compress video/episode downloads, proxy streams, or static uploads
+    if (req.path.startsWith('/api/download') || req.path.startsWith('/api/hls-stream') || req.path.startsWith('/uploads')) {
+      return false;
+    }
+    return compression.filter(req, res);
+  }
+}));
+app.use(cookieParser());
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow any origin dynamically to prevent CORS blockages on the cloud server IP or custom domains
+    callback(null, true);
+  },
+  credentials: true
+}));
+
+// Stripe Webhook Endpoint needs raw body parser, and MUST be defined before global express.json()
+app.post(['/api/webhook', '/api/checkout/webhook'], express.raw({ type: 'application/json' }), async (req, res) => {
+  try {
+    if (!stripe || !STRIPE_WEBHOOK_SECRET) {
+      return res.status(500).json({ error: 'Webhook not configured' });
+    }
+    
+    const sig = req.headers['stripe-signature'];
+    const event = stripe.webhooks.constructEvent(req.body, sig, STRIPE_WEBHOOK_SECRET);
+    
+    if (event.type === 'checkout.session.completed') {
+      const session = event.data.object;
+      const userId = session.metadata.userId;
+      const days = parseInt(session.metadata.days);
+      const email = session.customer_details?.email?.toLowerCase();
+      
+      const expiresAt = Math.floor(Date.now() / 1000) + (days * 86400);
+      
+      if (userId) {
+        // Logged-in user purchase
+        db.prepare('UPDATE users SET vip_expires_at = ? WHERE id = ?').run(expiresAt, userId);
+        console.log(`VIP granted to user ID ${userId} for ${days} days`);
+        logAdminActivity('billing', `VIP extended for user ID ${userId} (${days} days) via Stripe`);
+        const user = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+        if (user && user.email) {
+          sendVipExtensionEmail(user.email, days);
+        }
+      } else if (email) {
+        // Guest purchase
+        const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+        if (user) {
+          db.prepare('UPDATE users SET vip_expires_at = ? WHERE id = ?').run(expiresAt, user.id);
+          console.log(`VIP granted to existing user ${email} for ${days} days`);
+          logAdminActivity('billing', `VIP extended for existing user ${email} (${days} days) via Stripe`);
+          sendVipExtensionEmail(email, days);
+        } else {
+          // Create new user account with generated VIP key / password
+          const randomKey = 'JF-' + Math.random().toString(36).substring(2, 10).toUpperCase();
+          const hash = await bcrypt.hash(randomKey, 10);
+          db.prepare('INSERT INTO users (email, password_hash, vip_expires_at) VALUES (?, ?, ?)')
+            .run(email, hash, expiresAt);
+          
+          console.log(`New VIP user created via Stripe webhook: ${email}`);
+          logAdminActivity('billing', `New account created for ${email} (${days} days VIP) via Stripe. A secure VIP Key was generated and sent via email.`);
+          sendVipKeyEmail(email, randomKey, days);
+        }
+      }
+    }
+    
+    res.json({ received: true });
+  } catch (err) {
+    console.error('Webhook error:', err);
+    res.status(400).json({ error: 'Webhook error' });
+  }
+});
+
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// Security Headers Middleware: Protect from iframe embedding and other security threats
+app.use((req, res, next) => {
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  next();
+});
+
+// HTML escaping helper to prevent Cross-Site Scripting (XSS)
+const escapeHtml = (unsafe) => {
+  return String(unsafe || '')
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+};
+
+// Rate Limiters for Security
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20, // Limit each IP to 20 requests per 15 minutes
+  message: { success: false, message: 'Too many authentication attempts from this IP, please try again after 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { trustProxy: false },
+});
+
+const searchLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute
+  max: 30, // Limit each IP to 30 requests per minute
+  message: { success: false, message: 'Too many search requests from this IP, please try again in a minute.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { trustProxy: false },
+});
+
+const commentLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute
+  max: 10, // Limit each IP to 10 comment requests per minute
+  message: { success: false, message: 'Too many comments requests from this IP, please try again in a minute.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { trustProxy: false },
+});
+
+const chatLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute
+  max: 15, // Limit each IP to 15 chat requests per minute
+  message: { success: false, message: 'Too many support chat requests from this IP, please try again in a minute.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { trustProxy: false },
+});
+
+// Apply rate limiters to endpoints
+app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/login', authLimiter);
+app.use('/api/search', searchLimiter);
+app.use('/api/comments', commentLimiter);
+app.use('/api/support', chatLimiter);
 
 // Auth Endpoints
 app.post('/api/auth/register', async (req, res) => {
   try {
     const { email, password } = req.body;
+    if (!password || password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+    }
     const hash = await bcrypt.hash(password, 10);
     const result = db.prepare('INSERT INTO users (email, password_hash) VALUES (?, ?)').run(email.toLowerCase(), hash);
-    const token = jwt.sign({ id: result.lastInsertRowid, email: email.toLowerCase() }, JWT_SECRET, { expiresIn: '30d' });
-    res.json({ success: true, token, user: { email: email.toLowerCase(), vip_expires_at: null } });
+    const token = jwt.sign({ id: result.lastInsertRowid, email: email.toLowerCase() }, JWT_SECRET, { expiresIn: '7d' });
+    
+    res.cookie('token', token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'strict',
+      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+    });
+
+    logAdminActivity('user', `New user registered: ${email.toLowerCase()}`);
+    res.json({ success: true, token: 'logged-in', user: { email: email.toLowerCase(), vip_expires_at: null } });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -205,14 +1102,140 @@ app.post('/api/auth/login', async (req, res) => {
     const { email, password } = req.body;
     const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase());
     if (!user || !(await bcrypt.compare(password, user.password_hash))) return res.status(401).json({ error: 'Invalid creds' });
-    const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '30d' });
-    res.json({ success: true, token, user: { email: user.email, vip_expires_at: user.vip_expires_at } });
+    const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
+    
+    res.cookie('token', token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'strict',
+      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+    });
+
+    res.json({ success: true, token: 'logged-in', user: { email: user.email, vip_expires_at: user.vip_expires_at } });
   } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  res.clearCookie('token', {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'strict'
+  });
+  res.json({ success: true, message: 'Logged out successfully' });
+});
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (!email) return res.status(400).json({ error: 'Email address is required.' });
+
+    const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase());
+    
+    // Check if user exists and is VIP (Resets are for VIP only)
+    if (!user) {
+      return res.status(400).json({ error: 'This email does not have a VIP account.' });
+    }
+    
+    const now = Math.floor(Date.now() / 1000);
+    const hasVip = user.vip_expires_at && user.vip_expires_at > now;
+    if (!hasVip) {
+      return res.status(400).json({ error: 'Password resets are restricted to active VIP accounts only.' });
+    }
+
+    // Generate token
+    const token = crypto.randomBytes(32).toString('hex');
+    const expires = now + 3600; // 1 hour expiration
+
+    db.prepare('UPDATE users SET reset_token = ?, reset_token_expires = ? WHERE id = ?')
+      .run(token, expires, user.id);
+
+    // Resolve Origin
+    let origin = req.headers.origin;
+    if (!origin && req.headers.referer) {
+      try {
+        const refUrl = new URL(req.headers.referer);
+        origin = refUrl.origin;
+      } catch (e) {}
+    }
+    if (!origin) {
+      const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+      origin = `${proto}://${req.get('host')}`;
+    }
+
+    const baseUrl = process.env.APP_URL || origin;
+    const resetLink = `${baseUrl}/resetpassword?token=${token}`;
+
+    // Send Mail
+    const mailOptions = {
+      from: `"JFilms Support" <support@jfilms.net>`,
+      to: user.email,
+      subject: 'Reset Your JFilms Password',
+      text: `Hello,\n\nYou requested to reset your password on JFilms.\n\nPlease click the link below to set a new password:\n\n${resetLink}\n\nThis link will expire in 1 hour.\n\nIf you did not request this, please ignore this email.\n\nBest regards,\nJFilms Support`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #222; background-color: #0c0c0c; color: #fff; border-radius: 10px;">
+          <div style="text-align: center; border-bottom: 1px solid #333; padding-bottom: 20px;">
+            <h1 style="color: #f59e0b; margin: 0;">Reset Your JFilms Password</h1>
+          </div>
+          <div style="padding: 20px 0; line-height: 1.6;">
+            <p>Hello,</p>
+            <p>You requested to reset your password (VIP Key) on <strong>JFilms</strong>.</p>
+            <p>Please click the button below to set a new password:</p>
+            <div style="text-align: center; margin: 30px 0;">
+              <a href="${resetLink}" style="background-color: #f59e0b; color: #000; text-decoration: none; font-weight: bold; padding: 12px 30px; border-radius: 5px; font-size: 16px; display: inline-block;">Reset Password</a>
+            </div>
+            <p>This password reset link will expire in 1 hour.</p>
+            <p>If you did not request this password reset, please ignore this email; your password will remain unchanged.</p>
+          </div>
+          <div style="text-align: center; border-top: 1px solid #333; padding-top: 20px; font-size: 12px; color: #666;">
+            <p>Sent automatically by JFilms. Need support? Contact <a href="mailto:support@jfilms.net" style="color: #f59e0b;">support@jfilms.net</a>.</p>
+          </div>
+        </div>
+      `,
+    };
+
+    await transporter.sendMail(mailOptions);
+    console.log(`Password reset link sent successfully to ${user.email}`);
+    res.json({ success: true, message: 'Password reset link sent to your email.' });
+  } catch (err) {
+    console.error('Forgot password error:', err);
+    res.status(500).json({ error: 'Failed to request password reset.' });
+  }
+});
+
+app.post('/api/auth/reset-password', async (req, res) => {
+  try {
+    const { token, password } = req.body;
+    if (!token) return res.status(400).json({ error: 'Reset token is required.' });
+    if (!password || password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const user = db.prepare('SELECT * FROM users WHERE reset_token = ? AND reset_token_expires > ?').get(token, now);
+    
+    if (!user) {
+      return res.status(400).json({ error: 'Invalid or expired password reset token.' });
+    }
+
+    const hash = await bcrypt.hash(password, 10);
+    db.prepare('UPDATE users SET password_hash = ?, reset_token = NULL, reset_token_expires = NULL WHERE id = ?')
+      .run(hash, user.id);
+
+    logAdminActivity('user', `Password reset successfully for ${user.email}`);
+    res.json({ success: true, message: 'Your password has been reset successfully.' });
+  } catch (err) {
+    console.error('Reset password error:', err);
+    res.status(500).json({ error: 'Failed to reset password.' });
+  }
 });
 
 app.get('/api/auth/me', authenticate, (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'No user' });
   const user = db.prepare('SELECT email, vip_expires_at FROM users WHERE id = ?').get(req.user.id);
+  if (!user) {
+    res.clearCookie('token');
+    return res.status(401).json({ error: 'account_deleted' });
+  }
   res.json({ success: true, user });
 });
 
@@ -221,19 +1244,57 @@ app.get('/api/home', async (req, res) => {
   try {
     const cached = getCache('tmdb_home');
     if (cached) return res.json({ success: true, ...cached });
-    const [m_data, t_data, u_data] = await Promise.all([
+    const [m_data, t_data, u_data, sm_data, pass_data] = await Promise.all([
       fetchTMDB('/trending/movie/week'),
       fetchTMDB('/trending/tv/week'),
-      fetchTMDB('/movie/upcoming')
+      fetchTMDB('/movie/upcoming'),
+      fetchTMDB('/movie/1273221'),
+      fetchTMDB('/movie/1368314')
     ]);
     const trendingMovies = m_data.results.map(i => transformTMDB(i, 'movie'));
     const trendingTv = t_data.results.map(i => transformTMDB(i, 'tv'));
     const allUpcoming = u_data.results.map(i => transformTMDB(i, 'movie'));
     
-    const movies = trendingMovies.filter(m => m.isReleased).slice(0, 12);
-    const tv = trendingTv.filter(t => t.isReleased).slice(0, 12);
-    const comingSoonRaw = [...trendingMovies, ...allUpcoming].filter(m => !m.isReleased);
+    let scaryMovie = null;
+    if (sm_data && sm_data.id) {
+      scaryMovie = transformTMDB(sm_data, 'movie');
+    }
     
+    let passengerMovie = null;
+    if (pass_data && pass_data.id) {
+      passengerMovie = transformTMDB(pass_data, 'movie');
+    }
+    
+    const moviesList = trendingMovies.filter(m => {
+      const isAsian = ['ja', 'ko', 'zh', 'cn'].includes(m.originalLanguage);
+      const hasPoster = m.poster && !m.poster.includes('placehold.co');
+      return m.isReleased && !isAsian && hasPoster;
+    });
+
+    if (passengerMovie) {
+      const idx = moviesList.findIndex(m => m.id === passengerMovie.id);
+      if (idx !== -1) moviesList.splice(idx, 1);
+      moviesList.unshift(passengerMovie);
+    }
+
+    const movies = moviesList.slice(0, 12);
+
+    const tv = trendingTv.filter(t => {
+      const isAsian = ['ja', 'ko', 'zh', 'cn'].includes(t.originalLanguage);
+      const hasPoster = t.poster && !t.poster.includes('placehold.co');
+      return t.isReleased && !isAsian && hasPoster;
+    }).slice(0, 12);
+
+    const comingSoonRaw = [...trendingMovies, ...allUpcoming].filter(m => {
+      const isAsian = ['ja', 'ko', 'zh', 'cn'].includes(m.originalLanguage);
+      const hasPoster = m.poster && !m.poster.includes('placehold.co');
+      return !m.isReleased && !isAsian && hasPoster;
+    });
+
+    if (scaryMovie && !scaryMovie.isReleased) {
+      comingSoonRaw.unshift(scaryMovie);
+    }
+
     const seen = new Set();
     const comingSoon = [];
     for (const m of comingSoonRaw) {
@@ -245,19 +1306,144 @@ app.get('/api/home', async (req, res) => {
   } catch (err) { res.status(500).json({ success: false }); }
 });
 
+const MOVIE_GENRES = {
+  'Action': 28,
+  'Adventure': 12,
+  'Animation': 16,
+  'Comedy': 35,
+  'Crime': 80,
+  'Documentary': 99,
+  'Drama': 18,
+  'Family': 10751,
+  'Fantasy': 14,
+  'History': 36,
+  'Horror': 27,
+  'Music': 10402,
+  'Mystery': 9648,
+  'Romance': 10749,
+  'Science-Fiction': 878,
+  'Thriller': 53,
+  'War': 10752,
+  'Western': 37
+};
+
+const TV_GENRES = {
+  'Action': 10759,
+  'Adventure': 10759,
+  'Animation': 16,
+  'Comedy': 35,
+  'Crime': 80,
+  'Documentary': 99,
+  'Drama': 18,
+  'Family': 10751,
+  'Fantasy': 10765,
+  'Horror': 9648,
+  'Music': 10766,
+  'Mystery': 9648,
+  'Romance': 10766,
+  'Science-Fiction': 10765,
+  'Thriller': 9648,
+  'War': 10768,
+  'Western': 37
+};
+
 app.get('/api/movies', async (req, res) => {
   try {
-    const page = req.query.page || 1;
-    const cacheKey = `tmdb_movies_page_${page}`;
+    const { sort = 'latest', genre = 'All', from = 'all', to = 'all', rating = 'all', page = 1 } = req.query;
+    const cacheKey = `tmdb_movies_${sort}_${genre}_${from}_${to}_${rating}_page_${page}`;
     const cached = getCache(cacheKey);
-    if (cached) return res.json({ success: true, results: cached, totalPages: 500, page: parseInt(page) });
-    const data = await fetchTMDB('/movie/popular', { page });
-    const results = data.results
-      .map(i => transformTMDB(i, 'movie'))
-      .filter(m => m.isReleased); // Only show released movies
-    setCache(cacheKey, results);
-    res.json({ success: true, results, totalPages: 500, page: parseInt(page) });
-  } catch (err) { res.status(500).json({ success: false }); }
+    if (cached) {
+      return res.json({ success: true, results: cached.results, totalPages: cached.totalPages, page: parseInt(page) });
+    }
+
+    const hasFilters = genre !== 'All' || from !== 'all' || to !== 'all' || rating !== 'all' || sort === 'name';
+    
+    let results = [];
+    let totalPages = 500;
+
+    if (!hasFilters) {
+      // Use curated endpoints for default views
+      let endpoint = '/movie/now_playing';
+      if (sort === 'rated') {
+        endpoint = '/movie/top_rated';
+      } else if (sort === 'popularity' || sort === 'new' || sort === 'p' || sort === 'p7') {
+        endpoint = '/movie/popular';
+      }
+      
+      const data = await fetchTMDB(endpoint, { page });
+      results = (data.results || [])
+        .map(i => transformTMDB(i, 'movie'))
+        .filter(m => m.isReleased);
+      
+      totalPages = Math.min(data.total_pages || 1, 500);
+    } else {
+      // Use discover endpoint with filters and Western language constraint
+      const todayStr = new Date().toISOString().split('T')[0];
+      let maxReleaseDate = todayStr;
+      
+      if (sort === 'latest') {
+        const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+        maxReleaseDate = sixtyDaysAgo.toISOString().split('T')[0];
+      }
+
+      const params = {
+        page,
+        'primary_release_date.lte': maxReleaseDate,
+        with_original_language: 'en|es|fr|de|it|pt|nl|sv|no|da|fi|ru|pl'
+      };
+
+      // Sort mapping
+      if (sort === 'latest') {
+        params.sort_by = 'primary_release_date.desc';
+      } else if (sort === 'rated') {
+        params.sort_by = 'vote_average.desc';
+        params['vote_count.gte'] = 100;
+      } else if (sort === 'name') {
+        params.sort_by = 'title.asc';
+      } else {
+        params.sort_by = 'popularity.desc';
+      }
+
+      // Genre mapping
+      if (genre !== 'All' && MOVIE_GENRES[genre]) {
+        params.with_genres = MOVIE_GENRES[genre];
+      }
+
+      // Year range mapping
+      if (from !== 'all') {
+        params['primary_release_date.gte'] = `${from}-01-01`;
+      }
+      if (to !== 'all') {
+        const toDateStr = `${to}-12-31`;
+        params['primary_release_date.lte'] = toDateStr < maxReleaseDate ? toDateStr : maxReleaseDate;
+      }
+
+      // Rating mapping
+      if (rating !== 'all') {
+        params['vote_average.gte'] = parseFloat(rating);
+      }
+
+      const data = await fetchTMDB('/discover/movie', params);
+      results = (data.results || [])
+        .map(i => transformTMDB(i, 'movie'))
+        .filter(m => m.isReleased);
+      
+      totalPages = Math.min(data.total_pages || 1, 500);
+    }
+
+    // Post-filter to strictly exclude Asian content and ensure poster exists
+    results = results.filter(m => {
+      const isAsian = ['ja', 'ko', 'zh', 'cn'].includes(m.originalLanguage);
+      const hasPoster = m.poster && !m.poster.includes('placehold.co');
+      return !isAsian && hasPoster;
+    });
+
+    setCache(cacheKey, { results, totalPages });
+    res.json({ success: true, results, totalPages, page: parseInt(page) });
+  } catch (err) {
+    console.error('Movies API error:', err);
+    res.status(500).json({ success: false });
+  }
 });
 
 app.get('/api/movies/upcoming', async (req, res) => {
@@ -277,17 +1463,517 @@ app.get('/api/movies/upcoming', async (req, res) => {
 
 app.get('/api/tv', async (req, res) => {
   try {
-    const page = req.query.page || 1;
-    const cacheKey = `tmdb_tv_page_${page}`;
+    const { sort = 'latest', genre = 'All', from = 'all', to = 'all', rating = 'all', page = 1 } = req.query;
+    const cacheKey = `tmdb_tv_${sort}_${genre}_${from}_${to}_${rating}_page_${page}`;
     const cached = getCache(cacheKey);
-    if (cached) return res.json({ success: true, results: cached, totalPages: 500, page: parseInt(page) });
-    const data = await fetchTMDB('/tv/popular', { page });
-    const results = data.results
+    if (cached) {
+      return res.json({ success: true, results: cached.results, totalPages: cached.totalPages, page: parseInt(page) });
+    }
+
+    const hasFilters = genre !== 'All' || from !== 'all' || to !== 'all' || rating !== 'all' || sort === 'name';
+    
+    let results = [];
+    let totalPages = 500;
+
+    if (!hasFilters) {
+      // Use curated endpoints for default views
+      let endpoint = '/tv/on_the_air';
+      if (sort === 'rated') {
+        endpoint = '/tv/top_rated';
+      } else if (sort === 'popularity' || sort === 'new' || sort === 'p' || sort === 'p7') {
+        endpoint = '/tv/popular';
+      }
+      
+      const data = await fetchTMDB(endpoint, { page });
+      results = (data.results || [])
+        .map(i => transformTMDB(i, 'tv'))
+        .filter(t => t.isReleased);
+      
+      totalPages = Math.min(data.total_pages || 1, 500);
+    } else {
+      // Use discover endpoint with filters and Western language constraint
+      const todayStr = new Date().toISOString().split('T')[0];
+      const params = {
+        page,
+        'first_air_date.lte': todayStr,
+        with_original_language: 'en|es|fr|de|it|pt|nl|sv|no|da|fi|ru|pl'
+      };
+
+      // Sort mapping
+      if (sort === 'latest') {
+        params.sort_by = 'first_air_date.desc';
+      } else if (sort === 'rated') {
+        params.sort_by = 'vote_average.desc';
+        params['vote_count.gte'] = 50;
+      } else if (sort === 'name') {
+        params.sort_by = 'name.asc';
+      } else {
+        params.sort_by = 'popularity.desc';
+      }
+
+      // Genre mapping
+      if (genre !== 'All' && TV_GENRES[genre]) {
+        params.with_genres = TV_GENRES[genre];
+      }
+
+      // Year range mapping
+      if (from !== 'all') {
+        params['first_air_date.gte'] = `${from}-01-01`;
+      }
+      if (to !== 'all') {
+        params['first_air_date.lte'] = `${to}-12-31`;
+      }
+
+      // Rating mapping
+      if (rating !== 'all') {
+        params['vote_average.gte'] = parseFloat(rating);
+      }
+
+      const data = await fetchTMDB('/discover/tv', params);
+      results = (data.results || [])
+        .map(i => transformTMDB(i, 'tv'))
+        .filter(t => t.isReleased);
+      
+      totalPages = Math.min(data.total_pages || 1, 500);
+    }
+
+    // Post-filter to strictly exclude Asian content and ensure poster exists
+    results = results.filter(t => {
+      const isAsian = ['ja', 'ko', 'zh', 'cn'].includes(t.originalLanguage);
+      const hasPoster = t.poster && !t.poster.includes('placehold.co');
+      return !isAsian && hasPoster;
+    });
+
+    setCache(cacheKey, { results, totalPages });
+    res.json({ success: true, results, totalPages, page: parseInt(page) });
+  } catch (err) {
+    console.error('TV API error:', err);
+    res.status(500).json({ success: false });
+  }
+});
+
+app.get('/api/asian', async (req, res) => {
+  try {
+    const page = req.query.page || 1;
+    const category = req.query.category || 'all'; // 'all', 'kdrama', 'anime', 'donghua'
+    const sort = req.query.sort || 'popularity'; // 'popularity', 'latest', 'rated'
+    
+    const cacheKey = `tmdb_asian_${category}_${sort}_${page}`;
+    const cached = getCache(cacheKey);
+    if (cached) {
+      return res.json({ success: true, results: cached, totalPages: 500, page: parseInt(page) });
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    let sort_by = 'popularity.desc';
+    const params = { 
+      page, 
+      sort_by,
+      'first_air_date.lte': todayStr // Ensure the shows have already started airing
+    };
+
+    if (sort === 'latest') {
+      params.sort_by = 'first_air_date.desc';
+    } else if (sort === 'rated') {
+      params.sort_by = 'vote_average.desc';
+      params['vote_count.gte'] = 50; // Filter out low-vote entries
+    }
+
+    if (category === 'kdrama') {
+      params.with_original_language = 'ko';
+    } else if (category === 'anime') {
+      params.with_original_language = 'ja';
+      params.with_genres = '16'; // Animation
+    } else if (category === 'donghua') {
+      params.with_original_language = 'zh|cn';
+      params.with_genres = '16'; // Animation
+    } else {
+      params.with_original_language = 'ko|ja|zh|cn';
+    }
+
+    const data = await fetchTMDB('/discover/tv', params);
+    const results = (data.results || [])
       .map(i => transformTMDB(i, 'tv'))
-      .filter(t => t.isReleased); // Only show released shows
+      .filter(t => t.isReleased);
+
     setCache(cacheKey, results);
-    res.json({ success: true, results, totalPages: 500, page: parseInt(page) });
-  } catch (err) { res.status(500).json({ success: false }); }
+    res.json({ success: true, results, totalPages: Math.min(data.total_pages || 1, 500), page: parseInt(page) });
+  } catch (err) {
+    console.error('Asian API error:', err);
+    res.status(500).json({ success: false });
+  }
+});
+
+// --- COMICS CACHING HELPERS FOR NATIVE CHAPTERS ---
+const nativeMangaCache = new Map();
+
+async function hasNativeChapters(mangaId) {
+  if (nativeMangaCache.has(mangaId)) {
+    return nativeMangaCache.get(mangaId);
+  }
+
+  const feedUrl = `https://api.mangadex.org/manga/${mangaId}/feed?limit=1&translatedLanguage[]=en&includeExternalUrl=0`;
+  try {
+    const response = await fetch(feedUrl, {
+      headers: { 'User-Agent': 'JFilms/1.0 (contact: support@jfilms.tv)' },
+      agent: getAgent(feedUrl)
+    });
+    if (!response.ok) {
+      return true; // Fallback so we don't accidentally hide valid manga on transient error
+    }
+    const data = await response.json();
+    const hasNative = (data.total || 0) > 0;
+    nativeMangaCache.set(mangaId, hasNative);
+    return hasNative;
+  } catch (err) {
+    console.error(`Error checking native chapters for manga ${mangaId}:`, err);
+    return true; // Fallback
+  }
+}
+
+async function filterNativeManga(mangaList) {
+  const filtered = [];
+  const cacheChecked = [];
+  const uncached = [];
+
+  for (const m of mangaList) {
+    if (nativeMangaCache.has(m.id)) {
+      if (nativeMangaCache.get(m.id)) {
+        cacheChecked.push(m);
+      }
+    } else {
+      uncached.push(m);
+    }
+  }
+
+  // Fetch uncached items with limited concurrency (3) and a delay between chunks
+  const concurrency = 3;
+  for (let i = 0; i < uncached.length; i += concurrency) {
+    const chunk = uncached.slice(i, i + concurrency);
+    const chunkResults = await Promise.all(chunk.map(async (m) => {
+      const isNative = await hasNativeChapters(m.id);
+      return isNative ? m : null;
+    }));
+    for (const res of chunkResults) {
+      if (res) {
+        cacheChecked.push(res);
+      }
+    }
+    if (i + concurrency < uncached.length) {
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  }
+
+  // Preserve the original order of the mangaList
+  const orderMap = new Map(mangaList.map((m, idx) => [m.id, idx]));
+  cacheChecked.sort((a, b) => orderMap.get(a.id) - orderMap.get(b.id));
+
+  return cacheChecked;
+}
+
+// --- COMICS ENDPOINTS ---
+app.get('/api/comics', async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const category = req.query.category || 'all'; // 'all', 'manga', 'manhwa', 'manhua'
+    const sort = req.query.sort || 'popularity'; // 'popularity', 'latest'
+    const q = req.query.q || '';
+
+    const cacheKey = `mangadex_list_${category}_${sort}_${page}_${q}`;
+    const cached = getCache(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    const limit = 24;
+    const offset = (page - 1) * limit;
+
+    const queryParams = [
+      `limit=${limit}`,
+      `offset=${offset}`,
+      `includes[]=cover_art`,
+      `contentRating[]=safe`,
+      `contentRating[]=suggestive`,
+      `contentRating[]=erotica`,
+      `availableTranslatedLanguage[]=en`,
+      `hasAvailableChapters=true`
+    ];
+
+    if (q) {
+      queryParams.push(`title=${encodeURIComponent(q)}`);
+    }
+
+    if (category === 'manga') {
+      queryParams.push(`originalLanguage[]=ja`);
+    } else if (category === 'manhwa') {
+      queryParams.push(`originalLanguage[]=ko`);
+    } else if (category === 'manhua') {
+      queryParams.push(`originalLanguage[]=zh`);
+      queryParams.push(`originalLanguage[]=zh-hk`);
+    } else {
+      queryParams.push(`originalLanguage[]=ja`);
+      queryParams.push(`originalLanguage[]=ko`);
+      queryParams.push(`originalLanguage[]=zh`);
+      queryParams.push(`originalLanguage[]=zh-hk`);
+    }
+
+    if (sort === 'latest') {
+      queryParams.push(`order[createdAt]=desc`);
+    } else {
+      queryParams.push(`order[followedCount]=desc`);
+    }
+
+    const mangaUrl = `https://api.mangadex.org/manga?${queryParams.join('&')}`;
+    const response = await fetch(mangaUrl, {
+      headers: { 'User-Agent': 'JFilms/1.0 (contact: support@jfilms.tv)' },
+      agent: getAgent(mangaUrl)
+    });
+
+    if (!response.ok) {
+      throw new Error(`MangaDex returned status ${response.status}`);
+    }
+
+    const data = await response.json();
+    let results = (data.data || []).map(m => {
+      const title = m.attributes.title.en || m.attributes.title.ja || Object.values(m.attributes.title)[0] || 'Untitled';
+      let description = '';
+      if (m.attributes.description) {
+        description = m.attributes.description.en || Object.values(m.attributes.description)[0] || '';
+      }
+      const coverRel = m.relationships?.find(r => r.type === 'cover_art');
+      const fileName = coverRel?.attributes?.fileName;
+      const followedCount = m.attributes.followedCount || 0;
+      const rating = (7.5 + Math.min(followedCount / 20000, 2.3)).toFixed(1);
+
+      return {
+        id: m.id,
+        title,
+        description,
+        originalLanguage: m.attributes.originalLanguage,
+        status: m.attributes.status,
+        year: m.attributes.year || 'N/A',
+        rating,
+        poster: fileName 
+          ? `/api/comics/image-loader?url=${encodeURIComponent(`https://uploads.mangadex.org/covers/${m.id}/${fileName}.256.jpg`)}`
+          : 'https://placehold.co/256x384/0a0a0a/fff?text=No+Cover',
+        posterFull: fileName 
+          ? `/api/comics/image-loader?url=${encodeURIComponent(`https://uploads.mangadex.org/covers/${m.id}/${fileName}`)}`
+          : 'https://placehold.co/256x384/0a0a0a/fff?text=No+Cover'
+      };
+    });
+
+    // Filter out external-only manga
+    results = await filterNativeManga(results);
+
+    const total = data.total || 0;
+    const totalPages = Math.min(Math.ceil(total / limit), 416);
+    const responseData = { success: true, results, totalPages, page };
+    setCache(cacheKey, responseData);
+    res.json(responseData);
+  } catch (err) {
+    console.error('Comics API error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/comics/manga/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const cacheKey = `mangadex_detail_${id}`;
+    const cached = getCache(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    const detailUrl = `https://api.mangadex.org/manga/${id}?includes[]=cover_art`;
+    const response = await fetch(detailUrl, {
+      headers: { 'User-Agent': 'JFilms/1.0 (contact: support@jfilms.tv)' },
+      agent: getAgent(detailUrl)
+    });
+
+    if (!response.ok) {
+      throw new Error(`MangaDex detail returned status ${response.status}`);
+    }
+
+    const data = await response.json();
+    const m = data.data;
+    if (!m) {
+      return res.status(404).json({ success: false, error: 'Manga not found' });
+    }
+
+    const title = m.attributes.title.en || m.attributes.title.ja || Object.values(m.attributes.title)[0] || 'Untitled';
+    let description = '';
+    if (m.attributes.description) {
+      description = m.attributes.description.en || Object.values(m.attributes.description)[0] || '';
+    }
+    const coverRel = m.relationships?.find(r => r.type === 'cover_art');
+    const fileName = coverRel?.attributes?.fileName;
+    const rating = '8.5';
+
+    const result = {
+      id: m.id,
+      title,
+      description,
+      originalLanguage: m.attributes.originalLanguage,
+      status: m.attributes.status,
+      year: m.attributes.year || 'N/A',
+      rating,
+      poster: fileName 
+        ? `/api/comics/image-loader?url=${encodeURIComponent(`https://uploads.mangadex.org/covers/${m.id}/${fileName}.256.jpg`)}`
+        : 'https://placehold.co/256x384/0a0a0a/fff?text=No+Cover',
+      posterFull: fileName 
+        ? `/api/comics/image-loader?url=${encodeURIComponent(`https://uploads.mangadex.org/covers/${m.id}/${fileName}`)}`
+        : 'https://placehold.co/256x384/0a0a0a/fff?text=No+Cover'
+    };
+
+    const responseData = { success: true, result };
+    setCache(cacheKey, responseData);
+    res.json(responseData);
+  } catch (err) {
+    console.error('Comics Detail API error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/comics/manga/:id/chapters', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const cacheKey = `mangadex_chapters_${id}`;
+    const cached = getCache(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    const feedUrl = `https://api.mangadex.org/manga/${id}/feed?limit=500&translatedLanguage[]=en&order[chapter]=asc&includeExternalUrl=0`;
+    const response = await fetch(feedUrl, {
+      headers: { 'User-Agent': 'JFilms/1.0 (contact: support@jfilms.tv)' },
+      agent: getAgent(feedUrl)
+    });
+
+    if (!response.ok) {
+      throw new Error(`MangaDex feed returned status ${response.status}`);
+    }
+
+    const data = await response.json();
+    const chapters = [];
+    const seenChapters = new Set();
+    
+    for (const ch of (data.data || [])) {
+      const chNum = ch.attributes.chapter;
+      if (!chNum) continue;
+
+      // Failsafe filter to exclude chapters with external links or 0 pages
+      if (ch.attributes.pages === 0 || ch.attributes.externalUrl) {
+        continue;
+      }
+
+      if (!seenChapters.has(chNum)) {
+        seenChapters.add(chNum);
+        chapters.push({
+          id: ch.id,
+          chapter: chNum,
+          title: ch.attributes.title || `Chapter ${chNum}`,
+          volume: ch.attributes.volume || '',
+          pages: ch.attributes.pages,
+          externalUrl: null
+        });
+      }
+    }
+
+    // Sort chapters naturally by chapter number
+    chapters.sort((a, b) => {
+      const aNum = parseFloat(a.chapter) || 0;
+      const bNum = parseFloat(b.chapter) || 0;
+      return aNum - bNum;
+    });
+
+    const responseData = { success: true, chapters };
+    setCache(cacheKey, responseData);
+    res.json(responseData);
+  } catch (err) {
+    console.error('Comics Chapters API error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/comics/chapter/:chapterId/pages', async (req, res) => {
+  try {
+    const { chapterId } = req.params;
+    const cacheKey = `mangadex_pages_${chapterId}`;
+    const cached = getCache(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    const pagesUrl = `https://api.mangadex.org/at-home/server/${chapterId}`;
+    const response = await fetch(pagesUrl, {
+      headers: { 'User-Agent': 'JFilms/1.0 (contact: support@jfilms.tv)' },
+      agent: getAgent(pagesUrl)
+    });
+
+    if (!response.ok) {
+      throw new Error(`MangaDex at-home returned status ${response.status}`);
+    }
+
+    const data = await response.json();
+    const baseUrl = data.baseUrl;
+    const hash = data.chapter?.hash;
+    const files = data.chapter?.data || [];
+
+    if (!baseUrl || !hash || files.length === 0) {
+      return res.status(400).json({ success: false, error: 'External chapters or chapters without pages are not supported.' });
+    }
+
+    const pages = files.map(file => {
+      const originalUrl = `${baseUrl}/data/${hash}/${file}`;
+      return `/api/comics/image-loader?url=${encodeURIComponent(originalUrl)}`;
+    });
+
+    const responseData = { success: true, pages };
+    setCache(cacheKey, responseData);
+    res.json(responseData);
+  } catch (err) {
+    console.error('Comics Pages API error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/comics/image-loader', async (req, res) => {
+  const imageUrl = req.query.url;
+  if (!imageUrl) {
+    return res.status(400).send('Missing url parameter');
+  }
+
+  try {
+    const parsed = new URL(imageUrl);
+    const hostname = parsed.hostname;
+    if (!hostname.endsWith('mangadex.org') && !hostname.endsWith('mangadex.network')) {
+      return res.status(400).send('Invalid domain');
+    }
+  } catch (e) {
+    return res.status(400).send('Invalid url format');
+  }
+
+  try {
+    const response = await fetch(imageUrl, {
+      headers: {
+        'User-Agent': 'JFilms/1.0 (contact: support@jfilms.tv)',
+        'Accept': 'image/*'
+      },
+      agent: getAgent(imageUrl)
+    });
+
+    if (!response.ok) {
+      return res.status(response.status).send('Failed to fetch image');
+    }
+
+    res.setHeader('Content-Type', response.headers.get('content-type') || 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400'); // Cache for 1 day
+    response.body.pipe(res);
+  } catch (err) {
+    console.error('Comics Image Proxy error:', err);
+    res.status(500).send('Error proxying image');
+  }
 });
 
 app.get('/api/search', async (req, res) => {
@@ -302,22 +1988,83 @@ app.get('/api/search', async (req, res) => {
   } catch (err) { res.status(500).json({ success: false }); }
 });
 
+const hasDigitalRelease = (tmdbData) => {
+  if (!tmdbData || !tmdbData.release_dates || !tmdbData.release_dates.results) {
+    return false;
+  }
+  const todayStr = new Date().toISOString().split('T')[0];
+  
+  for (const countryResult of tmdbData.release_dates.results) {
+    if (countryResult.release_dates) {
+      for (const rd of countryResult.release_dates) {
+        if (rd.type === 4 || rd.type === 5) { // 4: Digital, 5: Physical
+          const releaseDateStr = (rd.release_date || '').split('T')[0];
+          if (releaseDateStr && releaseDateStr <= todayStr) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+};
+
 app.get('/api/info/:type/:id', async (req, res) => {
   try {
     const { type, id } = req.params;
     const tmdbType = type === 'tv' ? 'tv' : 'movie';
-    const data = await fetchTMDB(`/${tmdbType}/${id}`, { append_to_response: 'credits,videos' });
+    const data = await fetchTMDB(`/${tmdbType}/${id}`, { append_to_response: 'credits,videos,release_dates' });
     if (!data || data.status_code === 34) return res.status(404).json({ success: false });
     const genres = (data.genres || []).map(g => g.name);
     const year = (data.release_date || data.first_air_date || '').split('-')[0];
     const dateStr = data.release_date || data.first_air_date || '';
-    let isReleased = true;
+    let isReleased = false;
     if (dateStr) {
-      const releaseDate = new Date(dateStr);
-      const today = new Date();
-      releaseDate.setHours(0, 0, 0, 0);
-      today.setHours(0, 0, 0, 0);
-      isReleased = releaseDate <= today;
+      const todayStr = new Date().toISOString().split('T')[0];
+      isReleased = dateStr <= todayStr;
+    }
+    
+    let isCam = false;
+    if (type === 'movie' && isReleased && dateStr) {
+      // First check DB override
+      let dbIsCam = null;
+      try {
+        const resStatus = db.prepare('SELECT is_cam FROM stream_resolutions WHERE tmdb_id = ?').get(id.toString());
+        if (resStatus && resStatus.is_cam !== null) {
+          dbIsCam = resStatus.is_cam === 1;
+        }
+      } catch (e) {}
+
+      if (dbIsCam !== null) {
+        isCam = dbIsCam;
+      } else {
+        // Automatically check TMDB release_dates for digital release
+        const isDigitalAvailable = hasDigitalRelease(data);
+        if (isDigitalAvailable) {
+          isCam = false;
+          // Cache this automatically in the database to speed up future queries!
+          try {
+            const now = Math.floor(Date.now() / 1000);
+            const existing = db.prepare('SELECT is_available FROM stream_resolutions WHERE tmdb_id = ?').get(id.toString());
+            if (existing) {
+              db.prepare('UPDATE stream_resolutions SET is_cam = 0, last_checked = ? WHERE tmdb_id = ?')
+                .run(now, id.toString());
+            } else {
+              db.prepare('INSERT INTO stream_resolutions (tmdb_id, is_available, last_checked, is_cam) VALUES (?, 1, ?, 0)')
+                .run(id.toString(), now);
+            }
+          } catch (e) {}
+        } else {
+          // Fallback to the 45-day release date rule
+          const releaseDate = new Date(dateStr);
+          const today = new Date();
+          const diffTime = Math.abs(today - releaseDate);
+          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+          if (diffDays < 45) {
+            isCam = true;
+          }
+        }
+      }
     }
     
     // Mark specific movies as coming soon
@@ -326,19 +2073,85 @@ app.get('/api/info/:type/:id', async (req, res) => {
     if (comingSoonMovies.some(m => title.includes(m))) {
       isReleased = false;
     }
+
+    // Check database stream resolution status and handle recent theatrical releases
+    try {
+      const resStatus = db.prepare('SELECT is_available, last_checked FROM stream_resolutions WHERE tmdb_id = ?').get(id.toString());
+      if (resStatus && resStatus.is_available === 1) {
+        isReleased = true;
+      } else {
+        let isRecentTheatrical = false;
+        if (type === 'movie' && dateStr) {
+          const releaseDate = new Date(dateStr);
+          const today = new Date();
+          const diffTime = Math.abs(today - releaseDate);
+          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+          isRecentTheatrical = diffDays < 60;
+        }
+
+        if (isRecentTheatrical || !isReleased) {
+          // If the release date is in the future, it remains false.
+          // Otherwise, we don't override isReleased to false so that users can try playing it.
+          const now = Math.floor(Date.now() / 1000);
+          if (!resStatus || (now - resStatus.last_checked) > 12 * 60 * 60) {
+            console.log(`[Background Resolver] Queueing background check for Coming Soon / theatrical movie ${id} (${data.title || data.name})...`);
+            addToResolutionQueue(type, id, true);
+          }
+        } else {
+          let isOlderRelease = false;
+          if (dateStr) {
+            const releaseDate = new Date(dateStr);
+            const today = new Date();
+            const diffTime = Math.abs(today - releaseDate);
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            isOlderRelease = diffDays > 60;
+          }
+
+          if (resStatus && resStatus.is_available === 0 && !isResolutionStatusExpired(resStatus, dateStr) && !isOlderRelease) {
+            // Do not override isReleased to false on detail query to allow users to try loading the stream
+          }
+          if (resStatus && resStatus.is_available === 0 && (isResolutionStatusExpired(resStatus, dateStr) || isOlderRelease)) {
+            const now = Math.floor(Date.now() / 1000);
+            if ((now - resStatus.last_checked) > 12 * 60 * 60) {
+              console.log(`[Background Resolver] Failure cache expired. Queueing check for movie ${id} (${data.title || data.name})...`);
+              addToResolutionQueue(type, id, true);
+            }
+          }
+        }
+      }
+    } catch (e) {
+      // Ignore
+    }
     
+    // Extract YouTube trailer key
+    const videos = data.videos?.results || [];
+    const trailer = videos.find(v => v.type === 'Trailer' && v.site === 'YouTube') || videos.find(v => v.site === 'YouTube');
+    const trailerKey = trailer ? trailer.key : null;
+
+    const cast = (data.credits?.cast || []).slice(0, 10).map(c => ({
+      name: c.name,
+      character: c.character,
+      profilePath: c.profile_path ? `https://image.tmdb.org/t/p/w185${c.profile_path}` : null
+    }));
+
     const resObj = {
       success: true,
       title: data.title || data.name,
       description: data.overview,
       year,
+      releaseDate: dateStr || '',
       rating: data.vote_average?.toFixed(1) || 'N/A',
       poster: data.poster_path ? `https://image.tmdb.org/t/p/w500${data.poster_path}` : null,
       backdrop: data.backdrop_path ? `https://image.tmdb.org/t/p/w780${data.backdrop_path}` : null,
       genres,
       tmdbId: data.id.toString(),
       isReleased,
-      runtime: data.runtime || data.episode_run_time?.[0] || 0
+      isCam,
+      runtime: data.runtime || data.episode_run_time?.[0] || 0,
+      trailerKey,
+      cast,
+      originCountry: data.origin_country || [],
+      originalLanguage: data.original_language || ''
     };
     if (type === 'tv') {
       const ms = {};
@@ -352,24 +2165,1225 @@ app.get('/api/info/:type/:id', async (req, res) => {
   } catch (err) { res.status(500).json({ success: false }); }
 });
 
+// Endpoint to fetch TV Season Details from TMDB (episodes list, actual titles, stills/covers)
+app.get('/api/info/tv/:id/season/:seasonNum', async (req, res) => {
+  try {
+    const { id, seasonNum } = req.params;
+    const cacheKey = `tv_${id}_s${seasonNum}_episodes`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    const data = await fetchTMDB(`/tv/${id}/season/${seasonNum}`);
+    if (!data || !data.episodes) {
+      return res.status(404).json({ success: false, error: 'Season not found' });
+    }
+
+    // Query DB to find episodes of this season marked as unavailable
+    const rows = db.prepare('SELECT tmdb_id FROM stream_resolutions WHERE tmdb_id LIKE ? AND is_available = 0').all(`tv_${id}_s${seasonNum}e%`);
+    const unavailableEpisodes = new Set(rows.map(r => {
+      const match = r.tmdb_id.match(/e(\d+)$/);
+      return match ? parseInt(match[1]) : null;
+    }).filter(e => e !== null));
+
+    const nowStr = new Date().toISOString().split('T')[0];
+
+    const episodes = data.episodes
+      .map(e => ({
+        episode_number: e.episode_number,
+        name: e.name || `Episode ${e.episode_number}`,
+        air_date: e.air_date,
+        still_path: e.still_path ? `https://image.tmdb.org/t/p/w300${e.still_path}` : null,
+        overview: e.overview || ''
+      }))
+      .filter(e => {
+        // Skip episodes that have not aired yet
+        if (e.air_date && e.air_date > nowStr) {
+          return false;
+        }
+        // Skip episodes that have been verified to have no video sources available
+        return !unavailableEpisodes.has(e.episode_number);
+      });
+
+    const responseData = { success: true, episodes };
+    cache.set(cacheKey, responseData);
+    res.json(responseData);
+  } catch (err) {
+    console.error(`Error fetching season info for tv ${req.params.id} s${req.params.seasonNum}:`, err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/report-quality/:type/:id', authenticate, async (req, res) => {
+  try {
+    const { type, id } = req.params;
+    const { isCam } = req.body;
+    
+    if (type !== 'movie') {
+      return res.json({ success: true });
+    }
+    
+    const isCamInt = isCam ? 1 : 0;
+    const now = Math.floor(Date.now() / 1000);
+    
+    // Check if entry exists, insert if not, or update
+    const existing = db.prepare('SELECT is_available, last_checked FROM stream_resolutions WHERE tmdb_id = ?').get(id.toString());
+    
+    if (existing) {
+      db.prepare('UPDATE stream_resolutions SET is_cam = ?, last_checked = ? WHERE tmdb_id = ?')
+        .run(isCamInt, now, id.toString());
+    } else {
+      db.prepare('INSERT INTO stream_resolutions (tmdb_id, is_available, last_checked, is_cam) VALUES (?, ?, ?, ?)')
+        .run(id.toString(), 1, now, isCamInt);
+    }
+    
+    // Clear caches
+    for (const key of cache.keys()) {
+      if (key.startsWith('tmdb_movies') || key.startsWith('tmdb_upcoming') || key === 'tmdb_home') {
+        cache.delete(key);
+      }
+    }
+    
+    console.log(`[Quality Reporter] TMDB ${id} reported quality set is_cam to ${isCamInt}`);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[Quality Reporter Error]:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+let browserInstance = null;
+
+async function getBrowser() {
+  if (browserInstance && !browserInstance.connected) {
+    console.log('[Stream Resolver] Browser singleton is disconnected. Recreating...');
+    try {
+      await browserInstance.close().catch(() => {});
+    } catch (e) {}
+    browserInstance = null;
+  }
+
+  if (!browserInstance) {
+    try {
+      console.log('[Stream Resolver] Launching browser singleton...');
+      browserInstance = await puppeteer.launch({
+        headless: true,
+        args: [
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-blink-features=AutomationControlled',
+          '--window-size=1280,720',
+          '--disable-dev-shm-usage',
+          '--disable-gpu',
+          '--no-first-run',
+          '--no-zygote'
+        ]
+      });
+      
+      browserInstance.on('disconnected', () => {
+        console.log('[Stream Resolver] Browser disconnected event received.');
+        browserInstance = null;
+      });
+    } catch (e) {
+      console.error('[Stream Resolver] Puppeteer launch error:', e.message);
+      return null;
+    }
+  }
+  return browserInstance;
+}
+
+// Clean shutdown hooks
+process.on('SIGINT', async () => {
+  if (browserInstance) {
+    await browserInstance.close().catch(() => {});
+  }
+  process.exit(0);
+});
+process.on('SIGTERM', async () => {
+  if (browserInstance) {
+    await browserInstance.close().catch(() => {});
+  }
+  process.exit(0);
+});
+
+const streamCache = new Map();
+const subtitlesCache = new Map();
+const activeCompileJobs = new Map();
+
+// Periodically prune expired entries from all caches to prevent memory leaks
+setInterval(() => {
+  const now = Date.now();
+  
+  // 1. Prune liveVisitors (seen > 5 minutes ago)
+  const fiveMinutes = 5 * 60 * 1000;
+  for (const [id, data] of liveVisitors.entries()) {
+    if (now - data.lastSeen > fiveMinutes) {
+      liveVisitors.delete(id);
+    }
+  }
+
+  // 2. Prune cache (older than 10 minutes)
+  for (const [key, item] of cache.entries()) {
+    if (now - item.time >= CACHE_TIME) {
+      cache.delete(key);
+    }
+  }
+
+  // 3. Prune streamCache (older than 30 minutes)
+  for (const [key, item] of streamCache.entries()) {
+    if (now - item.timestamp >= 30 * 60 * 1000) {
+      streamCache.delete(key);
+    }
+  }
+
+  // 4. Prune subtitlesCache (older than 24 hours)
+  for (const [key, item] of subtitlesCache.entries()) {
+    if (now - item.timestamp >= 24 * 60 * 60 * 1000) {
+      subtitlesCache.delete(key);
+    }
+  }
+  
+  // 5. Prune imdbIdCache if it gets too large (> 1000 entries)
+  if (imdbIdCache.size > 1000) {
+    let count = 0;
+    for (const key of imdbIdCache.keys()) {
+      imdbIdCache.delete(key);
+      count++;
+      if (count >= 200) break;
+    }
+  }
+
+  // 6. Prune tmdbCache (older than 10 minutes)
+  for (const [key, item] of tmdbCache.entries()) {
+    if (now * 1000 - item.timestamp >= TMDB_CACHE_TTL) {
+      tmdbCache.delete(key);
+    }
+  }
+  
+  console.log(`[Cache Pruner] Cleaned up expired cache entries. Current sizes: liveVisitors=${liveVisitors.size}, cache=${cache.size}, streamCache=${streamCache.size}, subtitlesCache=${subtitlesCache.size}, imdbIdCache=${imdbIdCache.size}, tmdbCache=${tmdbCache.size}`);
+}, 5 * 60 * 1000); // Run every 5 minutes
+
+// HLS segment prefetching mechanism to prevent buffering on slow hosts
+const playlistSegments = new Map();
+const prefetchQueue = [];
+const activePrefetches = new Set();
+const activePrefetchControllers = new Map(); // maps segmentUrl -> AbortController
+let activePrefetchWorkers = 0;
+const MAX_PREFETCH_WORKERS = 5; // Capped to avoid host rate-limiting/blocking
+
+function addPlaylistSegments(playlistUrl, segmentUrls) {
+  if (playlistSegments.size > 20) {
+    const firstKey = playlistSegments.keys().next().value;
+    playlistSegments.delete(firstKey);
+  }
+  playlistSegments.set(playlistUrl, segmentUrls);
+}
+
+function getCachePath(segmentUrl) {
+  const isTiktok = segmentUrl.includes('tiktokcdn.com') || segmentUrl.includes('tos-alisg-avt-');
+  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok;
+  const segmentHash = crypto.createHash('md5').update(segmentUrl).digest('hex');
+  const ext = isTsSegment ? 'ts' : segmentUrl.includes('.aac') ? 'aac' : segmentUrl.includes('.m4s') ? 'm4s' : 'mp4';
+  return path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
+}
+
+function queuePrefetch(segmentUrl) {
+  const cachePath = getCachePath(segmentUrl);
+  if (fs.existsSync(cachePath)) return; // Already cached
+  if (prefetchQueue.includes(segmentUrl)) return; // Already queued
+  if (activePrefetches.has(segmentUrl)) return; // Already actively downloading
+
+  prefetchQueue.push(segmentUrl);
+  processPrefetchQueue();
+}
+
+async function processPrefetchQueue() {
+  if (activePrefetchWorkers >= MAX_PREFETCH_WORKERS) return;
+  if (prefetchQueue.length === 0) return;
+
+  const segmentUrl = prefetchQueue.shift();
+  const controller = new AbortController();
+  activePrefetchWorkers++;
+  activePrefetches.add(segmentUrl);
+  activePrefetchControllers.set(segmentUrl, controller);
+
+  try {
+    await prefetchSegment(segmentUrl, controller);
+  } catch (e) {
+    // ignore
+  } finally {
+    activePrefetches.delete(segmentUrl);
+    activePrefetchControllers.delete(segmentUrl);
+    activePrefetchWorkers--;
+    processPrefetchQueue();
+  }
+}
+
+const segmentReferers = new Map();
+function saveSegmentReferer(segUrl, ref) {
+  if (!ref) return;
+  if (segmentReferers.size > 2000) {
+    const firstKey = segmentReferers.keys().next().value;
+    segmentReferers.delete(firstKey);
+  }
+  segmentReferers.set(segUrl, ref);
+}
+
+async function prefetchSegment(segmentUrl, controller) {
+  const isTiktok = segmentUrl.includes('tiktokcdn.com') || segmentUrl.includes('tos-alisg-avt-');
+  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok;
+  const segmentHash = crypto.createHash('md5').update(segmentUrl).digest('hex');
+  const ext = isTsSegment ? 'ts' : segmentUrl.includes('.aac') ? 'aac' : segmentUrl.includes('.m4s') ? 'm4s' : 'mp4';
+  const cacheFilePath = path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
+
+  if (fs.existsSync(cacheFilePath)) return;
+
+  try {
+    const refererVal = segmentReferers.get(segmentUrl) || 'https://play.xpass.top/';
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      'Referer': refererVal
+    };
+
+    const response = await fetch(segmentUrl, { 
+      headers, 
+      agent: getAgent(segmentUrl), 
+      timeout: 10000,
+      signal: controller.signal
+    });
+    if (response.ok) {
+      const buffer = await response.buffer();
+      const contentLengthStr = response.headers.get('content-length');
+      const expectedLength = contentLengthStr ? parseInt(contentLengthStr, 10) : null;
+
+      if (expectedLength === null || buffer.length === expectedLength) {
+        const uniqueId = crypto.randomBytes(4).toString('hex');
+        const tempFilePath = `${cacheFilePath}.${uniqueId}.tmp`;
+        await fs.promises.writeFile(tempFilePath, buffer);
+        if (fs.existsSync(cacheFilePath)) {
+          await fs.promises.unlink(tempFilePath).catch(() => {});
+        } else {
+          await fs.promises.rename(tempFilePath, cacheFilePath);
+          console.log(`[HLS Prefetch] Cached next segment: ${segmentHash}`);
+        }
+      }
+    }
+  } catch (err) {
+    // ignore
+  }
+}
+
+function triggerBackgroundPrefetch(segmentUrl) {
+  let foundPlaylistUrl = null;
+  let segmentIndex = -1;
+
+  for (const [pUrl, segments] of playlistSegments.entries()) {
+    const idx = segments.indexOf(segmentUrl);
+    if (idx !== -1) {
+      foundPlaylistUrl = pUrl;
+      segmentIndex = idx;
+      break;
+    }
+  }
+
+  if (segmentIndex !== -1 && foundPlaylistUrl) {
+    const segments = playlistSegments.get(foundPlaylistUrl);
+    
+    // Clear any queued prefetches that are from the same host to avoid quality-change/seek congestion
+    try {
+      const currentUrlObj = new URL(segmentUrl);
+      const currentHost = currentUrlObj.host;
+      
+      for (let i = prefetchQueue.length - 1; i >= 0; i--) {
+        try {
+          const queuedUrlObj = new URL(prefetchQueue[i]);
+          if (queuedUrlObj.host === currentHost) {
+            prefetchQueue.splice(i, 1);
+          }
+        } catch (e) {
+          prefetchQueue.splice(i, 1);
+        }
+      }
+
+      // Abort any active prefetches for the same host to immediately free server bandwidth
+      for (const [activeUrl, ctrl] of activePrefetchControllers.entries()) {
+        try {
+          const activeUrlObj = new URL(activeUrl);
+          if (activeUrlObj.host === currentHost) {
+            console.log(`[HLS Prefetch] Aborting active prefetch due to seek/quality-change: ${activeUrl.substring(0, 60)}...`);
+            ctrl.abort();
+            activePrefetchControllers.delete(activeUrl);
+          }
+        } catch (e) {}
+      }
+    } catch (e) {}
+
+    const prefetchCount = 6; // Prefetch 6 segments ahead to buffer further ahead for smooth skips
+    for (let i = 1; i <= prefetchCount; i++) {
+      const nextIdx = segmentIndex + i;
+      if (nextIdx >= segments.length) break;
+      queuePrefetch(segments[nextIdx]);
+    }
+  }
+}
+
+// HLS Proxy to bypass CORS on third-party streams
+app.get('/api/hls-stream', async (req, res) => {
+  // Enforce Referer/Origin check to prevent hotlinking on other websites
+  const reqReferer = req.headers.referer || req.headers.referrer || '';
+  const reqOrigin = req.headers.origin || '';
+  const ip = req.ip || '';
+  
+  const isLocalIp = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+  const isAllowedReferer = reqReferer.startsWith('http://localhost') || reqReferer.startsWith('http://127.0.0.1') || reqReferer.includes('jfilms.net');
+  const isAllowedOrigin = reqOrigin.startsWith('http://localhost') || reqOrigin.startsWith('http://127.0.0.1') || reqOrigin.includes('jfilms.net');
+
+  if (reqReferer || reqOrigin) {
+    if ((reqReferer && !isAllowedReferer) || (reqOrigin && !isAllowedOrigin)) {
+      return res.status(403).send('Forbidden: Hotlinking is disabled');
+    }
+  }
+
+  let { url, referer } = req.query;
+  if (!url) {
+    return res.status(400).send('Missing url parameter');
+  }
+
+  // Support base64 encoded URLs to bypass Brave Shields/adblocker filters matching domain names in query parameters
+  if (url && !url.startsWith('http://') && !url.startsWith('https://')) {
+    try {
+      const decoded = Buffer.from(url, 'base64').toString('utf8');
+      if (decoded.startsWith('http://') || decoded.startsWith('https://')) {
+        url = decoded;
+      }
+    } catch (e) {
+      // Keep original url if base64 decoding fails
+    }
+  }
+
+  // Set CORS headers on every response
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', '*');
+
+  const isTiktok = url.includes('tiktokcdn.com') || url.includes('tos-alisg-avt-');
+  const isTsSegment = url.includes('.ts') || url.includes('seg.html') || url.includes('/seg/') || url.includes('enproxy') || isTiktok;
+  const isSegment = isTsSegment || url.includes('.aac') || url.includes('.mp4') || url.includes('.m4s') || url.includes('.woff') || url.includes('.woff2');
+
+  // Stream binary video/audio segments directly to client instead of redirecting.
+  // This avoids 302 redirect roundtrips and guarantees headers (Referer/CORS) bypass hotlink protection.
+  if (isSegment) {
+    const segmentHash = crypto.createHash('md5').update(url).digest('hex');
+    const ext = isTsSegment ? 'ts' : url.includes('.aac') ? 'aac' : url.includes('.m4s') ? 'm4s' : 'mp4';
+    const cacheFilePath = path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
+
+    if (fs.existsSync(cacheFilePath)) {
+      res.setHeader('Content-Type', ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'm4s' ? 'video/iso.segment' : 'video/mp4');
+      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+      res.sendFile(cacheFilePath);
+      res.on('finish', () => {
+        triggerBackgroundPrefetch(url);
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    const abortRequest = () => {
+      controller.abort();
+    };
+    req.on('close', abortRequest);
+
+    try {
+      const clientUA = req.headers['user-agent'] || 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+      const headers = {
+        'User-Agent': clientUA,
+        'Referer': referer || 'https://play.xpass.top/'
+      };
+
+      if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
+        headers['Referer'] = 'https://flixtor.to/';
+        headers['Origin'] = 'https://flixtor.to';
+      }
+
+      if (referer) {
+        saveSegmentReferer(url, referer);
+      }
+
+      const segmentResponse = await fetch(url, { 
+        headers, 
+        agent: getAgent(url), 
+        timeout: 10000,
+        signal: controller.signal
+      });
+      if (!segmentResponse.ok) {
+        return res.status(segmentResponse.status).send(`Failed to fetch segment: ${segmentResponse.statusText}`);
+      }
+
+      const contentType = ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'm4s' ? 'video/iso.segment' : 'video/mp4';
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+
+      // Create a clone of the response to save to cache in the background
+      const cloneResponse = segmentResponse.clone();
+
+      // Pipe the main stream to the browser response instantly
+      segmentResponse.body.pipe(res);
+      res.on('finish', () => {
+        triggerBackgroundPrefetch(url);
+      });
+
+      // Save the cloned stream to the cache file asynchronously
+      const uniqueId = crypto.randomBytes(4).toString('hex');
+      const tempFilePath = `${cacheFilePath}.${uniqueId}.tmp`;
+      const fileStream = fs.createWriteStream(tempFilePath);
+
+      cloneResponse.body.pipe(fileStream);
+
+      fileStream.on('finish', () => {
+        if (fs.existsSync(cacheFilePath)) {
+          try { fs.unlinkSync(tempFilePath); } catch (e) {}
+          return;
+        }
+        fs.rename(tempFilePath, cacheFilePath, (renameErr) => {
+          if (renameErr) {
+            console.error('[HLS Cache] Rename error:', renameErr.message);
+            try { fs.unlinkSync(tempFilePath); } catch (e) {}
+          } else {
+            console.log('[HLS Cache] Cache file created successfully:', segmentHash);
+          }
+        });
+      });
+
+      fileStream.on('error', (writeErr) => {
+        console.error('[HLS Cache] Write stream error:', writeErr.message);
+        try { fs.unlinkSync(tempFilePath); } catch (e) {}
+      });
+
+    } catch (e) {
+      if (e.name === 'AbortError') {
+        console.log(`[HLS Proxy] Client aborted segment request: ${segmentHash}`);
+        return;
+      }
+      console.error('[HLS Proxy] Segment fetch error:', e.message);
+      if (!res.headersSent) {
+        res.status(500).send(`Segment Proxy Error: ${e.message}`);
+      }
+    } finally {
+      req.off('close', abortRequest);
+    }
+    return;
+  }
+
+  // For M3U8 playlists: fetch, rewrite URLs to go through proxy, and return.
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s timeout
+
+  const abortRequest = () => controller.abort();
+  req.on('close', abortRequest);
+
+  try {
+    const clientUA = req.headers['user-agent'] || 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    const headers = {
+      'User-Agent': clientUA,
+      'Referer': referer || 'https://play.xpass.top/'
+    };
+
+    if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
+      headers['Referer'] = 'https://flixtor.to/';
+      headers['Origin'] = 'https://flixtor.to';
+    }
+
+    const response = await fetch(url, { 
+      headers,
+      signal: controller.signal,
+      timeout: 10000,
+      agent: getAgent(url)
+    });
+    if (!response.ok) {
+      if (response.body) response.body.resume();
+      return res.status(response.status).send(`Failed to fetch remote resource: ${response.statusText}`);
+    }
+
+    const contentType = response.headers.get('content-type') || '';
+
+    // If the server still returns a binary for a non-.m3u8/.txt/master/playlist URL, redirect it
+    if (!contentType.includes('mpegurl') && !contentType.includes('application/x-mpegURL') && !url.includes('.m3u8') && !url.includes('.txt') && !url.includes('master') && !url.includes('playlist')) {
+      if (response.body) response.body.resume();
+      return res.redirect(302, url);
+    }
+
+    let text = await response.text();
+    const parentUrl = new URL(url);
+
+    const lines = text.split('\n');
+    const segmentUrls = [];
+    const rewrittenLines = lines.map(line => {
+      const trimmed = line.trim();
+      if (!trimmed) return line;
+
+      if (trimmed.startsWith('#')) {
+        if (trimmed.includes('URI=')) {
+          return trimmed.replace(/URI="([^"]+)"/g, (match, p1) => {
+            const absoluteUri = new URL(p1, parentUrl).toString();
+            const encodedUri = Buffer.from(absoluteUri).toString('base64');
+            const proxyUrl = `/api/hls-stream?url=${encodeURIComponent(encodedUri)}` + (referer ? `&referer=${encodeURIComponent(referer)}` : '');
+            return `URI="${proxyUrl}"`;
+          });
+        }
+        return line;
+      }
+
+      const absoluteUrl = new URL(trimmed, parentUrl).toString();
+      const isTiktokUrl = absoluteUrl.includes('tiktokcdn.com') || absoluteUrl.includes('tos-alisg-avt-');
+      const isTsSegmentUrl = absoluteUrl.includes('.ts') || absoluteUrl.includes('seg.html') || absoluteUrl.includes('/seg/') || absoluteUrl.includes('enproxy') || isTiktokUrl;
+      const isSegmentUrl = isTsSegmentUrl || absoluteUrl.includes('.aac') || absoluteUrl.includes('.mp4') || absoluteUrl.includes('.m4s') || absoluteUrl.includes('.woff') || absoluteUrl.includes('.woff2');
+
+      if (isSegmentUrl) {
+        segmentUrls.push(absoluteUrl);
+        if (referer) {
+          saveSegmentReferer(absoluteUrl, referer);
+        }
+        
+        // TikTok CDN segments must be proxied to bypass Brave browser/privacy extension blocking,
+        // and to guarantee correct Content-Type (video/mp2t) and server prefetching.
+        const encodedUrl = Buffer.from(absoluteUrl).toString('base64');
+        return `/api/hls-stream?url=${encodeURIComponent(encodedUrl)}` + (referer ? `&referer=${encodeURIComponent(referer)}` : '');
+      } else {
+        const encodedUrl = Buffer.from(absoluteUrl).toString('base64');
+        return `/api/hls-stream?url=${encodeURIComponent(encodedUrl)}` + (referer ? `&referer=${encodeURIComponent(referer)}` : '');
+      }
+    });
+
+    if (segmentUrls.length > 0) {
+      addPlaylistSegments(url, segmentUrls);
+      console.log(`[HLS Proxy] Tracked playlist: ${url.substring(0, 60)}... with ${segmentUrls.length} segments`);
+    }
+
+    // Cache playlists briefly to avoid redundant manifest re-fetches
+    res.setHeader('Cache-Control', 'public, max-age=3');
+    res.setHeader('Content-Type', 'application/x-mpegURL');
+    res.send(rewrittenLines.join('\n'));
+
+  } catch (err) {
+    console.error('[HLS Proxy] Error:', err.message);
+    res.status(500).send(`HLS Proxy Error: ${err.message}`);
+  } finally {
+    clearTimeout(timeoutId);
+    req.off('close', abortRequest);
+  }
+});
+
+
+app.options('/api/hls-stream', (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.sendStatus(200);
+});
+
+const getCleanUrl = (urlStr) => {
+  try {
+    const parsed = new URL(urlStr);
+    parsed.searchParams.delete('startAt');
+    parsed.searchParams.delete('start');
+    parsed.searchParams.delete('time');
+    parsed.searchParams.delete('t');
+    return parsed.toString();
+  } catch (e) {
+    return urlStr;
+  }
+};
+
+const checkUrlIsCam = (m3u8Url) => {
+  if (!m3u8Url) return false;
+  const lowerUrl = m3u8Url.toLowerCase();
+  return lowerUrl.includes('/cam/') || lowerUrl.includes('_cam') || lowerUrl.includes('-cam') || lowerUrl.includes('camrip') || lowerUrl.includes('hdcam') || lowerUrl.includes('hdts') || lowerUrl.includes('tc-');
+};
+
+// Endpoint to resolve embed URL to direct HLS m3u8 stream
+app.get('/api/resolve-stream', async (req, res) => {
+  // Enforce Referer/Origin check to block unauthorized API scrapers and players
+  const referer = req.headers.referer || req.headers.referrer || '';
+  const origin = req.headers.origin || '';
+  const ip = req.ip || '';
+  
+  const isLocalIp = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+  const isAllowedReferer = referer.startsWith('http://localhost') || referer.startsWith('http://127.0.0.1') || referer.includes('jfilms.net');
+  const isAllowedOrigin = origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1') || origin.includes('jfilms.net');
+
+  if (referer || origin) {
+    if ((referer && !isAllowedReferer) || (origin && !isAllowedOrigin)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: API access denied' });
+    }
+  } else {
+    if (!isLocalIp) {
+      return res.status(403).json({ success: false, error: 'Forbidden: API access denied' });
+    }
+  }
+
+  const { url, refresh } = req.query;
+  if (!url) {
+    return res.status(400).json({ success: false, error: 'Missing url parameter' });
+  }
+
+  const cleanUrl = getCleanUrl(url);
+
+  let type = 'movie';
+  let id = null;
+  let season = 1;
+  let episode = 1;
+
+  if (cleanUrl.includes('/tv/')) {
+    type = 'tv';
+    const match = cleanUrl.match(/\/tv\/(\d+)\/(\d+)\/(\d+)/);
+    if (match) {
+      id = match[1];
+      season = match[2];
+      episode = match[3];
+    }
+  } else {
+    type = 'movie';
+    const match = cleanUrl.match(/\/movie\/(\d+)/);
+    if (match) {
+      id = match[1];
+    }
+  }
+
+  let isCamVal = null;
+  if (id) {
+    try {
+      const resStatus = db.prepare('SELECT is_cam FROM stream_resolutions WHERE tmdb_id = ?').get(id.toString());
+      if (resStatus && resStatus.is_cam !== null) {
+        isCamVal = resStatus.is_cam === 1;
+      }
+    } catch (e) {}
+  }
+
+  if (refresh === 'true') {
+    streamCache.delete(cleanUrl);
+    console.log(`[Stream Resolver] Cache bypass and eviction requested for URL: ${cleanUrl}`);
+  } else {
+    // Check cache
+    const cached = streamCache.get(cleanUrl);
+    if (cached && Date.now() - cached.timestamp < 30 * 60 * 1000) { // 30 mins TTL
+      console.log(`[Stream Resolver] Cache hit for URL: ${cleanUrl}`);
+      const finalIsCam = isCamVal !== null ? isCamVal : (checkUrlIsCam(cached.m3u8Url) ? true : undefined);
+      return res.json({ success: true, url: cached.m3u8Url, isCam: finalIsCam });
+    }
+  }
+
+  console.log(`[Stream Resolver] Resolving stream URL for: ${cleanUrl}`);
+
+  // LAYER 1: Fast direct XPass extraction
+  try {
+
+    if (id) {
+      console.log(`[Stream Resolver] Layer 1 (XPass Direct) attempting resolution for ID: ${id}`);
+      const xpassEmbedUrl = type === 'movie'
+        ? `https://play.xpass.top/e/movie/${id}`
+        : `https://play.xpass.top/e/tv/${id}/${season}/${episode}`;
+
+      const headers = {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'Referer': 'https://vidgod.net/'
+      };
+
+      let backupsFound = false;
+      let explicitErrorsFound = 0;
+      let totalBackupsParsed = 0;
+      const embedRes = await fetch(xpassEmbedUrl, { headers, timeout: 5000, agent: getAgent(xpassEmbedUrl) });
+      if (embedRes.ok) {
+        const html = await embedRes.text();
+        const backupsMatch = html.match(/var\s+backups\s*=\s*(\[.*?\])/);
+        if (backupsMatch) {
+          backupsFound = true;
+          const backups = JSON.parse(backupsMatch[1]);
+          // Sort backups to prioritize fast servers (VID, CF, Cloudflare, Fast) over slow ones (VIP, VRK, etc.)
+          backups.sort((a, b) => {
+            const nameA = (a.name || '').toLowerCase();
+            const nameB = (b.name || '').toLowerCase();
+            const isFastA = nameA.includes('vid') || nameA.includes('cf') || nameA.includes('cloudflare') || nameA.includes('fast');
+            const isFastB = nameB.includes('vid') || nameB.includes('cf') || nameB.includes('cloudflare') || nameB.includes('fast');
+            if (isFastA && !isFastB) return -1;
+            if (!isFastA && isFastB) return 1;
+            return 0;
+          });
+          for (const backup of backups) {
+            if (!backup.url) continue;
+            totalBackupsParsed++;
+            const playlistUrl = backup.url.startsWith('http') 
+              ? backup.url 
+              : `https://play.xpass.top${backup.url}`;
+
+            try {
+              const playRes = await fetch(playlistUrl, {
+                headers: { ...headers, 'Referer': xpassEmbedUrl },
+                timeout: 5000,
+                agent: getAgent(playlistUrl)
+              });
+              if (playRes.ok) {
+                const data = await playRes.json();
+                if (data?.playlist?.[0]?.sources) {
+                  const sources = data.playlist[0].sources;
+
+                  // Check if this backup explicitly returned an error page source
+                  const hasErrorFile = sources.some(s => s.file && s.file.includes('/video/error'));
+                  if (hasErrorFile) {
+                    explicitErrorsFound++;
+                    continue;
+                  }
+
+                  const validSource = sources.find(s => s.file && (s.file.includes('.m3u8') || s.file.includes('.mp4') || s.file.includes('.txt') || s.file.includes('master') || s.file.includes('playlist')));
+                  if (validSource?.file) {
+                    console.log(`[Stream Resolver] Layer 1 Success! Resolved stream URL via XPass: ${validSource.file}`);
+                    
+                    const subtitleTracks = data.playlist[0].tracks || [];
+                    if (id && subtitleTracks.length > 0) {
+                      const subCacheKey = type === 'tv' ? `tv_${id}_s${season}e${episode}` : `movie_${id}`;
+                      subtitlesCache.set(subCacheKey, { data: subtitleTracks, timestamp: Date.now() });
+                      console.log(`[Stream Resolver] Cached ${subtitleTracks.length} subtitle tracks for ${subCacheKey}`);
+                    }
+
+                    streamCache.set(cleanUrl, { m3u8Url: validSource.file, timestamp: Date.now() });
+                    
+                    // Update resolution status in DB to available
+                    updateResolutionStatus(id, true, validSource.file);
+                    if (type === 'tv') {
+                      updateResolutionStatus(`tv_${id}_s${season}e${episode}`, true, validSource.file);
+                    }
+
+                    const finalIsCam = isCamVal !== null ? isCamVal : (checkUrlIsCam(validSource.file) ? true : undefined);
+                    return res.json({ success: true, url: validSource.file, isCam: finalIsCam });
+                  }
+                }
+              }
+            } catch (err) {
+              console.log(`[Stream Resolver] Layer 1 backup ${backup.name} failed:`, err.message);
+            }
+          }
+        }
+      }
+
+      if (backupsFound && (explicitErrorsFound === totalBackupsParsed && totalBackupsParsed > 0)) {
+        console.log(`[Stream Resolver] Layer 1 found backups but all returned explicit errors. Failing fast.`);
+        if (type === 'tv') {
+          updateResolutionStatus(`tv_${id}_s${season}e${episode}`, false);
+        } else {
+          updateResolutionStatus(id, false);
+        }
+        return res.json({ success: false, error: 'No video sources available for this content.' });
+      }
+    }
+  } catch (err) {
+    console.log(`[Stream Resolver] Layer 1 Direct XPass failed, falling back to Puppeteer:`, err.message);
+  }
+
+  // LAYER 2: Puppeteer Crawler fallback
+  console.log(`[Stream Resolver] Layer 2 (Puppeteer Crawler) attempting resolution...`);
+  const browser = await getBrowser();
+  if (!browser) {
+    return res.status(500).json({ success: false, error: 'Browser instance not available' });
+  }
+
+  let page = null;
+  let m3u8Url = null;
+  let resolved = false;
+
+  try {
+    page = await browser.newPage();
+    await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+    
+    // Override page console functions to prevent anti-debugger getter redirection
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => false });
+      
+      const makeSafe = (arg) => {
+        if (typeof arg === 'object' && arg !== null) {
+          try {
+            if (arg.constructor && arg.constructor.name === 'HTMLImageElement') {
+              return '[HTMLImageElement]';
+            }
+            const safeObj = {};
+            for (const key in arg) {
+              const desc = Object.getOwnPropertyDescriptor(arg, key);
+              if (desc && desc.get) {
+                safeObj[key] = '[trap getter]';
+              } else {
+                safeObj[key] = arg[key];
+              }
+            }
+            return JSON.stringify(safeObj).slice(0, 200);
+          } catch (e) {
+            return '[unserializable object]';
+          }
+        }
+        return String(arg);
+      };
+
+      const wrapConsole = (method) => {
+        const orig = window.console[method];
+        if (orig) {
+          window.console[method] = function(...args) {
+            const safeArgs = args.map(makeSafe);
+            orig.apply(window.console, safeArgs);
+          };
+        }
+      };
+
+      ['log', 'warn', 'error', 'info', 'debug', 'table'].forEach(wrapConsole);
+      window.console.clear = () => {};
+    });
+
+    await page.setRequestInterception(true);
+
+    const checkRequest = (requestUrl) => {
+      const isM3U8 = requestUrl.includes('.m3u8') || (requestUrl.includes('.txt') && (requestUrl.includes('master') || requestUrl.includes('playlist')));
+      if (isM3U8 && !requestUrl.includes('subtitles') && !requestUrl.includes('caption')) {
+        m3u8Url = requestUrl;
+        resolved = true;
+      }
+    };
+
+    page.on('request', interceptedRequest => {
+      checkRequest(interceptedRequest.url());
+      interceptedRequest.continue();
+    });
+
+    page.on('response', response => {
+      checkRequest(response.url());
+    });
+
+    // Short-lived page load, resolved promise resolves as soon as we intercept the HLS request
+    page.goto(cleanUrl, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+
+    // Polling lookup for intercepted request
+    let checkAttempts = 0;
+    while (checkAttempts < 120 && !resolved) {
+      await new Promise(r => setTimeout(r, 100));
+      checkAttempts++;
+    }
+
+    if (m3u8Url) {
+      console.log(`[Stream Resolver] Successfully resolved stream: ${m3u8Url}`);
+      streamCache.set(cleanUrl, { m3u8Url, timestamp: Date.now() });
+      updateResolutionStatus(id, true, m3u8Url);
+      if (type === 'tv') {
+        updateResolutionStatus(`tv_${id}_s${season}e${episode}`, true, m3u8Url);
+      }
+      const finalIsCam = isCamVal !== null ? isCamVal : (checkUrlIsCam(m3u8Url) ? true : undefined);
+      res.json({ success: true, url: m3u8Url, isCam: finalIsCam });
+    } else {
+      console.error(`[Stream Resolver] Failed to resolve stream in time for URL: ${cleanUrl}`);
+      if (type === 'tv') {
+        updateResolutionStatus(`tv_${id}_s${season}e${episode}`, false);
+      } else {
+        updateResolutionStatus(id, false);
+      }
+      res.status(504).json({ success: false, error: 'Stream resolution timed out' });
+    }
+  } catch (err) {
+    console.error(`[Stream Resolver] Error resolving stream:`, err.message);
+    if (type === 'tv') {
+      updateResolutionStatus(`tv_${id}_s${season}e${episode}`, false);
+    } else {
+      updateResolutionStatus(id, false);
+    }
+    res.status(500).json({ success: false, error: err.message });
+  } finally {
+    if (page) {
+      await page.close().catch(() => {});
+    }
+  }
+});
+
 app.get('/api/source/:type/:id', authenticate, async (req, res) => {
+  // 1. Determine VIP status
+  let userIsVip = false;
+  if (req.user) {
+    try {
+      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+      userIsVip = !!(user && user.vip_expires_at && user.vip_expires_at > Math.floor(Date.now() / 1000));
+    } catch (e) {
+      console.error('[Source Auth Check] DB query error:', e.message);
+    }
+  }
+
+  // 2. Enforce Referer/Origin check to prevent direct scraper/bot enumeration
+  const referer = req.headers.referer || req.headers.referrer || '';
+  const origin = req.headers.origin || '';
+  const ip = req.ip || '';
+  
+  const isLocalIp = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+  const isAllowedReferer = referer.startsWith('http://localhost') || referer.startsWith('http://127.0.0.1') || referer.includes('jfilms.net');
+  const isAllowedOrigin = origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1') || origin.includes('jfilms.net');
+
+  if (referer || origin) {
+    if ((referer && !isAllowedReferer) || (origin && !isAllowedOrigin)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: API access denied' });
+    }
+  } else {
+    if (!isLocalIp) {
+      return res.status(403).json({ success: false, error: 'Forbidden: API access denied' });
+    }
+  }
+
+  // 3. Enforce VIP checks if the user is not a VIP
+  if (!userIsVip) {
+    // A. Check if the server is full
+    const activeVisitors = liveVisitors.size;
+    const totalSlots = parseInt(getSystemSetting('totalSlots', '100')) || 100;
+    const freeSlots = Math.max(0, totalSlots - activeVisitors);
+    const serverFullOverride = parseInt(getSystemSetting('serverFullOverride', '0')) === 1;
+    const serverFull = serverFullOverride || (freeSlots <= 0);
+
+    if (serverFull) {
+      return res.status(403).json({
+        success: false,
+        error: 'server_full',
+        message: 'All streaming slots are currently taken. VIP users can skip the wait and watch immediately.'
+      });
+    }
+
+    // B. Check if content is older than 6 months (movies) or episode is older than 3 months (TV episodes)
+    try {
+      const { type, id } = req.params;
+      const { season = 1, episode = 1 } = req.query;
+
+      if (type === 'tv') {
+        const seasonData = await fetchTMDB(`/tv/${id}/season/${season}`).catch(() => null);
+        let airDateStr = '';
+        if (seasonData && seasonData.episodes) {
+          const ep = seasonData.episodes.find(e => e.episode_number === parseInt(episode));
+          if (ep) {
+            airDateStr = ep.air_date || '';
+          }
+        }
+        if (airDateStr) {
+          const airDate = new Date(airDateStr);
+          const threeMonthsAgo = new Date();
+          threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+          if (airDate < threeMonthsAgo) {
+            return res.status(403).json({
+              success: false,
+              error: 'vip_only',
+              message: 'Episodes older than 3 months require VIP access to support server costs.'
+            });
+          }
+        } else {
+          // Fallback check on overall series first_air_date
+          const tmdbData = await fetchTMDB(`/tv/${id}`).catch(() => null);
+          const firstAir = tmdbData ? tmdbData.first_air_date : '';
+          if (firstAir) {
+            const airDate = new Date(firstAir);
+            const threeMonthsAgo = new Date();
+            threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+            if (airDate < threeMonthsAgo) {
+              return res.status(403).json({
+                success: false,
+                error: 'vip_only',
+                message: 'Episodes older than 3 months require VIP access to support server costs.'
+              });
+            }
+          }
+        }
+      } else {
+        // Movie
+        const tmdbData = await fetchTMDB(`/movie/${id}`, { append_to_response: 'credits,videos,release_dates' }).catch(() => null);
+        if (tmdbData) {
+          const dateStr = tmdbData.release_date || '';
+          if (dateStr) {
+            const releaseDate = new Date(dateStr);
+            const sixMonthsAgo = new Date();
+            sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+            if (releaseDate < sixMonthsAgo) {
+              return res.status(403).json({
+                success: false,
+                error: 'vip_only',
+                message: 'Content older than 6 months requires VIP access to support server costs.'
+              });
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.error('[Source Auth Check] TMDB check error:', e.message);
+    }
+  }
+
   try {
     const { type, id } = req.params;
     const { season = 1, episode = 1 } = req.query;
     
-    // Only JFilms Premium (previously backup)
-    const servers = [
-      { 
-        name: 'JFilms Premium', 
-        url: type === 'tv'
-          ? `https://vidgod.net/tv/${id}/${season}/${episode}`
-          : `https://vidgod.net/movie/${id}`
-      }
-    ];
+    const servers = [{ 
+      name: 'JFilms Premium', 
+      url: type === 'tv'
+        ? `https://vidgod.net/tv/${id}/${season}/${episode}`
+        : `https://vidgod.net/movie/${id}`,
+      embed: true
+    }];
     
-    res.json({ success: true, data: { file: servers[0].url, embed: true, servers: servers } });
-  } catch (err) { res.status(500).json({ success: false }); }
+    /*
+    try {
+      console.log(`[Source] Attempting Flixtor premium stream fetch for ${type} ${id}`);
+      const flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
+      if (flixtorId) {
+        const apiType = type === 'tv' ? 'e' : 'm';
+        const path = type === 'tv'
+          ? `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}/${season}/${episode}`
+          : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
+        const watchUrl = type === 'tv'
+          ? `${FLIXTOR}/watch/tv/${flixtorId}/season-${season}/episode-${episode}`
+          : `${FLIXTOR}/watch/movie/${flixtorId}/`;
+
+        const raw = await curlFetch(path, { 'Referer': watchUrl, 'User-Agent': req.headers['user-agent'] });
+        if (raw && !raw.includes('VIP Only') && !raw.includes('alert-info')) {
+          const decoded = decryptFlixtor(raw.trim());
+          const parsed = JSON.parse(decoded);
+          if (parsed && parsed.file) {
+            console.log(`[Source] Successfully resolved Flixtor Premium stream for ${type} ${id}: ${parsed.file}`);
+            const proxiedUrl = `/api/hls-stream?url=${encodeURIComponent(btoa(parsed.file))}`;
+            servers.unshift({
+              name: 'Flixtor Premium',
+              url: proxiedUrl,
+              embed: false
+            });
+          } else {
+            console.log(`[Source] Flixtor response did not contain stream URL`);
+          }
+        } else {
+          console.log(`[Source] Flixtor stream fetch blocked (VIP only/alert-info or empty)`);
+        }
+      }
+    } catch (flixtorErr) {
+      console.error(`[Source] Failed to resolve Flixtor stream fallback:`, flixtorErr.message);
+    }
+    */
+    
+    // Check if local downloaded file exists
+    const localDir = type === 'tv'
+      ? path.resolve(__dirname, 'uploads', 'tv', id, String(season), String(episode))
+      : path.resolve(__dirname, 'uploads', 'movies', id);
+    const localIndex = path.join(localDir, 'index.m3u8');
+    const localMp4 = path.join(localDir, 'index.mp4');
+    
+    let localPath = null;
+    if (fs.existsSync(localMp4)) {
+      localPath = type === 'tv'
+        ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
+        : `/uploads/movies/${id}/index.mp4`;
+    } else if (fs.existsSync(localIndex)) {
+      localPath = type === 'tv'
+        ? `/uploads/tv/${id}/${season}/${episode}/index.m3u8`
+        : `/uploads/movies/${id}/index.m3u8`;
+    }
+
+    if (localPath && req.query.fallback !== 'true') {
+      const jfilmsIdx = servers.findIndex(s => s.name === 'JFilms Premium');
+      if (jfilmsIdx !== -1) {
+        const jfilmsServer = servers[jfilmsIdx];
+        jfilmsServer.url = localPath;
+        jfilmsServer.embed = false;
+        
+        // Move to the front of the servers array to make it the default stream
+        servers.splice(jfilmsIdx, 1);
+        servers.unshift(jfilmsServer);
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        file: servers[0].url,
+        embed: servers[0].embed,
+        servers: servers,
+        tracks: []
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
+
+async function startCompilationJob(jobKey, type, id, season, episode, playlistUrl, localMp4, filename) {
+  activeCompileJobs.set(jobKey, { progress: 0, status: 'processing' });
+  
+  const tempDir = path.dirname(localMp4);
+  fs.mkdirSync(tempDir, { recursive: true });
+
+  try {
+    const ytdlpPath = fs.existsSync('/home/jayndsel/bin/yt-dlp') ? '/home/jayndsel/bin/yt-dlp' : 'yt-dlp';
+    const ffmpegPath = fs.existsSync('/home/jayndsel/bin/ffmpeg') ? '/home/jayndsel/bin/ffmpeg' : 'ffmpeg';
+
+    const isFlixtor = playlistUrl.includes('xcdn.to') || playlistUrl.includes('flixtor');
+    const referer = isFlixtor ? 'https://flixtor.to/' : 'https://play.xpass.top/';
+    const origin  = isFlixtor ? 'https://flixtor.to'  : 'https://play.xpass.top';
+
+    // Use the master m3u8 (if given a sub-playlist, yt-dlp still handles it)
+    const args = [
+      '--no-warnings',
+      '--no-playlist',
+      '-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
+      '--add-header', `Referer:${referer}`,
+      '--add-header', `Origin:${origin}`,
+      '--add-header', 'User-Agent:Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      '--ffmpeg-location', path.dirname(ffmpegPath),
+      '--merge-output-format', 'mp4',
+      '-o', localMp4,
+      '--newline',         // progress output per line
+      '--progress',
+      playlistUrl
+    ];
+
+    console.log(`[Job Manager] Starting yt-dlp download for ${jobKey}: ${playlistUrl.substring(0, 80)}`);
+
+    const ytdlp = execFile(ytdlpPath, args, { timeout: 1800000 });
+
+    ytdlp.stdout.on('data', (data) => {
+      const line = data.toString().trim();
+      // Parse yt-dlp progress: [download]  45.2% of ...
+      const pctMatch = line.match(/\[download\]\s+([\d.]+)%/);
+      if (pctMatch) {
+        const pct = Math.min(95, Math.round(parseFloat(pctMatch[1])));
+        activeCompileJobs.set(jobKey, { progress: pct, status: 'processing' });
+      }
+    });
+
+    ytdlp.stderr.on('data', (data) => {
+      const line = data.toString().trim();
+      if (line) console.log(`[yt-dlp] ${line.substring(0, 200)}`);
+    });
+
+    ytdlp.on('close', (code) => {
+      if (code !== 0) {
+        console.error(`[Job Manager] yt-dlp exited with code ${code} for ${jobKey}`);
+        activeCompileJobs.set(jobKey, { status: 'failed', error: `Download process failed (code ${code}). Please try again.` });
+        return;
+      }
+
+      if (!fs.existsSync(localMp4)) {
+        console.error(`[Job Manager] yt-dlp finished but output file missing for ${jobKey}`);
+        activeCompileJobs.set(jobKey, { status: 'failed', error: 'Output file not found after download.' });
+        return;
+      }
+
+      console.log(`[Job Manager] yt-dlp successfully downloaded ${jobKey} -> ${localMp4}`);
+      const downloadUrl = type === 'tv'
+        ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
+        : `/uploads/movies/${id}/index.mp4`;
+      activeCompileJobs.set(jobKey, { status: 'ready', url: downloadUrl });
+    });
+
+  } catch (err) {
+    console.error(`[Job Manager] Error starting yt-dlp for ${jobKey}:`, err.message);
+    activeCompileJobs.set(jobKey, { status: 'failed', error: err.message });
+  }
+}
+
+
+
+
+
 
 app.get('/api/download/:type/:id', authenticate, async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Login required' });
@@ -381,34 +3395,528 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
     return res.status(403).json({ error: 'VIP subscription required to download' });
   }
 
+  let clientDisconnected = false;
+  req.on('close', () => {
+    clientDisconnected = true;
+  });
+
+  const { type, id } = req.params;
+  const { season = 1, episode = 1 } = req.query;
+  const jobKey = type === 'tv' ? `tv_${id}_s${season}e${episode}` : `movie_${id}`;
+
   try {
-    const { type, id } = req.params;
-    const { season = 1, episode = 1 } = req.query;
+    // 1. Check if local compiled file already exists
+    const localDir = type === 'tv'
+      ? path.resolve(__dirname, 'uploads', 'tv', id, String(season), String(episode))
+      : path.resolve(__dirname, 'uploads', 'movies', id);
+    const localMp4 = path.join(localDir, 'index.mp4');
+
+    // Fetch TMDB title for download filename
+    const tmdbData = await fetchTMDB(`/${type}/${id}`).catch(() => null);
+    const title = tmdbData ? (tmdbData.title || tmdbData.name || 'video') : 'video';
+    const cleanTitle = title.replace(/[^a-zA-Z0-9\s-_]/g, '').trim() || 'video';
+    const filename = type === 'tv' ? `${cleanTitle}_S${season}E${episode}.mp4` : `${cleanTitle}.mp4`;
+
+    if (fs.existsSync(localMp4)) {
+      if (req.query.json === 'true') {
+        const localPath = type === 'tv'
+          ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
+          : `/uploads/movies/${id}/index.mp4`;
+        return res.json({ success: true, type: 'ready', url: localPath });
+      }
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Type', 'video/mp4');
+      return res.sendFile(localMp4);
+    }
+
+    // 2. Check if a compile job is already running
+    if (activeCompileJobs.has(jobKey)) {
+      const job = activeCompileJobs.get(jobKey);
+      if (job.status === 'processing') {
+        return res.json({ success: true, type: 'processing', progress: job.progress });
+      }
+      if (job.status === 'ready') {
+        return res.json({ success: true, type: 'ready', url: job.url });
+      }
+      if (job.status === 'failed') {
+        activeCompileJobs.delete(jobKey);
+        return res.json({ success: false, error: job.error || 'Compilation failed.' });
+      }
+    }
+
+    // A2. Try Flixtor first — they serve clean, direct MP4 downloads from cdn12.to
+    let flixtorStreamUrl = null;
+    try {
+      console.log(`[Download] Attempting Flixtor download source for ${type} ${id}`);
+      const flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
+      if (flixtorId) {
+        const apiType = type === 'tv' ? 'e' : 'm';
+        const flixtorPath = type === 'tv'
+          ? `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}/${season}/${episode}`
+          : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
+        const watchUrl = type === 'tv'
+          ? `${FLIXTOR}/watch/tv/${flixtorId}/season-${season}/episode-${episode}`
+          : `${FLIXTOR}/watch/movie/${flixtorId}/`;
+
+        const raw = await curlFetch(flixtorPath, { 'Referer': watchUrl, 'User-Agent': req.headers['user-agent'] || HEADERS_BASE['User-Agent'] });
+        if (raw && !raw.includes('VIP Only') && !raw.includes('alert-info')) {
+          const decoded = decryptFlixtor(raw.trim());
+          const parsed = JSON.parse(decoded);
+          
+          if (parsed && parsed.file) {
+            flixtorStreamUrl = parsed.file;
+            console.log(`[Download] Got Flixtor stream URL: ${flixtorStreamUrl.substring(0, 80)}...`);
+            
+            // Check if Flixtor returns a direct MP4 URL (ideal for downloads)
+            if (flixtorStreamUrl.includes('.mp4') && !flixtorStreamUrl.includes('.m3u8')) {
+              console.log(`[Download] Flixtor returned direct MP4 download URL`);
+              if (req.query.json === 'true') {
+                return res.json({ success: true, type: 'ready', url: flixtorStreamUrl });
+              }
+              return res.redirect(flixtorStreamUrl);
+            }
+          }
+        }
+      }
+    } catch (flixtorErr) {
+      console.error(`[Download] Flixtor download source failed:`, flixtorErr.message);
+    }
+
+    // B. Use Flixtor HLS stream if available (real video segments), otherwise resolve via VidGod
+    let m3u8Url = flixtorStreamUrl; // From step A2 — Flixtor's clean HLS stream
     
-    // Using a more reliable downloader portal
-    const downloadUrl = type === 'tv'
-      ? `https://vidlink.pro/download/tv/${id}/${season}/${episode}`
-      : `https://vidlink.pro/download/movie/${id}`;
+    if (!m3u8Url) {
+      const embedUrl = type === 'tv'
+        ? `https://vidgod.net/tv/${id}/${season}/${episode}`
+        : `https://vidgod.net/movie/${id}`;
+
+      const resolveUrl = `http://127.0.0.1:${PORT}/api/resolve-stream?url=${encodeURIComponent(embedUrl)}`;
+      const apiRes = await fetch(resolveUrl, {
+        headers: { 'Referer': 'https://jfilms.net' }
+      });
+      if (!apiRes.ok) throw new Error(`HTTP ${apiRes.status}`);
+      const data = await apiRes.json();
+      if (!data.success || !data.url) throw new Error(data.error || 'Failed to extract stream URL.');
+      m3u8Url = data.url;
+    }
+
+    // C. If direct file is already an MP4, bypass compile and return ready
+    if (m3u8Url.includes('.mp4')) {
+      if (req.query.json === 'true') {
+        return res.json({ success: true, type: 'ready', url: m3u8Url });
+      }
+      return res.redirect(m3u8Url);
+    }
+
+    // D. Fetch master playlist (needed to verify sub-playlist segments)
+    const isFlixtor = m3u8Url.includes('xcdn.to') || m3u8Url.includes('flixtor');
+    console.log(`[Download] Fetching master manifest (isFlixtor=${isFlixtor}): ${m3u8Url.substring(0, 120)}`);
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      'Referer': isFlixtor ? 'https://flixtor.to/' : 'https://play.xpass.top/',
+      'Origin': isFlixtor ? 'https://flixtor.to' : 'https://play.xpass.top'
+    };
     
-    res.json({ success: true, url: downloadUrl });
+    let masterText;
+    if (isFlixtor) {
+      // Flixtor CDN requires Cloudflare cookies — use curlFetch
+      masterText = await curlFetch(m3u8Url, { 'Referer': 'https://flixtor.to/', 'Origin': 'https://flixtor.to' });
+      if (!masterText || masterText.includes('<!DOCTYPE') || masterText.includes('<html')) {
+        throw new Error('Failed to fetch Flixtor master manifest (blocked by CDN)');
+      }
+    } else {
+      const masterRes = await fetch(m3u8Url, { headers });
+      if (!masterRes.ok) throw new Error(`Failed to fetch master manifest: ${masterRes.status}`);
+      masterText = await masterRes.text();
+    }
+    console.log(`[Download] Master manifest content:\n${masterText.substring(0, 1000)}`);
+    const parentUrl = new URL(m3u8Url);
+
+    // Find the highest quality sub-playlist
+    const lines = masterText.split('\n');
+    let playlistPath = '';
+    const isSubPlaylist = masterText.includes('#EXT-X-MEDIA-SEQUENCE') || masterText.includes('#EXT-X-TARGETDURATION');
+    
+    if (isSubPlaylist) {
+      playlistPath = m3u8Url;
+    } else {
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i].trim();
+        if (line && !line.startsWith('#') && line.includes('.m3u8')) {
+          playlistPath = line;
+          break;
+        }
+      }
+    }
+
+    if (!playlistPath) {
+      throw new Error('Could not find sub-playlist in master manifest');
+    }
+
+    const playlistUrl = isSubPlaylist ? playlistPath : new URL(playlistPath, parentUrl).toString();
+
+    // E. Launch compile job in background and return processing starting at 0%
+    if (req.query.json === 'true') {
+      startCompilationJob(jobKey, type, id, season, episode, playlistUrl, localMp4, filename);
+      return res.json({ success: true, type: 'processing', progress: 0 });
+    }
+
+    // F. Fallback for direct browser access - stream segments as TS concat
+    const playlistRes = await fetch(playlistUrl, { headers });
+    if (!playlistRes.ok) throw new Error(`Failed to fetch quality playlist: ${playlistRes.status}`);
+    const playlistText = await playlistRes.text();
+    
+    const playlistLines = playlistText.split('\n');
+    const segmentUrls = [];
+
+    playlistLines.forEach(line => {
+      const trimmed = line.trim();
+      if (trimmed && !trimmed.startsWith('#')) {
+        const absoluteUrl = new URL(trimmed, new URL(playlistUrl)).toString();
+        segmentUrls.push(absoluteUrl);
+      }
+    });
+
+    if (segmentUrls.length === 0) {
+      throw new Error('No video segments found in sub-playlist');
+    }
+
+    console.log(`[VIP Downloader] Starting direct stream download for ${cleanTitle}: ${segmentUrls.length} segments.`);
+
+    // Set download headers
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Type', 'video/mp4');
+
+    // Helper to download segment with retry
+    const downloadSegment = async (url, retryCount = 3) => {
+      for (let attempt = 1; attempt <= retryCount; attempt++) {
+        try {
+          const sRes = await fetch(url, { headers, timeout: 20000 });
+          if (sRes.ok) {
+            return await sRes.buffer();
+          }
+          throw new Error(`Status ${sRes.status}`);
+        } catch (err) {
+          if (attempt === retryCount) throw err;
+          await new Promise(r => setTimeout(r, 1000 * attempt));
+        }
+      }
+    };
+
+    // Concurrently stream segments to client using a sliding window to boost download speed
+    const CONCURRENCY = 6;
+    const MAX_WINDOW = 24; // Limit memory usage by pre-fetching at most 24 segments ahead
+    const segments = new Array(segmentUrls.length);
+    const downloadStatus = new Array(segmentUrls.length).fill('pending');
+    let nextWriteIndex = 0;
+
+    const runWorker = async () => {
+      while (nextWriteIndex < segmentUrls.length) {
+        if (clientDisconnected) break;
+
+        let targetIndex = -1;
+        // Search inside the sliding window for a pending segment
+        for (let j = nextWriteIndex; j < Math.min(nextWriteIndex + MAX_WINDOW, segmentUrls.length); j++) {
+          if (downloadStatus[j] === 'pending') {
+            downloadStatus[j] = 'downloading';
+            targetIndex = j;
+            break;
+          }
+        }
+
+        if (targetIndex === -1) {
+          // Window is full of downloading or completed segments. Wait and check again.
+          await new Promise(r => setTimeout(r, 50));
+          continue;
+        }
+
+        try {
+          const buffer = await downloadSegment(segmentUrls[targetIndex]);
+          segments[targetIndex] = buffer;
+          downloadStatus[targetIndex] = 'done';
+        } catch (err) {
+          console.error(`[VIP Downloader] Failed to fetch segment ${targetIndex}: ${err.message}`);
+          downloadStatus[targetIndex] = 'failed';
+        }
+
+        // Write as many sequential finished segments as possible in strict order
+        while (nextWriteIndex < segmentUrls.length && (downloadStatus[nextWriteIndex] === 'done' || downloadStatus[nextWriteIndex] === 'failed')) {
+          if (segments[nextWriteIndex]) {
+            res.write(segments[nextWriteIndex]);
+            segments[nextWriteIndex] = null; // Free memory immediately
+          }
+          nextWriteIndex++;
+        }
+      }
+    };
+
+    // Run workers in parallel
+    const workers = [];
+    for (let w = 0; w < CONCURRENCY; w++) {
+      workers.push(runWorker());
+    }
+    await Promise.all(workers);
+
+    res.end();
   } catch (err) {
-    res.status(500).json({ error: 'Failed to generate download link' });
+    console.error('Download error:', err.message, err.stack);
+    if (!res.headersSent) {
+      res.status(500).json({ error: `Download failed: ${err.message}` });
+    }
   }
 });
+
+// Subtitle proxy – serves VTT files through our server to avoid CORS issues
+app.get('/api/subtitle-loader', async (req, res) => {
+  try {
+    const { url } = req.query;
+    if (!url) return res.status(400).json({ error: 'Missing url param' });
+
+    const headers = { 'User-Agent': 'Mozilla/5.0' };
+    if (url.includes('flixtor.to')) {
+      headers['Referer'] = 'https://flixtor.to/';
+    } else {
+      headers['Referer'] = 'https://vidsrc.me/';
+    }
+
+    const resp = await fetch(url, {
+      headers,
+      timeout: 10000,
+      agent: getAgent(url)
+    });
+    if (!resp.ok) return res.status(resp.status).json({ error: 'Subtitle not found' });
+    const text = await resp.text();
+    res.set({
+      'Content-Type': 'text/vtt',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'public, max-age=86400'
+    });
+    return res.send(text);
+  } catch (err) {
+    console.error('[Subtitle Proxy] Error:', err);
+    return res.status(500).json({ error: 'Subtitle proxy error', details: err.message });
+  }
+});
+
+const imdbIdCache = new Map();
+
+async function getImdbId(type, tmdbId) {
+  const cacheKey = `${type}_${tmdbId}`;
+  if (imdbIdCache.has(cacheKey)) {
+    return imdbIdCache.get(cacheKey);
+  }
+
+  const apiKey = '2dca580c2a14b55200e784d157207b4d';
+  try {
+    if (type === 'tv') {
+      const url = `https://api.themoviedb.org/3/tv/${tmdbId}/external_ids?api_key=${apiKey}`;
+      const res = await fetch(url, { timeout: 10000, agent: getAgent(url) });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.imdb_id) {
+          imdbIdCache.set(cacheKey, data.imdb_id);
+          return data.imdb_id;
+        }
+      }
+    } else {
+      const url = `https://api.themoviedb.org/3/movie/${tmdbId}?api_key=${apiKey}`;
+      const res = await fetch(url, { timeout: 10000, agent: getAgent(url) });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.imdb_id) {
+          imdbIdCache.set(cacheKey, data.imdb_id);
+          return data.imdb_id;
+        }
+      }
+    }
+  } catch (err) {
+    console.error(`[TMDB IMDB ID Fetch Error]:`, err.message);
+  }
+  return null;
+}
 
 app.get('/api/subtitles/:type/:id', async (req, res) => {
   try {
     const { type, id } = req.params;
     const { season = 1, episode = 1 } = req.query;
-    
-    // We'll use a robust subtitle proxy approach
-    // Most movies have English subtitles at this known pattern
-    const subtitles = [
-      { language: 'English', url: `https://vidsrc.me/subtitles/${id}.vtt`, langCode: 'en' },
-      { language: 'Spanish', url: `https://vidsrc.me/subtitles/${id}/es.vtt`, langCode: 'es' },
-      { language: 'French', url: `https://vidsrc.me/subtitles/${id}/fr.vtt`, langCode: 'fr' }
-    ];
-    
+
+    const subCacheKey = type === 'tv' ? `tv_${id}_s${season}e${episode}` : `movie_${id}`;
+    const cachedSubsObj = subtitlesCache.get(subCacheKey);
+    if (cachedSubsObj && Date.now() - cachedSubsObj.timestamp < 24 * 60 * 60 * 1000) {
+      const cachedSubs = cachedSubsObj.data || [];
+      console.log(`[Subtitles] Serving cached subtitles (count: ${cachedSubs.length}) for ${subCacheKey}`);
+      const mapped = cachedSubs.map(s => {
+        const decodedFile = decodeURIComponent(s.file);
+        const fileUrl = decodedFile.startsWith('http') ? decodedFile : `https://play.xpass.top${decodedFile}`;
+        return {
+          language: s.label || s.language,
+          url: `/api/subtitle-loader?url=${encodeURIComponent(fileUrl)}`,
+          langCode: s.srclang || s.language?.substring(0, 2).toLowerCase() || 'en'
+        };
+      });
+      return res.json({ success: true, subtitles: mapped });
+    }
+
+    // Try fetching from Flixtor first
+    try {
+      console.log(`[Subtitles] Attempting Flixtor subtitle fetch for ${type} ${id}`);
+      const flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
+      if (flixtorId) {
+        const apiType = type === 'tv' ? 'e' : 'm';
+        const path = type === 'tv'
+          ? `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}/${season}/${episode}`
+          : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
+        const watchUrl = type === 'tv'
+          ? `${FLIXTOR}/watch/tv/${flixtorId}/season-${season}/episode-${episode}`
+          : `${FLIXTOR}/watch/movie/${flixtorId}/`;
+
+        console.log(`[Subtitles] Querying Flixtor AJAX: ${path}`);
+        const raw = await curlFetch(path, { 'Referer': watchUrl, 'User-Agent': req.headers['user-agent'] });
+        
+        if (raw && !raw.includes('VIP Only') && !raw.includes('alert-info')) {
+          const decoded = decryptFlixtor(raw.trim());
+          const parsed = JSON.parse(decoded);
+          
+          if (parsed && parsed.tracks && Array.isArray(parsed.tracks)) {
+            const subtitleTracks = parsed.tracks.filter(t => t.kind === 'captions' && t.file);
+            if (subtitleTracks.length > 0) {
+              const langMap = {
+                english: 'en', spanish: 'es', french: 'fr', german: 'de', italian: 'it',
+                portuguese: 'pt', russian: 'ru', arabic: 'ar', chinese: 'zh', japanese: 'ja',
+                korean: 'ko', turkish: 'tr', vietnamese: 'vi', swedish: 'sv', danish: 'da',
+                finnish: 'fi', dutch: 'nl', polish: 'pl', indonesian: 'id', filipino: 'tl',
+                bengali: 'bn', urdu: 'ur', malay: 'ms', hindi: 'hi', thai: 'th'
+              };
+              
+              const mapped = subtitleTracks.map(s => {
+                const fullUrl = s.file.startsWith('http') ? s.file : `https://flixtor.to${s.file}`;
+                const languageLower = (s.label || 'english').toLowerCase();
+                const cleanLang = languageLower.replace(/\s*\(.*\)/, '').trim();
+                return {
+                  language: s.label,
+                  url: `/api/subtitle-loader?url=${encodeURIComponent(fullUrl)}`,
+                  langCode: langMap[cleanLang] || cleanLang.substring(0, 2)
+                };
+              });
+
+              // Cache them for fast access next time
+              const forCache = mapped.map(m => ({
+                label: m.language,
+                file: m.url.replace('/api/subtitle-loader?url=', ''),
+                srclang: m.langCode
+              }));
+              subtitlesCache.set(subCacheKey, { data: forCache, timestamp: Date.now() });
+              console.log(`[Subtitles] Successfully resolved and cached ${mapped.length} subtitles for ${subCacheKey} from Flixtor`);
+              return res.json({ success: true, subtitles: mapped });
+            }
+          }
+        } else {
+          console.log(`[Subtitles] Flixtor AJAX response blocked or invalid (VIP only/alert-info)`);
+        }
+      } else {
+        console.log(`[Subtitles] TMDB ID ${id} not mapped to any Flixtor ID`);
+      }
+    } catch (flixtorErr) {
+      console.error(`[Subtitles] Failed to fetch from Flixtor:`, flixtorErr.message);
+    }
+
+    // Try fetching from sub.1x2.space API first (direct TMDB mapping, high quality)
+    try {
+      const subApiUrl = type === 'tv'
+        ? `https://sub.1x2.space/api/tv/${id}/${season}/${episode}`
+        : `https://sub.1x2.space/api/movie/${id}`;
+
+      console.log(`[Subtitles] Fetching from sub.1x2.space: ${subApiUrl}`);
+      const apiRes = await fetch(subApiUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        timeout: 5000,
+        agent: getAgent(subApiUrl)
+      });
+
+      if (apiRes.ok) {
+        const data = await apiRes.json();
+        if (Array.isArray(data)) {
+          const cached = data.filter(s => s.status === 'cached' && s.url);
+          if (cached.length > 0) {
+            const langMap = {
+              english: 'en', spanish: 'es', french: 'fr', german: 'de', italian: 'it',
+              portuguese: 'pt', russian: 'ru', arabic: 'ar', chinese: 'zh', japanese: 'ja',
+              korean: 'ko', turkish: 'tr', vietnamese: 'vi', swedish: 'sv', danish: 'da',
+              finnish: 'fi', dutch: 'nl', polish: 'pl', indonesian: 'id', filipino: 'tl',
+              bengali: 'bn', urdu: 'ur', malay: 'ms', hindi: 'hi', thai: 'th'
+            };
+            const mapped = cached.map(s => {
+              const fullUrl = s.url.startsWith('http') ? s.url : `https://sub.1x2.space${s.url}`;
+              const languageLower = (s.language || s.label || 'english').toLowerCase();
+              return {
+                language: s.label || s.language,
+                url: `/api/subtitle-loader?url=${encodeURIComponent(fullUrl)}`,
+                langCode: langMap[languageLower] || languageLower.substring(0, 2)
+              };
+            });
+
+            // Cache them for fast access next time
+            const forCache = mapped.map(m => ({
+              label: m.language,
+              file: m.url.replace('/api/subtitle-loader?url=', ''),
+              srclang: m.langCode
+            }));
+            subtitlesCache.set(subCacheKey, { data: forCache, timestamp: Date.now() });
+            console.log(`[Subtitles] Successfully resolved and cached ${mapped.length} subtitles for ${subCacheKey} from sub.1x2.space`);
+            return res.json({ success: true, subtitles: mapped });
+          }
+        }
+      }
+    } catch (apiErr) {
+      console.error(`[Subtitles] Failed to fetch from sub.1x2.space:`, apiErr.message);
+    }
+
+    const imdbId = await getImdbId(type, id);
+    const lookupId = imdbId || id;
+
+    // Candidate subtitle sources on vidsrc.me
+    const candidates = [];
+    if (type === 'tv') {
+      candidates.push(
+        { language: 'English', remote: `https://vidsrc.me/subtitles/${lookupId}/${season}/${episode}.vtt`, langCode: 'en' },
+        { language: 'English Alt', remote: `https://vidsrc.me/subtitles/${lookupId}-${season}-${episode}.vtt`, langCode: 'en-alt' },
+        { language: 'Spanish', remote: `https://vidsrc.me/subtitles/${lookupId}/${season}/${episode}/es.vtt`, langCode: 'es' },
+        { language: 'Spanish Alt', remote: `https://vidsrc.me/subtitles/${lookupId}-${season}-${episode}-es.vtt`, langCode: 'es-alt' }
+      );
+    } else {
+      candidates.push(
+        { language: 'English', remote: `https://vidsrc.me/subtitles/${lookupId}.vtt`, langCode: 'en' },
+        { language: 'Spanish', remote: `https://vidsrc.me/subtitles/${lookupId}/es.vtt`, langCode: 'es' },
+        { language: 'Spanish Alt', remote: `https://vidsrc.me/subtitles/${lookupId}-es.vtt`, langCode: 'es-alt' },
+        { language: 'French',  remote: `https://vidsrc.me/subtitles/${lookupId}/fr.vtt`, langCode: 'fr' },
+        { language: 'French Alt',  remote: `https://vidsrc.me/subtitles/${lookupId}-fr.vtt`, langCode: 'fr-alt' }
+      );
+    }
+
+    // Check which subtitles actually exist (HEAD requests in parallel)
+    const checks = await Promise.allSettled(
+      candidates.map(async (c) => {
+        const r = await fetch(c.remote, { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://vidsrc.me/' }, timeout: 5000, agent: getAgent(c.remote) });
+        return { ...c, ok: r.ok };
+      })
+    );
+
+    const subtitles = checks
+      .filter(r => r.status === 'fulfilled' && r.value.ok)
+      .map(r => ({
+        language: r.value.language,
+        // Route through our proxy so the browser never hits vidsrc.me directly
+        url: `/api/subtitle-loader?url=${encodeURIComponent(r.value.remote)}`,
+        langCode: r.value.langCode
+      }));
+
+    const forCache = subtitles.map(m => ({
+      label: m.language,
+      file: m.url.replace('/api/subtitle-loader?url=', ''),
+      srclang: m.langCode
+    }));
+    subtitlesCache.set(subCacheKey, { data: forCache, timestamp: Date.now() });
+
     res.json({ success: true, subtitles });
   } catch (err) {
     res.json({ success: true, subtitles: [] });
@@ -440,7 +3948,8 @@ app.get('/api/comments/:type/:id', (req, res) => {
 app.post('/api/comments/:type/:id', authenticate, (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Login required' });
   const { text, reaction } = req.body;
-  db.prepare('INSERT INTO comments (content_id, content_type, user_id, text, reaction) VALUES (?, ?, ?, ?, ?)').run(req.params.id, req.params.type, req.user.id, text, reaction);
+  const safeText = escapeHtml(text).substring(0, 1000); // Sanitize and limit size
+  db.prepare('INSERT INTO comments (content_id, content_type, user_id, text, reaction) VALUES (?, ?, ?, ?, ?)').run(req.params.id, req.params.type, req.user.id, safeText, reaction);
   res.json({ success: true });
 });
 
@@ -453,26 +3962,37 @@ app.get('/api/watchlist/check/:type/:id', authenticate, (req, res) => {
 app.post('/api/watchlist/add', authenticate, (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Login required' });
   const { contentId, contentType, title, poster, year } = req.body;
-  db.prepare('INSERT INTO watchlist (user_id, content_id, content_type, title, poster, year) VALUES (?, ?, ?, ?, ?, ?)').run(req.user.id, contentId, contentType, title, poster, year);
-  res.json({ success: true });
+  const existing = db.prepare('SELECT id FROM watchlist WHERE user_id = ? AND content_id = ? AND content_type = ?').get(req.user.id, contentId, contentType);
+  if (existing) {
+    db.prepare('DELETE FROM watchlist WHERE id = ?').run(existing.id);
+    res.json({ success: true, added: false });
+  } else {
+    db.prepare('INSERT INTO watchlist (user_id, content_id, content_type, title, poster, year) VALUES (?, ?, ?, ?, ?, ?)').run(req.user.id, contentId, contentType, title, poster, year);
+    res.json({ success: true, added: true });
+  }
 });
 
 app.post('/api/history/update', authenticate, (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Login required' });
-  const { contentId, contentType, title, poster, backdrop, year, progress, duration, season, episode } = req.body;
+  const { contentId, contentType, title, poster, backdrop, year, progress, duration, season, episode, category = 'general' } = req.body;
   const existing = db.prepare('SELECT id FROM history WHERE user_id = ? AND content_id = ?' + (contentType === 'tv' ? ' AND season = ? AND episode = ?' : '')).get(req.user.id, contentId, ...(contentType === 'tv' ? [season, episode] : []));
   if (existing) {
-    db.prepare('UPDATE history SET progress = ?, timestamp = (unixepoch()) WHERE id = ?').run(progress, existing.id);
+    db.prepare('UPDATE history SET progress = ?, timestamp = (unixepoch()), category = ? WHERE id = ?').run(progress, category, existing.id);
   } else {
-    db.prepare('INSERT INTO history (user_id, content_id, content_type, title, poster, backdrop, year, progress, duration, season, episode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(req.user.id, contentId, contentType, title, poster, backdrop || '', year, progress, duration, season, episode);
+    db.prepare('INSERT INTO history (user_id, content_id, content_type, title, poster, backdrop, year, progress, duration, season, episode, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(req.user.id, contentId, contentType, title, poster, backdrop || '', year, progress, duration, season, episode, category);
   }
   res.json({ success: true });
 });
 
 app.post('/api/history/clear', authenticate, (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Login required' });
+  const { category } = req.body || {};
   try {
-    db.prepare('DELETE FROM history WHERE user_id = ?').run(req.user.id);
+    if (category) {
+      db.prepare('DELETE FROM history WHERE user_id = ? AND category = ?').run(req.user.id, category);
+    } else {
+      db.prepare('DELETE FROM history WHERE user_id = ?').run(req.user.id);
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -500,6 +4020,42 @@ app.get('/api/history/continue', authenticate, (req, res) => {
   }
 });
 
+app.get('/api/history/all', authenticate, (req, res) => {
+  if (!req.user) return res.json({ success: true, items: [] });
+  try {
+    const items = db.prepare('SELECT * FROM history WHERE user_id = ? ORDER BY timestamp DESC').all(req.user.id);
+    res.json({ success: true, items });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/history/progress/:contentType/:contentId', authenticate, (req, res) => {
+  if (!req.user) return res.status(401).json({ error: 'Login required' });
+  const { contentType, contentId } = req.params;
+  const season = req.query.season ? parseInt(req.query.season) : null;
+  const episode = req.query.episode ? parseInt(req.query.episode) : null;
+
+  try {
+    let query = 'SELECT progress, duration FROM history WHERE user_id = ? AND content_id = ? AND content_type = ?';
+    const params = [req.user.id, contentId, contentType];
+
+    if (contentType === 'tv') {
+      query += ' AND season = ? AND episode = ?';
+      params.push(season || 1, episode || 1);
+    }
+
+    const row = db.prepare(query).get(...params);
+    if (row) {
+      res.json({ success: true, progress: row.progress, duration: row.duration });
+    } else {
+      res.json({ success: true, progress: 0, duration: 0 });
+    }
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.get('/api/watchlist', authenticate, (req, res) => {
   if (!req.user) return res.json({ success: true, items: [] });
   try {
@@ -510,12 +4066,44 @@ app.get('/api/watchlist', authenticate, (req, res) => {
   }
 });
 
-app.get('/api/status', (req, res) => res.json({ success: true, status: 'online', visitors: liveVisitors.size }));
+app.get('/api/status', (req, res) => {
+  const activeVisitors = liveVisitors.size;
+  const totalSlots = parseInt(getSystemSetting('totalSlots', '100')) || 100;
+  const freeSlots = Math.max(0, totalSlots - activeVisitors);
+  const serverFullOverride = parseInt(getSystemSetting('serverFullOverride', '0')) === 1;
+  const serverFull = serverFullOverride || (freeSlots <= 0);
+  const announcementText = getSystemSetting('announcementText', 'Welcome to JFilms.net!');
+  const announcementActive = parseInt(getSystemSetting('announcementActive', '0')) === 1;
+  
+  res.json({ 
+    success: true, 
+    status: 'online', 
+    visitors: activeVisitors,
+    freeSlots,
+    totalSlots,
+    serverFull,
+    announcementText,
+    announcementActive
+  });
+});
+
 
 app.post('/api/heartbeat', (req, res) => {
   const userAgent = req.headers['user-agent'] || '';
   const ip = req.ip || 'unknown';
-  const visitorId = crypto.createHash('md5').update(ip + userAgent).digest('hex');
+  
+  // Filter out bots and search engine crawlers
+  const ua = userAgent.toLowerCase();
+  const isBot = /bot|google|baidu|bing|msn|duckduckgo|teoma|slurp|yandex|crawling|spider|robot|lighthouse|headless|curl|wget|python|node-fetch|axios|postman/i.test(ua);
+  if (isBot) {
+    return res.json({ success: true, message: 'Ignored bot heartbeat' });
+  }
+
+  // Use client-provided visitor UUID or fallback to IP+UA MD5 hash
+  let visitorId = req.body.visitorId;
+  if (!visitorId || typeof visitorId !== 'string' || visitorId.length < 10) {
+    visitorId = crypto.createHash('md5').update(ip + userAgent).digest('hex');
+  }
   
   // Parse user agent for device, browser, OS
   let device = 'Desktop';
@@ -561,6 +4149,13 @@ app.post('/api/heartbeat', (req, res) => {
     }
   }
   
+  const country = req.headers['cf-ipcountry'] || null;
+  const email = req.body.email || 'Guest';
+  const resolution = req.body.resolution || 'Unknown';
+  const connectionType = req.body.connectionType || 'unknown';
+  const sessionStart = req.body.sessionStart || Date.now();
+  const watchTitle = req.body.watchTitle || '';
+
   liveVisitors.set(visitorId, {
     lastSeen: Date.now(),
     ip,
@@ -569,7 +4164,13 @@ app.post('/api/heartbeat', (req, res) => {
     browser,
     os,
     path: req.body.path || req.headers.referer?.split('/').pop() || '/',
-    referrer: req.headers.referer || ''
+    referrer: req.headers.referer || '',
+    country,
+    email,
+    resolution,
+    connectionType,
+    sessionStart,
+    watchTitle
   });
   
   res.json({ success: true });
@@ -585,16 +4186,23 @@ const isAdmin = (req, res, next) => {
   next();
 };
 
+let cookieRefresherState = {
+  status: 'idle',
+  logs: [],
+  lastResult: null,
+  pid: null
+};
+
 app.get('/api/admin/stats', authenticate, isAdmin, (req, res) => {
   const totalUsers = db.prepare('SELECT COUNT(*) as count FROM users').get().count;
   const vipUsers = db.prepare('SELECT COUNT(*) as count FROM users WHERE vip_expires_at > ?').get(Math.floor(Date.now() / 1000)).count;
   const recentSignups = db.prepare('SELECT COUNT(*) as count FROM users WHERE created_at > ?').get(Math.floor(Date.now() / 1000) - 86400).count;
   const activeVisitors = liveVisitors.size;
   
-  // Server slot management (simple implementation)
-  const totalSlots = 100;
-  const freeSlots = totalSlots - activeVisitors;
-  const serverFull = freeSlots <= 0;
+  const totalSlots = parseInt(getSystemSetting('totalSlots', '100')) || 100;
+  const freeSlots = Math.max(0, totalSlots - activeVisitors);
+  const serverFullOverride = parseInt(getSystemSetting('serverFullOverride', '0')) === 1;
+  const serverFull = serverFullOverride || (freeSlots <= 0);
   
   res.json({
     activeVisitors,
@@ -603,7 +4211,8 @@ app.get('/api/admin/stats', authenticate, isAdmin, (req, res) => {
     recentSignups,
     serverFull,
     freeSlots,
-    totalSlots
+    totalSlots,
+    serverFullOverride
   });
 });
 
@@ -629,43 +4238,525 @@ app.get('/api/admin/visitors', authenticate, isAdmin, (req, res) => {
     device: data.device || 'Unknown',
     browser: data.browser || 'Unknown',
     os: data.os || 'Unknown',
-    referrer: data.referrer || 'Direct'
+    referrer: data.referrer || 'Direct',
+    email: data.email || 'Guest',
+    country: data.country || null,
+    resolution: data.resolution || 'Unknown',
+    connectionType: data.connectionType || 'unknown',
+    sessionStart: data.sessionStart || data.lastSeen,
+    watchTitle: data.watchTitle || ''
   }));
   res.json({ visitors });
 });
 
 app.get('/api/admin/activity', authenticate, isAdmin, (req, res) => {
-  // Simple activity log - in production you'd store this in a database
-  const activity = [
-    { type: 'server', detail: 'Server status checked', timestamp: Date.now() - 60000 },
-    { type: 'user', detail: 'Admin panel accessed', timestamp: Date.now() - 120000 }
-  ];
-  res.json({ activity });
+  try {
+    const limit = parseInt(req.query.limit) || 100;
+    const activity = db.prepare('SELECT * FROM activity_log ORDER BY timestamp DESC LIMIT ?').all(limit);
+    res.json({ activity });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/admin/toggle-server', authenticate, isAdmin, (req, res) => {
-  // Simple toggle - in production you'd store this state
-  res.json({ success: true });
+  try {
+    const overrideRow = db.prepare("SELECT value FROM system_settings WHERE key = 'serverFullOverride'").get();
+    const currentOverride = overrideRow ? parseInt(overrideRow.value) : 0;
+    const nextOverride = currentOverride === 1 ? 0 : 1;
+    
+    db.prepare("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('serverFullOverride', ?)")
+      .run(nextOverride.toString());
+      
+    logAdminActivity('server', `Server override toggled to ${nextOverride === 1 ? 'FORCE FULL' : 'NORMAL'}`);
+    res.json({ success: true, serverFullOverride: nextOverride === 1 });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/admin/grant-vip', authenticate, isAdmin, (req, res) => {
   const { userId, days } = req.body;
   const expiresAt = Math.floor(Date.now() / 1000) + (days * 86400);
   db.prepare('UPDATE users SET vip_expires_at = ? WHERE id = ?').run(expiresAt, userId);
+  
+  const user = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+  logAdminActivity('user', `Granted VIP to ${user ? user.email : userId} for ${days} days`);
   res.json({ success: true });
 });
 
 app.post('/api/admin/revoke-vip', authenticate, isAdmin, (req, res) => {
   const { userId } = req.body;
   db.prepare('UPDATE users SET vip_expires_at = NULL WHERE id = ?').run(userId);
+  
+  const user = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+  logAdminActivity('user', `Revoked VIP from ${user ? user.email : userId}`);
   res.json({ success: true });
+});
+
+app.get('/api/admin/system-settings', authenticate, isAdmin, (req, res) => {
+  const totalSlots = parseInt(getSystemSetting('totalSlots', '100')) || 100;
+  const serverFullOverride = parseInt(getSystemSetting('serverFullOverride', '0')) === 1;
+  const announcementText = getSystemSetting('announcementText', 'Welcome to JFilms.net!');
+  const announcementActive = parseInt(getSystemSetting('announcementActive', '0')) === 1;
+  res.json({ success: true, settings: { totalSlots, serverFullOverride, announcementText, announcementActive } });
+});
+
+app.post('/api/admin/system-settings', authenticate, isAdmin, (req, res) => {
+  const { totalSlots, serverFullOverride, announcementText, announcementActive } = req.body;
+  if (totalSlots !== undefined) {
+    db.prepare("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('totalSlots', ?)")
+      .run(totalSlots.toString());
+  }
+  if (serverFullOverride !== undefined) {
+    db.prepare("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('serverFullOverride', ?)")
+      .run(serverFullOverride ? '1' : '0');
+  }
+  if (announcementText !== undefined) {
+    db.prepare("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('announcementText', ?)")
+      .run(announcementText);
+  }
+  if (announcementActive !== undefined) {
+    db.prepare("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('announcementActive', ?)")
+      .run(announcementActive ? '1' : '0');
+  }
+  logAdminActivity('server', `System settings updated: slots=${totalSlots}, override=${serverFullOverride}, annActive=${announcementActive}`);
+  res.json({ success: true });
+});
+
+// Database Health & Maintenance Endpoints
+app.get('/api/admin/db-health', authenticate, isAdmin, (req, res) => {
+  try {
+    const dbFile = './jflix.db';
+    let dbSize = 'Unknown';
+    if (fs.existsSync(dbFile)) {
+      const stats = fs.statSync(dbFile);
+      dbSize = (stats.size / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    const counts = {
+      users: db.prepare('SELECT COUNT(*) as count FROM users').get().count,
+      history: db.prepare('SELECT COUNT(*) as count FROM history').get().count,
+      watchlist: db.prepare('SELECT COUNT(*) as count FROM watchlist').get().count,
+      comments: db.prepare('SELECT COUNT(*) as count FROM comments').get().count,
+      support_chats: db.prepare('SELECT COUNT(*) as count FROM support_chats').get().count,
+      chat_messages: db.prepare('SELECT COUNT(*) as count FROM chat_messages').get().count,
+      stream_resolutions: db.prepare('SELECT COUNT(*) as count FROM stream_resolutions').get().count,
+      system_settings: db.prepare('SELECT COUNT(*) as count FROM system_settings').get().count,
+      activity_log: db.prepare('SELECT COUNT(*) as count FROM activity_log').get().count,
+      session_replays: db.prepare('SELECT COUNT(*) as count FROM session_replays').get().count
+    };
+
+    res.json({
+      success: true,
+      dbPath: path.resolve(dbFile),
+      dbSize,
+      counts
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Session Replay APIs
+
+app.post('/api/session-replay/record', (req, res) => {
+  try {
+    const { sessionId, visitorId, currentPath, events } = req.body;
+    if (!sessionId || !visitorId) {
+      return res.status(400).json({ error: 'Missing session or visitor ID' });
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const userAgent = req.headers['user-agent'] || '';
+    const ip = req.ip || 'unknown';
+
+    // Parse user agent
+    let device = 'Desktop';
+    let browser = 'Unknown';
+    let os = 'Unknown';
+    if (userAgent) {
+      const ua = userAgent.toLowerCase();
+      if (/mobile|android|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(ua)) device = 'Mobile';
+      else if (/tablet|ipad/i.test(ua)) device = 'Tablet';
+      
+      if (/chrome/i.test(ua) && !/edge|opr|brave/i.test(ua)) browser = 'Chrome';
+      else if (/safari/i.test(ua) && !/chrome/i.test(ua)) browser = 'Safari';
+      else if (/firefox/i.test(ua)) browser = 'Firefox';
+      else if (/edge/i.test(ua)) browser = 'Edge';
+      else if (/opr|opera/i.test(ua)) browser = 'Opera';
+      else if (/brave/i.test(ua)) browser = 'Brave';
+
+      if (/windows/i.test(ua)) os = 'Windows';
+      else if (/mac|os x/i.test(ua)) os = 'macOS';
+      else if (/linux/i.test(ua)) os = 'Linux';
+      else if (/android/i.test(ua)) os = 'Android';
+      else if (/iphone|ipad|ipod/i.test(ua)) os = 'iOS';
+    }
+
+    // Insert or update metadata in database
+    const existing = db.prepare('SELECT created_at FROM session_replays WHERE session_id = ?').get(sessionId);
+    if (existing) {
+      db.prepare('UPDATE session_replays SET current_path = ?, updated_at = ? WHERE session_id = ?')
+        .run(currentPath || '/', now, sessionId);
+    } else {
+      db.prepare('INSERT INTO session_replays (session_id, visitor_id, ip, device, browser, os, current_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(sessionId, visitorId, ip, device, browser, os, currentPath || '/', now, now);
+    }
+
+    // Save/append events payload to local file
+    if (Array.isArray(events) && events.length > 0) {
+      const replaysDir = path.resolve(__dirname, 'uploads', 'replays');
+      if (!fs.existsSync(replaysDir)) {
+        fs.mkdirSync(replaysDir, { recursive: true });
+      }
+      const replayFilePath = path.join(replaysDir, `${sessionId}.jsonl`);
+      const lines = events.map(e => JSON.stringify(e)).join('\n') + '\n';
+      fs.appendFileSync(replayFilePath, lines, 'utf8');
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/replays', authenticate, isAdmin, (req, res) => {
+  try {
+    const list = db.prepare('SELECT * FROM session_replays ORDER BY updated_at DESC LIMIT 100').all();
+    res.json({ success: true, replays: list });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/replays/:sessionId', authenticate, isAdmin, (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    const replayFilePath = path.resolve(__dirname, 'uploads', 'replays', `${sessionId}.jsonl`);
+    if (!fs.existsSync(replayFilePath)) {
+      return res.json({ success: true, events: [] });
+    }
+
+    const content = fs.readFileSync(replayFilePath, 'utf8');
+    const events = content.split('\n')
+      .filter(Boolean)
+      .map(line => {
+        try {
+          return JSON.parse(line);
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+
+    res.json({ success: true, events });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/replays/:sessionId', authenticate, isAdmin, (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    db.prepare('DELETE FROM session_replays WHERE session_id = ?').run(sessionId);
+
+    const replayFilePath = path.resolve(__dirname, 'uploads', 'replays', `${sessionId}.jsonl`);
+    if (fs.existsSync(replayFilePath)) {
+      fs.unlinkSync(replayFilePath);
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/db-vacuum', authenticate, isAdmin, (req, res) => {
+  try {
+    db.prepare('VACUUM').run();
+    logAdminActivity('server', 'Executed SQLite database VACUUM maintenance');
+    res.json({ success: true, message: 'Database optimized successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/db-prune-history', authenticate, isAdmin, (req, res) => {
+  try {
+    const thirtyDaysAgo = Math.floor(Date.now() / 1000) - (30 * 86400);
+    const result = db.prepare('DELETE FROM history WHERE timestamp < ?').run(thirtyDaysAgo);
+    logAdminActivity('server', `Pruned history logs: deleted ${result.changes} records older than 30 days`);
+    res.json({ success: true, message: `Deleted ${result.changes} older history records` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/db-clear-visitors', authenticate, isAdmin, (req, res) => {
+  try {
+    const count = liveVisitors.size;
+    liveVisitors.clear();
+    logAdminActivity('server', `Force cleared live visitors cache: removed ${count} visitors`);
+    res.json({ success: true, message: `Cleared ${count} active visitor sessions` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/flixtor-cookies', authenticate, isAdmin, (req, res) => {
+  try {
+    const cookieFilePath = path.join(__dirname, 'cookies.json');
+    if (fs.existsSync(cookieFilePath)) {
+      const data = JSON.parse(fs.readFileSync(cookieFilePath, 'utf8'));
+      res.json({ success: true, cookies: data });
+    } else {
+      res.json({ success: true, cookies: null });
+    }
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/admin/flixtor-cookies', authenticate, isAdmin, (req, res) => {
   const { cf_clearance, _clrnc, vipLogin } = req.body;
-  // Store cookies - in production you'd encrypt these
-  // For now, just acknowledge
-  res.json({ success: true });
+  try {
+    const cookieFilePath = path.join(__dirname, 'cookies.json');
+    const cookieString = `cf_clearance=${cf_clearance}; _clrnc=${_clrnc}${vipLogin ? `; vipLogin=${vipLogin}` : ''}`;
+    const cookieData = {
+      cookieString,
+      cf_clearance,
+      _clrnc,
+      vipLogin,
+      updatedAt: Date.now(),
+      updatedAtHuman: new Date().toISOString()
+    };
+    fs.writeFileSync(cookieFilePath, JSON.stringify(cookieData, null, 2));
+    logAdminActivity('cookies', 'Flixtor cookies updated manually');
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/cookie-refresher/status', authenticate, isAdmin, (req, res) => {
+  res.json({ success: true, ...cookieRefresherState });
+});
+
+app.post('/api/admin/run-cookie-refresher', authenticate, isAdmin, (req, res) => {
+  if (cookieRefresherState.status === 'running') {
+    return res.json({ success: false, error: 'Cookie refresher is already running' });
+  }
+
+  cookieRefresherState.status = 'running';
+  cookieRefresherState.logs = [`[${new Date().toLocaleTimeString()}] Starting cookie-refresher.js...`];
+  cookieRefresherState.lastResult = null;
+  logAdminActivity('server', 'Triggered automated cookie refresh');
+
+  const child = spawn('node', ['cookie-refresher.js'], { cwd: __dirname });
+  cookieRefresherState.pid = child.pid;
+
+  child.stdout.on('data', (data) => {
+    const lines = data.toString().split('\n').filter(Boolean);
+    cookieRefresherState.logs.push(...lines);
+    if (cookieRefresherState.logs.length > 500) cookieRefresherState.logs.shift();
+  });
+
+  child.stderr.on('data', (data) => {
+    const lines = data.toString().split('\n').filter(Boolean);
+    cookieRefresherState.logs.push(...lines.map(l => `[ERROR] ${l}`));
+    if (cookieRefresherState.logs.length > 500) cookieRefresherState.logs.shift();
+  });
+
+  child.on('close', (code) => {
+    cookieRefresherState.status = 'idle';
+    cookieRefresherState.lastResult = code === 0 ? 'success' : 'failure';
+    cookieRefresherState.logs.push(`[${new Date().toLocaleTimeString()}] Process exited with code ${code}`);
+    logAdminActivity('server', `Cookie refresh finished with code ${code}`);
+  });
+
+  res.json({ success: true, message: 'Cookie refresher started' });
+});
+
+app.post('/api/admin/users/create', authenticate, isAdmin, async (req, res) => {
+  try {
+    const { email, password, vipDays } = req.body;
+    if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
+    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email.toLowerCase());
+    if (existing) return res.status(400).json({ error: 'Email already exists' });
+    
+    const hash = await bcrypt.hash(password, 10);
+    const expiresAt = vipDays ? Math.floor(Date.now() / 1000) + (parseInt(vipDays) * 86400) : null;
+    
+    const result = db.prepare('INSERT INTO users (email, password_hash, vip_expires_at) VALUES (?, ?, ?)')
+      .run(email.toLowerCase(), hash, expiresAt);
+      
+    logAdminActivity('user', `Created user ${email.toLowerCase()} with ${vipDays || 0} days VIP`);
+    res.json({ success: true, userId: result.lastInsertRowid });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/users/edit', authenticate, isAdmin, async (req, res) => {
+  try {
+    const { userId, email, password, vipExpiresAt } = req.body;
+    const user = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    
+    if (email && email.toLowerCase() !== user.email) {
+      const existing = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(email.toLowerCase(), userId);
+      if (existing) return res.status(400).json({ error: 'Email already in use' });
+      db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email.toLowerCase(), userId);
+    }
+    
+    if (password) {
+      const hash = await bcrypt.hash(password, 10);
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, userId);
+    }
+    
+    if (vipExpiresAt !== undefined) {
+      db.prepare('UPDATE users SET vip_expires_at = ? WHERE id = ?').run(vipExpiresAt, userId);
+    }
+    
+    logAdminActivity('user', `Updated user details for ${user.email}`);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/users/:id', authenticate, isAdmin, (req, res) => {
+  try {
+    const userId = req.params.id;
+    const user = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    
+    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+    db.prepare('DELETE FROM comments WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM watchlist WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM history WHERE user_id = ?').run(userId);
+    
+    const chats = db.prepare('SELECT id FROM support_chats WHERE user_id = ?').all(userId);
+    for (const c of chats) {
+      db.prepare('DELETE FROM chat_messages WHERE chat_id = ?').run(c.id);
+    }
+    db.prepare('DELETE FROM support_chats WHERE user_id = ?').run(userId);
+
+    logAdminActivity('user', `Deleted/Banned user: ${user.email}`);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/comments', authenticate, isAdmin, (req, res) => {
+  try {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 50;
+    const search = req.query.search || '';
+    const offset = (page - 1) * limit;
+
+    let query = `
+      SELECT c.*, u.email 
+      FROM comments c 
+      JOIN users u ON c.user_id = u.id 
+    `;
+    let countQuery = `
+      SELECT COUNT(*) as count 
+      FROM comments c 
+      JOIN users u ON c.user_id = u.id 
+    `;
+    const params = [];
+
+    if (search) {
+      query += ` WHERE u.email LIKE ? OR c.text LIKE ? OR c.content_id LIKE ? `;
+      countQuery += ` WHERE u.email LIKE ? OR c.text LIKE ? OR c.content_id LIKE ? `;
+      const searchParam = `%${search}%`;
+      params.push(searchParam, searchParam, searchParam);
+    }
+
+    query += ` ORDER BY c.timestamp DESC LIMIT ? OFFSET ? `;
+    const totalCount = db.prepare(countQuery).get(...params).count;
+    
+    params.push(limit, offset);
+    const comments = db.prepare(query).all(...params);
+
+    res.json({ success: true, comments, totalCount, page, limit });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/comments/:id', authenticate, isAdmin, (req, res) => {
+  try {
+    const commentId = req.params.id;
+    const comment = db.prepare('SELECT c.text, u.email FROM comments c JOIN users u ON c.user_id = u.id WHERE c.id = ?').get(commentId);
+    if (!comment) return res.status(404).json({ error: 'Comment not found' });
+    
+    db.prepare('DELETE FROM comments WHERE id = ?').run(commentId);
+    logAdminActivity('comment', `Deleted comment by ${comment.email}: "${comment.text ? comment.text.substring(0, 30) : ''}"`);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/streams', authenticate, isAdmin, (req, res) => {
+  try {
+    const search = req.query.search || '';
+    const filter = req.query.filter || 'all';
+    
+    let query = 'SELECT * FROM stream_resolutions';
+    const params = [];
+    const conditions = [];
+
+    if (search) {
+      conditions.push('tmdb_id LIKE ?');
+      params.push(`%${search}%`);
+    }
+
+    if (filter === 'cam') {
+      conditions.push('is_cam = 1 AND is_available = 1');
+    } else if (filter === 'hd') {
+      conditions.push('(is_cam IS NULL OR is_cam = 0) AND is_available = 1');
+    } else if (filter === 'not_available') {
+      conditions.push('is_available = 0');
+    }
+
+    if (conditions.length > 0) {
+      query += ' WHERE ' + conditions.join(' AND ');
+    }
+
+    query += ' ORDER BY last_checked DESC';
+    const streams = db.prepare(query).all(...params);
+    res.json({ success: true, streams });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/streams/update', authenticate, isAdmin, (req, res) => {
+  try {
+    const { tmdbId, isAvailable, isCam } = req.body;
+    if (!tmdbId) return res.status(400).json({ error: 'TMDB ID required' });
+    
+    const now = Math.floor(Date.now() / 1000);
+    const existing = db.prepare('SELECT tmdb_id FROM stream_resolutions WHERE tmdb_id = ?').get(tmdbId);
+    
+    if (existing) {
+      db.prepare('UPDATE stream_resolutions SET is_available = ?, is_cam = ?, last_checked = ? WHERE tmdb_id = ?')
+        .run(isAvailable ? 1 : 0, isCam ? 1 : 0, now, tmdbId);
+    } else {
+      db.prepare('INSERT INTO stream_resolutions (tmdb_id, is_available, is_cam, last_checked) VALUES (?, ?, ?, ?)')
+        .run(tmdbId, isAvailable ? 1 : 0, isCam ? 1 : 0, now);
+    }
+    
+    logAdminActivity('stream', `Updated stream override for TMDB ${tmdbId}: available=${isAvailable}, cam=${isCam}`);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // Support Chat Endpoints
@@ -788,6 +4879,7 @@ io.on('connection', (socket) => {
 });
 
 // Stripe Checkout Endpoints
+// Stripe Checkout Endpoints
 app.post('/api/checkout/create-session', authenticate, async (req, res) => {
   try {
     if (!stripe) return res.status(500).json({ error: 'Payment system not configured' });
@@ -812,7 +4904,21 @@ app.post('/api/checkout/create-session', authenticate, async (req, res) => {
     
     const days = planDays[plan];
     
-    const session = await stripe.checkout.sessions.create({
+    let origin = req.headers.origin;
+    if (!origin && req.headers.referer) {
+      try {
+        const refUrl = new URL(req.headers.referer);
+        origin = refUrl.origin;
+      } catch (e) {
+        // ignore parsing errors
+      }
+    }
+    if (!origin) {
+      const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+      origin = `${proto}://${req.get('host')}`;
+    }
+    
+    const sessionConfig = {
       payment_method_types: ['card'],
       line_items: [{
         price_data: {
@@ -826,14 +4932,21 @@ app.post('/api/checkout/create-session', authenticate, async (req, res) => {
         quantity: 1,
       }],
       mode: 'payment',
-      success_url: `${req.headers.origin}/vip?success=true&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${req.headers.origin}/vip?canceled=true`,
+      success_url: `${origin}/vip?success=true&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/vip?canceled=true`,
       metadata: {
-        userId: req.user.id,
+        userId: req.user ? req.user.id.toString() : '',
         days: days.toString(),
       },
-    });
+    };
+
+    if (req.user && req.user.email) {
+      sessionConfig.customer_email = req.user.email;
+    } else if (req.body.email) {
+      sessionConfig.customer_email = req.body.email;
+    }
     
+    const session = await stripe.checkout.sessions.create(sessionConfig);
     res.json({ url: session.url });
   } catch (err) {
     console.error('Stripe checkout error:', err);
@@ -841,35 +4954,49 @@ app.post('/api/checkout/create-session', authenticate, async (req, res) => {
   }
 });
 
-app.post('/api/checkout/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-  try {
-    if (!stripe || !STRIPE_WEBHOOK_SECRET) {
-      return res.status(500).json({ error: 'Webhook not configured' });
-    }
-    
-    const sig = req.headers['stripe-signature'];
-    const event = stripe.webhooks.constructEvent(req.body, sig, STRIPE_WEBHOOK_SECRET);
-    
-    if (event.type === 'checkout.session.completed') {
-      const session = event.data.object;
-      const userId = session.metadata.userId;
-      const days = parseInt(session.metadata.days);
-      
-      const expiresAt = Math.floor(Date.now() / 1000) + (days * 86400);
-      db.prepare('UPDATE users SET vip_expires_at = ? WHERE id = ?').run(expiresAt, userId);
-      
-      console.log(`VIP granted to user ${userId} for ${days} days`);
-    }
-    
-    res.json({ received: true });
-  } catch (err) {
-    console.error('Webhook error:', err);
-    res.status(400).json({ error: 'Webhook error' });
-  }
+app.get(['/', '/index.html'], (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+  res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
 });
 
-app.use('/uploads', express.static(path.resolve(__dirname, 'uploads')));
-app.use(express.static(path.resolve(__dirname, 'dist')));
-app.get('*', (req, res) => res.sendFile(path.resolve(__dirname, 'dist', 'index.html')));
+// Middleware to protect uploaded movie/tv video files from hotlinking & direct downloads
+app.use(['/uploads/movies', '/uploads/tv'], (req, res, next) => {
+  const referer = req.headers.referer || req.headers.referrer || '';
+  const origin = req.headers.origin || '';
+  
+  const isAllowedReferer = referer.startsWith('http://localhost') || referer.startsWith('http://127.0.0.1') || referer.includes('jfilms.net');
+  const isAllowedOrigin = origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1') || origin.includes('jfilms.net');
+
+  if (referer && !isAllowedReferer) {
+    return res.status(403).send('Forbidden: Hotlinking of video files is not allowed.');
+  }
+  if (origin && !isAllowedOrigin) {
+    return res.status(403).send('Forbidden: Hotlinking of video files is not allowed.');
+  }
+  
+  next();
+});
+
+// Serve uploaded images and posters with a 7-day browser cache limit
+app.use('/uploads', express.static(path.resolve(__dirname, 'uploads'), {
+  maxAge: 7 * 86400000 // 7 days in milliseconds
+}));
+
+// Serve compiled build assets (JS, CSS, SVGs) with a 1-year immutable cache
+app.use('/assets', express.static(path.resolve(__dirname, 'dist', 'assets'), {
+  maxAge: 365 * 86400000, // 1 year in milliseconds
+  immutable: true
+}));
+
+// Serve other static files (like manifest, icons) with a 1-day cache
+app.use(express.static(path.resolve(__dirname, 'dist'), { 
+  index: false,
+  maxAge: 1 * 86400000 // 1 day in milliseconds
+}));
+
+app.get('*', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+  res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+});
 
 httpServer.listen(PORT, () => console.log(`Live on ${PORT}`));

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, ChevronLeft, ChevronRight, Clock, Info, Star, Brush, X } from 'lucide-react';
+import { Play, ChevronLeft, ChevronRight, Clock, Info, Star, Brush, X, Pause, Volume2, VolumeX } from 'lucide-react';
 import MovieCard from '../components/MovieCard';
 import MovieModal from '../components/MovieModal';
 import { useAuth } from '../context/AuthContext';
@@ -60,7 +60,7 @@ const FEATURED_MOVIES = [
   }
 ];
 
-function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo }) {
+function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo, page, totalPages, onPageChange }) {
   return (
     <section className="animate-in fade-in duration-700">
       <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
@@ -82,19 +82,41 @@ function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo }) {
       </div>
       
       {loading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 lg:gap-6">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 lg:gap-6 animate-pulse">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="space-y-3">
-              <div className="aspect-[2/3] bg-[#1a1a1a] rounded-2xl animate-pulse" />
-              <div className="h-4 bg-[#1a1a1a] rounded-full w-2/3 animate-pulse" />
-              <div className="h-3 bg-[#1a1a1a] rounded-full w-1/3 animate-pulse" />
+              <div className="aspect-[2/3] bg-[#1a1a1a] rounded-2xl" />
+              <div className="h-4 bg-[#1a1a1a] rounded-full w-2/3" />
+              <div className="h-3 bg-[#1a1a1a] rounded-full w-1/3" />
             </div>
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 lg:gap-6">
-          {items.map(m => <MovieCard key={m.id} movie={m} onInfo={onInfo} isUpcoming={m.isReleased === false} />)}
-        </div>
+        <>
+          <div key={activeTab} className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 lg:gap-6 tab-transition">
+            {items.map(m => <MovieCard key={m.id} movie={m} onInfo={onInfo} isUpcoming={m.isReleased === false} />)}
+          </div>
+
+          {totalPages > 1 && onPageChange && (
+            <div className="flex items-center justify-center gap-6 mt-12 animate-in fade-in duration-300">
+              <button onClick={() => onPageChange(page - 1)}
+                disabled={page === 1}
+                className="w-10 h-10 rounded-full flex items-center justify-center bg-[#121212]/80 border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all active:scale-95">
+                <ChevronLeft size={20} />
+              </button>
+              <div className="flex items-center gap-2">
+                <span className="text-white font-black text-sm">{page}</span>
+                <span className="text-gray-600 font-bold text-xs">/</span>
+                <span className="text-gray-600 font-bold text-xs">{totalPages}</span>
+              </div>
+              <button onClick={() => onPageChange(page + 1)}
+                disabled={page === totalPages}
+                className="w-10 h-10 rounded-full flex items-center justify-center bg-[#121212]/80 border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all active:scale-95">
+                <ChevronRight size={20} />
+              </button>
+            </div>
+          )}
+        </>
       )}
     </section>
   );
@@ -104,19 +126,68 @@ function Home() {
   const [movies, setMovies] = useState([]);
   const [tv, setTv] = useState([]);
   const [comingSoon, setComingSoon] = useState([]);
+  const [animeShows, setAnimeShows] = useState([]);
   const [movieTab, setMovieTab] = useState('new');
   const [tvTab, setTvTab] = useState('new');
   const [movieLoading, setMovieLoading] = useState(true);
   const [tvLoading, setTvLoading] = useState(true);
   const [comingSoonLoading, setComingSoonLoading] = useState(true);
+  const [animeLoading, setAnimeLoading] = useState(true);
   const [heroIndex, setHeroIndex] = useState(0);
   const [selectedMovie, setSelectedMovie] = useState(null);
   const [continueWatching, setContinueWatching] = useState([]);
   const [watchlist, setWatchlist] = useState([]);
+  
+  // Pagination states
+  const [moviePage, setMoviePage] = useState(1);
+  const [movieTotalPages, setMovieTotalPages] = useState(500);
+  const [tvPage, setTvPage] = useState(1);
+  const [tvTotalPages, setTvTotalPages] = useState(500);
+
   const { user, getToken } = useAuth();
+  const [heroTrailerKey, setHeroTrailerKey] = useState(null);
+  const [showHeroVideo, setShowHeroVideo] = useState(false);
+  const [isHeroVideoMuted, setIsHeroVideoMuted] = useState(true);
 
   const sliderRef = useRef(null);
+  const animeSliderRef = useRef(null);
+  const heroIframeRef = useRef(null);
+  const heroRef = useRef(null);
+  const [isHeroIntersecting, setIsHeroIntersecting] = useState(true);
   const [currentTime, setCurrentTime] = useState('');
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const el = heroRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsHeroIntersecting(entry.isIntersecting);
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const scrollAnimeLeft = () => {
+    if (animeSliderRef.current) {
+      animeSliderRef.current.scrollBy({ left: -500, behavior: 'smooth' });
+    }
+  };
+
+  const scrollAnimeRight = () => {
+    if (animeSliderRef.current) {
+      animeSliderRef.current.scrollBy({ left: 500, behavior: 'smooth' });
+    }
+  };
+
+  useEffect(() => {
+    const checkMobile = () => setIsMobile(window.innerWidth < 768);
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
 
   useEffect(() => {
     const updateTime = () => {
@@ -143,7 +214,9 @@ function Home() {
   const handleClearHistory = async () => {
     const token = getToken();
     try {
-      localStorage.removeItem('jflix_local_history');
+      const localHistory = JSON.parse(localStorage.getItem('jflix_local_history') || '[]');
+      const filtered = localHistory.filter(h => h.category && h.category !== 'general');
+      localStorage.setItem('jflix_local_history', JSON.stringify(filtered));
       setContinueWatching([]);
     } catch (e) {
       console.error(e);
@@ -152,7 +225,11 @@ function Home() {
     try {
       await fetch('/api/history/clear', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { 
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ category: 'general' })
       });
     } catch (e) {
       console.error(e);
@@ -192,6 +269,8 @@ function Home() {
     setMovieLoading(true);
     setTvLoading(true);
     setComingSoonLoading(true);
+    setAnimeLoading(true);
+    
     fetch('/api/home')
       .then(r => r.json())
       .then(d => { 
@@ -207,6 +286,16 @@ function Home() {
         setTvLoading(false); 
         setComingSoonLoading(false);
       });
+
+    fetch('/api/asian?category=anime&sort=popularity')
+      .then(r => r.json())
+      .then(d => {
+        if (d.success) {
+          setAnimeShows(d.results || []);
+        }
+      })
+      .catch(console.error)
+      .finally(() => setAnimeLoading(false));
   }, []);
 
   useEffect(() => {
@@ -220,8 +309,10 @@ function Home() {
       console.error(e);
     }
 
+    const isGeneral = (item) => !item.category || item.category === 'general';
+
     if (!token) {
-      setContinueWatching(localHistory);
+      setContinueWatching(localHistory.filter(isGeneral));
     } else {
       // Fetch DB and merge or prefer DB
       fetch('/api/history/continue', { headers: { Authorization: `Bearer ${token}` } })
@@ -247,13 +338,13 @@ function Home() {
             });
             // Sort by timestamp desc
             merged.sort((a, b) => b.timestamp - a.timestamp);
-            setContinueWatching(merged.slice(0, 14));
+            setContinueWatching(merged.filter(isGeneral).slice(0, 14));
           } else {
-            setContinueWatching(localHistory);
+            setContinueWatching(localHistory.filter(isGeneral));
           }
         })
         .catch(() => {
-          setContinueWatching(localHistory);
+          setContinueWatching(localHistory.filter(isGeneral));
         });
     }
 
@@ -265,19 +356,39 @@ function Home() {
 
   const handleMovieTab = (tab) => {
     setMovieTab(tab);
+    setMoviePage(1);
     setMovieLoading(true);
     fetch(`/api/movies?page=1&sort=${tab}`)
       .then(r => r.json())
-      .then(d => { if (d.success) setMovies(d.results); })
+      .then(d => { if (d.success) { setMovies(d.results || []); setMovieTotalPages(d.totalPages || 500); } })
+      .finally(() => setMovieLoading(false));
+  };
+
+  const handleMoviePageChange = (newPage) => {
+    setMoviePage(newPage);
+    setMovieLoading(true);
+    fetch(`/api/movies?page=${newPage}&sort=${movieTab}`)
+      .then(r => r.json())
+      .then(d => { if (d.success) { setMovies(d.results || []); setMovieTotalPages(d.totalPages || 500); } })
       .finally(() => setMovieLoading(false));
   };
 
   const handleTvTab = (tab) => {
     setTvTab(tab);
+    setTvPage(1);
     setTvLoading(true);
     fetch(`/api/tv?page=1&sort=${tab}`)
       .then(r => r.json())
-      .then(d => { if (d.success) setTv(d.results); })
+      .then(d => { if (d.success) { setTv(d.results || []); setTvTotalPages(d.totalPages || 500); } })
+      .finally(() => setTvLoading(false));
+  };
+
+  const handleTvPageChange = (newPage) => {
+    setTvPage(newPage);
+    setTvLoading(true);
+    fetch(`/api/tv?page=${newPage}&sort=${tvTab}`)
+      .then(r => r.json())
+      .then(d => { if (d.success) { setTv(d.results || []); setTvTotalPages(d.totalPages || 500); } })
       .finally(() => setTvLoading(false));
   };
 
@@ -286,14 +397,37 @@ function Home() {
   const heroItems = [...FEATURED_MOVIES, ...uniqueMovies.slice(0, 5)].slice(0, 7);
   const hero = heroItems[heroIndex];
 
-  // Autoplay hero slideshow - rotates every 5 seconds
+  // Autoplay hero slideshow - rotates every 15 seconds, freezes during active video trailers
   useEffect(() => {
     if (!heroItems || heroItems.length <= 1) return;
+    if (showHeroVideo) return; // Freeze slideshow rotation completely while background video is active
+
     const timer = setInterval(() => {
       setHeroIndex((prev) => (prev + 1) % heroItems.length);
-    }, 5000);
+    }, 15000);
     return () => clearInterval(timer);
-  }, [heroIndex, heroItems.length]);
+  }, [heroIndex, heroItems.length, showHeroVideo]);
+
+  // Handle Hero background trailer lookups & transitions
+  useEffect(() => {
+    if (!hero) return;
+    setShowHeroVideo(false);
+    setHeroTrailerKey(null);
+
+    const videoDelay = setTimeout(() => {
+      fetch(`/api/info/${hero.type}/${hero.id}`)
+        .then(r => r.json())
+        .then(d => {
+          if (d.success && d.trailerKey) {
+            setHeroTrailerKey(d.trailerKey);
+            setShowHeroVideo(true);
+          }
+        })
+        .catch(console.error);
+    }, 2500);
+
+    return () => clearTimeout(videoDelay);
+  }, [heroIndex, hero?.id]);
 
   return (
     <div className="min-h-screen pb-20 px-4 lg:px-10">
@@ -312,21 +446,33 @@ function Home() {
       `}</style>
 
       {/* Hero Banner Section */}
-      <section className="relative h-[70vh] lg:h-[80vh] -mx-4 lg:-mx-10 mb-10 lg:mb-16 overflow-hidden rounded-b-[2rem] lg:rounded-b-[3rem] group bg-[#0a0a0a]">
+      <section ref={heroRef} className="relative h-[70vh] lg:h-[80vh] -mx-4 lg:-mx-10 mb-10 lg:mb-16 overflow-hidden rounded-b-[2rem] lg:rounded-b-[3rem] group bg-[#0a0a0a]">
         {hero ? (
           <>
             {/* Backdrop image container with custom transition-key */}
-            <div key={`backdrop-${hero.id}`} className="absolute inset-0 animate-in fade-in duration-1000 ease-in-out">
-              <img src={hero.poster} alt={hero.title}
-                className="w-full h-full object-cover object-center scale-105 transition-transform duration-1000 group-hover:scale-100" />
-              <div className="absolute inset-0 bg-gradient-to-r from-black via-black/60 lg:via-black/40 to-transparent" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#050505] via-transparent to-transparent" />
+            <div key={`backdrop-${hero.id}`} className="absolute inset-0 animate-in fade-in duration-1000 ease-in-out pointer-events-none select-none">
+              {showHeroVideo && heroTrailerKey && !isMobile && isHeroIntersecting ? (
+                <div className="absolute inset-0 w-full h-full overflow-hidden animate-in fade-in duration-1000 pointer-events-none">
+                  <iframe
+                    ref={heroIframeRef}
+                    src={`https://www.youtube.com/embed/${heroTrailerKey}?autoplay=1&mute=1&controls=0&loop=1&playlist=${heroTrailerKey}&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&showinfo=0&playsinline=1&disablekb=1&fs=0`}
+                    title="Hero background trailer"
+                    className="w-full h-full pointer-events-none object-cover scale-[1.35]"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  />
+                </div>
+              ) : (
+                <img src={(hero.backdrop && !hero.backdrop.includes('placehold.co') ? hero.backdrop : hero.poster || '').replace(/\/w[0-9]+\//, '/w1280/')} alt={hero.title}
+                  className="w-full h-full object-cover object-center scale-105 transition-transform duration-1000 group-hover:scale-100 pointer-events-none" />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-r from-black via-black/60 lg:via-black/40 to-transparent z-10 pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#050505] via-transparent to-transparent z-10 pointer-events-none" />
             </div>
 
-            <div className="absolute inset-0">
+            <div className="absolute inset-0 z-20">
               <div className="w-full max-w-[1600px] mx-auto px-6 lg:px-12 h-full relative">
                 {/* Content container - top-anchored on mobile with line-clamping and tight gaps to guarantee perfect fit */}
-                <div key={`content-${hero.id}`} className="absolute top-[12%] md:top-[18%] lg:top-[22%] lg:bottom-auto left-6 lg:left-12 max-w-2xl space-y-3.5 lg:space-y-6 animate-in fade-in slide-in-from-left-8 duration-700">
+                <div key={`content-${hero.id}`} className="absolute top-[12%] md:top-[18%] lg:top-[22%] lg:bottom-auto left-6 lg:left-12 max-w-2xl space-y-3.5 lg:space-y-6 animate-in fade-in slide-in-from-left-8 duration-700 z-20">
                   <div className="space-y-2 lg:space-y-4">
                     <h1 className="text-3xl md:text-5xl lg:text-7xl font-black text-white tracking-tighter uppercase leading-[0.85] line-clamp-2">{hero.title}</h1>
                     <div className="flex items-center gap-2 text-white/75 font-bold text-[10px] lg:text-sm tracking-wider uppercase">
@@ -345,12 +491,21 @@ function Home() {
                   </p>
 
                   <div className="flex items-center gap-3 lg:space-x-6">
-                    <Link to={`/watch/movie/${hero.id}`}
-                      state={{ title: hero.title, year: hero.year, rating: hero.rating, poster: hero.poster }}
-                      className="flex items-center gap-2 bg-white hover:bg-white/95 text-black px-5 lg:px-8 py-2.5 lg:py-3.5 rounded-full font-black uppercase tracking-wider text-[10px] lg:text-sm transition-all transform hover:scale-[1.03] active:scale-95 shadow-[0_4px_20px_rgba(255,255,255,0.15)]">
-                      <Play size={14} className="fill-black stroke-black" />
-                      <span>Watch now</span>
-                    </Link>
+                    {hero.isReleased !== false ? (
+                      <Link to={`/watch/movie/${hero.id}`}
+                        state={{ title: hero.title, year: hero.year, rating: hero.rating, poster: hero.poster, isReleased: true }}
+                        className="flex items-center gap-2 bg-white hover:bg-white/95 text-black px-5 lg:px-8 py-2.5 lg:py-3.5 rounded-full font-black uppercase tracking-wider text-[10px] lg:text-sm transition-all transform hover:scale-[1.03] active:scale-95 shadow-[0_4px_20px_rgba(255,255,255,0.15)]">
+                        <Play size={14} className="fill-black stroke-black" />
+                        <span>Watch now</span>
+                      </Link>
+                    ) : (
+                      <button 
+                        onClick={() => setSelectedMovie(hero)}
+                        className="flex items-center gap-2 bg-white hover:bg-white/95 text-black px-5 lg:px-8 py-2.5 lg:py-3.5 rounded-full font-black uppercase tracking-wider text-[10px] lg:text-sm transition-all transform hover:scale-[1.03] active:scale-95 shadow-[0_4px_20px_rgba(255,255,255,0.15)]">
+                        <Play size={14} className="fill-black stroke-black animate-pulse" />
+                        <span>Coming Soon</span>
+                      </button>
+                    )}
                     <button 
                       onClick={() => setSelectedMovie(hero)}
                       className="flex items-center gap-2 bg-white/[0.08] hover:bg-white/[0.12] text-white px-5 lg:px-8 py-2.5 lg:py-3.5 rounded-full font-black uppercase tracking-wider text-[10px] lg:text-sm transition-all transform hover:scale-[1.03] active:scale-95 border border-white/10 backdrop-blur-md">
@@ -359,6 +514,38 @@ function Home() {
                     </button>
                   </div>
                 </div>
+
+                {/* Dynamic sound and play controls — bottom-left, away from thumbnail covers */}
+                {heroTrailerKey && !isMobile && (
+                  <div className="absolute bottom-16 left-6 lg:bottom-28 lg:left-12 z-30 flex items-center gap-2">
+                    <button 
+                      onClick={() => {
+                        const newMuted = !isHeroVideoMuted;
+                        setIsHeroVideoMuted(newMuted);
+                        // Send postMessage to YouTube iframe — no src change = no restart
+                        if (heroIframeRef.current) {
+                          try {
+                            heroIframeRef.current.contentWindow.postMessage(
+                              JSON.stringify({ event: 'command', func: newMuted ? 'mute' : 'unMute', args: [] }),
+                              '*'
+                            );
+                          } catch {}
+                        }
+                      }}
+                      className="w-9 h-9 flex items-center justify-center bg-black/50 hover:bg-black/70 text-white rounded-full border border-white/10 backdrop-blur-md transition-all active:scale-95 shadow-md"
+                      title={isHeroVideoMuted ? "Unmute Trailer" : "Mute Trailer"}
+                    >
+                      {isHeroVideoMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                    </button>
+                    <button 
+                      onClick={() => setShowHeroVideo(!showHeroVideo)}
+                      className="w-9 h-9 flex items-center justify-center bg-black/50 hover:bg-black/70 text-white rounded-full border border-white/10 backdrop-blur-md transition-all active:scale-95 shadow-md"
+                      title={showHeroVideo ? "Pause Trailer" : "Play Trailer"}
+                    >
+                      {showHeroVideo ? <Pause size={14} /> : <Play size={14} className="fill-white" />}
+                    </button>
+                  </div>
+                )}
 
                 {/* Progress Dots with active loading bar - bottom left */}
                 <div className="absolute bottom-6 left-6 lg:bottom-12 lg:left-12 flex items-center space-x-2 z-20">
@@ -374,7 +561,8 @@ function Home() {
                         <div 
                           className="absolute top-0 left-0 h-full bg-white rounded-full shadow-[0_0_8px_rgba(255,255,255,0.9)] animate-out"
                           style={{
-                            animation: 'heroProgressBar 5s linear forwards'
+                            animation: showHeroVideo ? 'none' : 'heroProgressBar 15s linear forwards',
+                            width: showHeroVideo ? '100%' : undefined
                           }}
                         />
                       )}
@@ -394,7 +582,7 @@ function Home() {
                           : 'border-white/10 opacity-40 hover:opacity-100 hover:scale-105 hover:border-white/30'
                       }`}
                     >
-                      <img src={item.poster} className="w-full h-full object-cover object-center" alt="" />
+                      <img src={item.poster} className="w-full h-full object-cover object-center" alt="" loading="lazy" />
                       <div className={`absolute inset-0 transition-opacity duration-500 ${i === heroIndex ? 'bg-white/5' : 'bg-black/20'}`} />
                     </button>
                   ))}
@@ -463,12 +651,15 @@ function Home() {
               >
                 {continueWatching.map(item => {
                   const percent = item.duration > 0 ? Math.min((item.progress / item.duration) * 100, 100) : 0;
-                  const minsWatched = Math.round(item.progress / 60);
+                  const minsWatched = item.progress > 0 ? Math.max(1, Math.round(item.progress / 60)) : 0;
+                  const timeLabel = minsWatched > 0
+                    ? `${minsWatched} min watched`
+                    : 'Just started';
                   return (
                     <Link 
                       key={`${item.content_type}-${item.content_id}`}
                       to={item.content_type === 'tv' ? `/watch/tv/${item.content_id}/${item.season || 1}/${item.episode || 1}` : `/watch/movie/${item.content_id}`}
-                      state={{ title: item.title, poster: item.poster, year: item.year, backdrop: item.backdrop }}
+                      state={{ title: item.title, poster: item.poster, year: item.year, backdrop: item.backdrop, resumeProgress: item.progress }}
                       className="relative aspect-video w-[280px] sm:w-[320px] rounded-[1.5rem] overflow-hidden bg-[#121212] border border-white/5 flex-shrink-0 group hover:border-white/20 transition-all duration-300 shadow-lg"
                     >
                       {/* Backdrop image */}
@@ -476,12 +667,13 @@ function Home() {
                         src={item.backdrop || item.poster} 
                         alt={item.title} 
                         className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 opacity-60" 
+                        loading="lazy"
                       />
                       {/* Gradient Overlay */}
                       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
 
                       {/* Top-Left Badge */}
-                      <div className="absolute top-4 left-4 bg-white/10 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10">
+                      <div className="absolute top-4 left-4 bg-white/20 px-3.5 py-1.5 rounded-full border border-white/10">
                         <span className="text-white text-[10px] font-black uppercase tracking-widest">
                           {item.content_type === 'movie' ? 'Movie' : `S${item.season} E${item.episode}`}
                         </span>
@@ -494,37 +686,34 @@ function Home() {
                           e.stopPropagation();
                           handleDeleteHistoryItem(item.id);
                         }}
-                        className="absolute top-4 right-4 bg-white/10 hover:bg-white/25 backdrop-blur-md text-white p-2 rounded-full border border-white/10 transition-all duration-300 active:scale-95 z-20 flex items-center justify-center"
+                        className="absolute top-4 right-4 bg-black/60 hover:bg-black/85 text-white p-2 rounded-full border border-white/10 transition-all duration-300 active:scale-95 z-20 flex items-center justify-center"
                         title="Remove from history"
                       >
                         <X size={14} />
                       </button>
 
                       {/* Right play button */}
-                      <div className="absolute bottom-12 right-6 bg-white/20 backdrop-blur-md hover:bg-white/30 text-white p-3.5 rounded-full border border-white/20 transition-all duration-300 group-hover:scale-110 shadow-lg flex items-center justify-center">
+                      <div className="absolute bottom-6 right-6 bg-white/30 hover:bg-white/40 text-white p-3.5 rounded-full border border-white/20 transition-all duration-300 group-hover:scale-110 shadow-lg flex items-center justify-center">
                         <Play size={16} className="fill-white text-white translate-x-[1px]" />
                       </div>
 
-                      {/* Info details above progress bar */}
-                      <div className="absolute bottom-14 left-6 right-16">
+                      {/* Info details */}
+                      <div className="absolute bottom-6 left-6 right-16 z-10">
                         <h3 className="text-white text-base sm:text-lg font-black leading-tight truncate uppercase tracking-tight group-hover:text-white/85 transition-colors">{item.title}</h3>
-                        <p className="text-gray-400 text-[11px] sm:text-xs font-bold truncate mt-0.5 tracking-tight">
-                          {item.content_type === 'movie' ? 'Continue from where you left off' : `S${item.season} E${item.episode} • Continue watching`}
+                        <p className="text-gray-400 text-[10px] font-bold uppercase tracking-widest mt-1">
+                          {item.content_type === 'tv' ? `S${item.season} E${item.episode} • ${timeLabel}` : timeLabel}
                         </p>
                       </div>
 
-                      {/* Progress Bar */}
-                      <div className="absolute bottom-10 left-6 right-6">
-                        <div className="h-1 bg-white/20 rounded-full overflow-hidden">
-                          <div className="h-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.6)]" style={{ width: `${percent}%` }} />
+                      {/* Dynamic completion progress bar */}
+                      {percent > 0 && (
+                        <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-white/10 overflow-hidden z-10">
+                          <div 
+                            className="h-full rounded-r-full transition-all duration-1000 shadow-[0_0_10px_rgba(250,204,21,0.5)] bg-yellow-400" 
+                            style={{ width: `${percent}%` }}
+                          />
                         </div>
-                      </div>
-
-                      {/* Lower Statistics */}
-                      <div className="absolute bottom-4 left-6 right-6 flex items-center justify-between text-[11px] text-gray-400 font-bold tracking-tight">
-                        <span>{Math.round(percent)}% completed</span>
-                        <span>{minsWatched} min watched</span>
-                      </div>
+                      )}
                     </Link>
                   );
                 })}
@@ -542,6 +731,9 @@ function Home() {
           items={movies} 
           loading={movieLoading} 
           onInfo={setSelectedMovie} 
+          page={moviePage}
+          totalPages={movieTotalPages}
+          onPageChange={handleMoviePageChange}
         />
 
         {comingSoon.length > 0 && (
@@ -561,7 +753,67 @@ function Home() {
           items={tv} 
           loading={tvLoading} 
           onInfo={setSelectedMovie} 
+          page={tvPage}
+          totalPages={tvTotalPages}
+          onPageChange={handleTvPageChange}
         />
+
+        {/* Anime Shows Slider Section */}
+        <section className="animate-in fade-in duration-700">
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+            <h2 className="text-2xl font-black text-white uppercase tracking-tighter">
+              Anime Shows
+            </h2>
+          </div>
+
+          {animeLoading ? (
+            <div className="flex gap-6 overflow-x-auto scrollbar-none pb-4 animate-pulse">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="w-[160px] sm:w-[200px] md:w-[220px] flex-shrink-0 space-y-3">
+                  <div className="aspect-[2/3] bg-[#1a1a1a] rounded-2xl" />
+                  <div className="h-4 bg-[#1a1a1a] rounded-full w-2/3" />
+                  <div className="h-3 bg-[#1a1a1a] rounded-full w-1/3" />
+                </div>
+              ))}
+            </div>
+          ) : animeShows.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-20 bg-[#121212] rounded-[2rem] border border-white/5">
+              <span className="text-gray-500 text-sm font-medium">No anime shows found.</span>
+            </div>
+          ) : (
+            <div className="relative group/slider-anime">
+              {/* Left Arrow Button */}
+              <button 
+                onClick={scrollAnimeLeft}
+                className="absolute -left-4 lg:-left-6 top-[40%] -translate-y-1/2 z-30 bg-black/60 hover:bg-black/80 text-white p-3 rounded-full border border-white/10 backdrop-blur-md opacity-0 group-hover/slider-anime:opacity-100 transition-all duration-300 shadow-lg active:scale-95 flex items-center justify-center"
+                title="Scroll Left"
+              >
+                <ChevronLeft size={20} />
+              </button>
+
+              {/* Right Arrow Button */}
+              <button 
+                onClick={scrollAnimeRight}
+                className="absolute -right-4 lg:-right-6 top-[40%] -translate-y-1/2 z-30 bg-black/60 hover:bg-black/80 text-white p-3 rounded-full border border-white/10 backdrop-blur-md opacity-0 group-hover/slider-anime:opacity-100 transition-all duration-300 shadow-lg active:scale-95 flex items-center justify-center"
+                title="Scroll Right"
+              >
+                <ChevronRight size={20} />
+              </button>
+
+              {/* Carousel Track */}
+              <div 
+                ref={animeSliderRef}
+                className="flex gap-6 overflow-x-auto scroll-smooth scrollbar-none pb-4"
+              >
+                {animeShows.map(item => (
+                  <div key={item.id} className="w-[160px] sm:w-[200px] md:w-[220px] flex-shrink-0">
+                    <MovieCard movie={item} onInfo={setSelectedMovie} isUpcoming={item.isReleased === false} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
       </div>
 
       {selectedMovie && <MovieModal movie={selectedMovie} onClose={() => setSelectedMovie(null)} />}
