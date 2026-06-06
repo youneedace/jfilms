@@ -35,31 +35,7 @@
     <script src="https://cdn.jsdelivr.net/npm/rrweb@2.0.0-alpha.11/dist/record/rrweb-record.min.js"></script>
   </head>
   <body>
-    <script>
-      // Force cache bust — bump this number whenever you deploy
-      (function(){
-        var REQUIRED_VERSION = 46;
-        var key = 'jfilms_cache_v';
-        var current = parseInt(localStorage.getItem(key) || '0');
-        if (current < REQUIRED_VERSION) {
-          localStorage.setItem(key, REQUIRED_VERSION);
-          if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.getRegistrations().then(function(regs) {
-              regs.forEach(function(r) { r.unregister(); });
-            });
-          }
-          if ('caches' in window) {
-            caches.keys().then(function(keys) {
-              Promise.all(keys.map(function(k) { return caches.delete(k); })).then(function() {
-                window.location.reload(true);
-              });
-            });
-          } else {
-            window.location.reload(true);
-          }
-        }
-      })();
-    </script>
+
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
