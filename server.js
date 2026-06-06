@@ -3426,6 +3426,8 @@ async function startCompilationJob(jobKey, type, id, season, episode, playlistUr
       const ffmpeg = spawn(ffmpegPath, [
         '-y',
         '-i', tempPath,
+        '-map', '0:v',
+        '-map', '0:a?',
         '-c', 'copy',
         '-movflags', '+faststart',
         remuxPath
