@@ -3422,12 +3422,13 @@ async function startCompilationJob(jobKey, type, id, season, episode, playlistUr
 
       console.log(`[Job Manager] yt-dlp downloaded temp file for ${jobKey}. Starting ffmpeg remux to ISO MP4 with faststart...`);
       
+      const remuxPath = localMp4 + '.remux';
       const ffmpeg = spawn(ffmpegPath, [
         '-y',
         '-i', tempPath,
         '-c', 'copy',
         '-movflags', '+faststart',
-        localMp4
+        remuxPath
       ], { timeout: 300000 });
 
       ffmpeg.on('close', (ffmpegCode) => {
@@ -3443,6 +3444,25 @@ async function startCompilationJob(jobKey, type, id, season, episode, playlistUr
         if (ffmpegCode !== 0) {
           console.error(`[Job Manager] ffmpeg remux exited with code ${ffmpegCode} for ${jobKey}`);
           activeCompileJobs.set(jobKey, { status: 'failed', error: `Remux process failed (code ${ffmpegCode}).` });
+          try {
+            if (fs.existsSync(remuxPath)) {
+              fs.unlinkSync(remuxPath);
+            }
+          } catch (e) {}
+          return;
+        }
+
+        // Rename atomically to localMp4 only after successful completion
+        try {
+          fs.renameSync(remuxPath, localMp4);
+        } catch (renameErr) {
+          console.error(`[Job Manager] Failed to rename remux file to final path:`, renameErr.message);
+          activeCompileJobs.set(jobKey, { status: 'failed', error: 'Failed to finalize output file.' });
+          try {
+            if (fs.existsSync(remuxPath)) {
+              fs.unlinkSync(remuxPath);
+            }
+          } catch (e) {}
           return;
         }
 
