@@ -82,12 +82,12 @@ function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo, pag
       </div>
       
       {loading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 lg:gap-6 animate-pulse">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 lg:gap-6">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="space-y-3">
-              <div className="aspect-[2/3] bg-[#1a1a1a] rounded-2xl" />
-              <div className="h-4 bg-[#1a1a1a] rounded-full w-2/3" />
-              <div className="h-3 bg-[#1a1a1a] rounded-full w-1/3" />
+              <div className="aspect-[2/3] skeleton-shimmer rounded-2xl" />
+              <div className="h-4 skeleton-shimmer rounded-full w-2/3" />
+              <div className="h-3 skeleton-shimmer rounded-full w-1/3" />
             </div>
           ))}
         </div>
@@ -767,12 +767,12 @@ function Home() {
           </div>
 
           {animeLoading ? (
-            <div className="flex gap-6 overflow-x-auto scrollbar-none pb-4 animate-pulse">
+            <div className="flex gap-6 overflow-x-auto scrollbar-none pb-4">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div key={i} className="w-[160px] sm:w-[200px] md:w-[220px] flex-shrink-0 space-y-3">
-                  <div className="aspect-[2/3] bg-[#1a1a1a] rounded-2xl" />
-                  <div className="h-4 bg-[#1a1a1a] rounded-full w-2/3" />
-                  <div className="h-3 bg-[#1a1a1a] rounded-full w-1/3" />
+                  <div className="aspect-[2/3] skeleton-shimmer rounded-2xl" />
+                  <div className="h-4 skeleton-shimmer rounded-full w-2/3" />
+                  <div className="h-3 skeleton-shimmer rounded-full w-1/3" />
                 </div>
               ))}
             </div>

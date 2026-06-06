@@ -2919,8 +2919,8 @@ function Watch({ type }) {
                <h3 className="text-gray-600 text-[10px] font-black uppercase tracking-[0.2em] mb-4">Description</h3>
                {loading && !description ? (
                 <div className="space-y-3">
-                  <div className="h-4 bg-white/5 rounded-full w-full animate-pulse" />
-                  <div className="h-4 bg-white/5 rounded-full w-5/6 animate-pulse" />
+                  <div className="h-4 skeleton-shimmer rounded-full w-full" />
+                  <div className="h-4 skeleton-shimmer rounded-full w-5/6" />
                 </div>
               ) : description ? (
                 <p className="text-gray-300 text-lg leading-relaxed font-medium">{description}</p>
@@ -2936,11 +2936,11 @@ function Watch({ type }) {
               {recsLoading ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
                   {[1,2,3,4].map(i => (
-                    <div key={i} className="flex items-center gap-5 animate-pulse">
-                      <div className="w-24 lg:w-32 aspect-video rounded-2xl bg-white/5 flex-shrink-0" />
+                    <div key={i} className="flex items-center gap-5">
+                      <div className="w-24 lg:w-32 aspect-video rounded-2xl skeleton-shimmer flex-shrink-0" />
                       <div className="flex-1 space-y-2">
-                        <div className="h-4 bg-white/5 rounded-full w-3/4" />
-                        <div className="h-3 bg-white/5 rounded-full w-1/2" />
+                        <div className="h-4 skeleton-shimmer rounded-full w-3/4" />
+                        <div className="h-3 skeleton-shimmer rounded-full w-1/2" />
                       </div>
                     </div>
                   ))}
