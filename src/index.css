@@ -211,6 +211,9 @@ body {
 
 .reveal-card {
   opacity: 0;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  transform: translateZ(0);
 }
 
 .reveal-card.is-visible {
@@ -266,6 +269,9 @@ body {
 
 .page-transition {
   animation: pageFadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  transform: translateZ(0);
 }
 
 /* Tab Transition Keyframes (Sleek Grid Scale & Elevation Slide - Lag-free) */
@@ -282,12 +288,18 @@ body {
 
 .tab-transition {
   animation: tabFadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  transform: translateZ(0);
 }
 
 /* Premium Staggered Card Entry Animations with GPU Promotion */
 .tab-transition > * {
   opacity: 0;
   animation: cardFadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  transform: translateZ(0);
 }
 
 .tab-transition > *:nth-child(1) { animation-delay: 0.02s; }
@@ -408,6 +420,8 @@ body {
   height: 100%;
   transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
   transform-style: preserve-3d;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .group:hover .flip-card-inner,
@@ -425,6 +439,7 @@ body {
   backface-visibility: hidden;
   border-radius: 1rem;
   transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  will-change: transform, opacity;
 }
 
 .group:hover .flip-card-front,
@@ -813,6 +828,19 @@ input:focus, select:focus, textarea:focus {
   border: 1px solid rgba(255, 255, 255, 0.08) !important;
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6) !important;
   border-radius: 1.25rem !important;
+}
+
+/* GPU accelerated classes for hero banner */
+.hero-cover-image {
+  will-change: transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.hero-video-container {
+  will-change: opacity;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 

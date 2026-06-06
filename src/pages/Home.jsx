@@ -548,11 +548,11 @@ function Home() {
             <div key={`backdrop-${hero.id}`} className="absolute inset-0 animate-in fade-in duration-1000 ease-in-out pointer-events-none select-none">
               {/* Cover image always rendered as base layer */}
               <img src={(hero.backdrop && !hero.backdrop.includes('placehold.co') ? hero.backdrop : hero.poster || '').replace(/\/w[0-9]+\//, '/w1280/')} alt={hero.title}
-                className="w-full h-full object-cover object-center scale-105 transition-transform duration-1000 group-hover:scale-100 pointer-events-none" />
+                className="hero-cover-image w-full h-full object-cover object-center scale-105 transition-transform duration-1000 group-hover:scale-100 pointer-events-none" />
 
               {/* YouTube video container fades in on top once ready */}
               {showHeroVideo && heroTrailerKey && !isMobile && isHeroIntersecting && (
-                <div className={`absolute inset-0 w-full h-full overflow-hidden pointer-events-none transition-opacity duration-[3000ms] ease-in-out ${isTrailerReady ? 'opacity-100' : 'opacity-0'}`}>
+                <div className={`hero-video-container absolute inset-0 w-full h-full overflow-hidden pointer-events-none transition-opacity duration-[3000ms] ease-in-out ${isTrailerReady ? 'opacity-100' : 'opacity-0'}`}>
                   <iframe
                     ref={heroIframeRef}
                     src={`https://www.youtube.com/embed/${heroTrailerKey}?autoplay=1&mute=1&controls=0&loop=1&playlist=${heroTrailerKey}&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&showinfo=0&playsinline=1&disablekb=1&fs=0`}

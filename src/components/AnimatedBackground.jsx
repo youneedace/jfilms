@@ -5,6 +5,8 @@ export default function AnimatedBackground() {
   const [accentColor, setAccentColor] = useState('255, 255, 255');
   const [isTVDevice, setIsTVDevice] = useState(false);
 
+  const orbCanvasCacheRef = useRef(null);
+
   useEffect(() => {
     // 1. Detect if it's a TV device on mount and whenever body classes change
     const checkTV = () => {
@@ -45,6 +47,7 @@ export default function AnimatedBackground() {
   const accentColorRef = useRef(accentColor);
   useEffect(() => {
     accentColorRef.current = accentColor;
+    orbCanvasCacheRef.current = null; // Clear offscreen canvas cache on theme change
   }, [accentColor]);
 
   useEffect(() => {
@@ -157,6 +160,35 @@ export default function AnimatedBackground() {
       }
     }
 
+    // Helper to generate a pre-rendered offscreen canvas for smooth hardware-accelerated Orb drawing
+    const createOrbCanvas = (color) => {
+      const size = 900; // Diameter of orb (radius 450 * 2)
+      const offscreen = document.createElement('canvas');
+      offscreen.width = size;
+      offscreen.height = size;
+      const oCtx = offscreen.getContext('2d');
+      if (!oCtx) return null;
+
+      const center = size / 2;
+      const gradient = oCtx.createRadialGradient(
+        center, center, 0,
+        center, center, 450
+      );
+      
+      // Very low opacity so it's a subtle background wash (active theme accent color)
+      gradient.addColorStop(0, `rgba(${color}, 0.07)`);
+      gradient.addColorStop(0.4, `rgba(${color}, 0.03)`);
+      gradient.addColorStop(0.8, `rgba(${color}, 0.005)`);
+      gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+      oCtx.fillStyle = gradient;
+      oCtx.beginPath();
+      oCtx.arc(center, center, 450, 0, Math.PI * 2);
+      oCtx.fill();
+
+      return offscreen;
+    };
+
     // Orb class definition (for background bokeh blobs)
     class Orb {
       constructor(index) {
@@ -209,27 +241,20 @@ export default function AnimatedBackground() {
       }
 
       draw() {
-        ctx.save();
-        const gradient = ctx.createRadialGradient(
-          this.x,
-          this.y,
-          0,
-          this.x,
-          this.y,
-          this.radius
-        );
-        
-        // Very low opacity so it's a subtle background wash (imdb gold or white or green or purple)
-        gradient.addColorStop(0, `rgba(${accentColorRef.current}, 0.07)`);
-        gradient.addColorStop(0.4, `rgba(${accentColorRef.current}, 0.03)`);
-        gradient.addColorStop(0.8, `rgba(${accentColorRef.current}, 0.005)`);
-        gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        if (!orbCanvasCacheRef.current) {
+          orbCanvasCacheRef.current = createOrbCanvas(accentColorRef.current);
+        }
+        const cache = orbCanvasCacheRef.current;
+        if (!cache) return;
 
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        // Draw the cached radial gradient (extremely fast, hardware-accelerated drawing)
+        ctx.drawImage(
+          cache,
+          this.x - this.radius,
+          this.y - this.radius,
+          this.radius * 2,
+          this.radius * 2
+        );
       }
     }
 
@@ -241,8 +266,7 @@ export default function AnimatedBackground() {
     // Animation Loop
     const draw = () => {
       if (document.hidden) {
-        animationFrameId = requestAnimationFrame(draw);
-        return;
+        return; // Pause execution loop entirely when tab is inactive
       }
 
       // Smooth mouse interpolation
@@ -278,8 +302,18 @@ export default function AnimatedBackground() {
 
     draw();
 
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        // Resume loop when active
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = requestAnimationFrame(draw);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
       cancelAnimationFrame(animationFrameId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseleave', handleMouseLeave);
       window.removeEventListener('resize', resizeCanvas);
