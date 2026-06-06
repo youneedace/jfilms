@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jfilms-v17';
+const CACHE_NAME = 'jfilms-v18';
 const ASSETS = [
   '/',
   '/index.html',
@@ -35,31 +35,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Navigation requests: Serve index.html for SPA routing (Cache First with Stale-While-Revalidate)
+  // 2. Navigation requests: Serve index.html for SPA routing
   if (request.mode === 'navigate') {
     event.respondWith(
-      caches.match('/index.html').then((cachedResponse) => {
-        const networkFetch = fetch(request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then(cache => cache.put('/index.html', responseToCache));
-          }
-          return networkResponse;
-        }).catch(() => {
-          // Silent catch to handle network failure in background
-        });
-
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-
-        return networkFetch.then((netResp) => {
-          if (netResp) return netResp;
-
-          // Fallback offline landing page if static cache is not populated yet
+      fetch(request).catch(() => {
+        return caches.match('/index.html').then((indexResponse) => {
+          if (indexResponse) return indexResponse;
+          
           return caches.match('/').then((rootResponse) => {
             if (rootResponse) return rootResponse;
 
+            // Fallback offline landing page if static cache is not populated yet
             return new Response(`<!DOCTYPE html>
 <html lang="en">
 <head>
