@@ -5399,6 +5399,12 @@ app.use('/assets', express.static(path.resolve(__dirname, 'dist', 'assets'), {
   immutable: true
 }));
 
+// Serve service-worker.js with zero caching to force updates/unregistrations
+app.get('/service-worker.js', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+  res.sendFile(path.resolve(__dirname, 'dist', 'service-worker.js'));
+});
+
 // Serve other static files (like manifest, icons) with a 1-day cache
 app.use(express.static(path.resolve(__dirname, 'dist'), { 
   index: false,

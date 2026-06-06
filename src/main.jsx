@@ -13,43 +13,19 @@ createRoot(document.getElementById('root')).render(
   </StrictMode>,
 )
 
-// Register service worker with force-update on new versions
+// Actively unregister service worker and clear caches to prevent caching issues
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/service-worker.js')
-      .then((reg) => {
-        console.log('[JFilms SW] Registered:', reg.scope);
-        
-        // Check for updates immediately and every 60s
-        reg.update();
-        setInterval(() => reg.update(), 60000);
-        
-        // When a new SW is found, force it to activate immediately
-        reg.addEventListener('updatefound', () => {
-          const newWorker = reg.installing;
-          if (newWorker) {
-            newWorker.addEventListener('statechange', () => {
-              if (newWorker.state === 'activated') {
-                // New SW activated — clear all old caches and reload
-                caches.keys().then(keys => {
-                  Promise.all(keys.map(key => caches.delete(key))).then(() => {
-                    console.log('[JFilms SW] Caches cleared, reloading...');
-                    window.location.reload();
-                  });
-                });
-              }
-            });
-          }
-        });
-      })
-      .catch((err) => {
-        console.error('[JFilms SW] Registration failed:', err);
+  navigator.serviceWorker.getRegistrations().then((registrations) => {
+    for (const registration of registrations) {
+      registration.unregister().then(() => {
+        console.log('[JFilms SW] Unregistered service worker');
       });
+    }
   });
-  
-  // Listen for the new SW taking control
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    console.log('[JFilms SW] New controller active');
+}
+if ('caches' in window) {
+  caches.keys().then((keys) => {
+    keys.forEach((key) => caches.delete(key));
   });
 }
 
