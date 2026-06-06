@@ -2458,9 +2458,17 @@ async function prefetchSegment(segmentUrl, controller) {
       const expectedLength = contentLengthStr ? parseInt(contentLengthStr, 10) : null;
 
       if (expectedLength === null || buffer.length === expectedLength) {
+        let finalBuffer = buffer;
+        if (isTiktok && buffer.length > 120 &&
+            buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
+            buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a) {
+          console.log(`[HLS Prefetch] Stripping 120-byte PNG header from TikTok segment: ${segmentHash}`);
+          finalBuffer = buffer.slice(120);
+        }
+
         const uniqueId = crypto.randomBytes(4).toString('hex');
         const tempFilePath = `${cacheFilePath}.${uniqueId}.tmp`;
-        await fs.promises.writeFile(tempFilePath, buffer);
+        await fs.promises.writeFile(tempFilePath, finalBuffer);
         if (fs.existsSync(cacheFilePath)) {
           await fs.promises.unlink(tempFilePath).catch(() => {});
         } else {
@@ -2620,27 +2628,34 @@ app.get('/api/hls-stream', async (req, res) => {
         return res.status(segmentResponse.status).send(`Failed to fetch segment: ${segmentResponse.statusText}`);
       }
 
+      const buffer = await segmentResponse.buffer();
+      let finalBuffer = buffer;
+      if (isTiktok && buffer.length > 120 &&
+          buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
+          buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a) {
+        console.log(`[HLS Proxy] Stripping 120-byte PNG header from TikTok segment: ${segmentHash}`);
+        finalBuffer = buffer.slice(120);
+      }
+
       const contentType = ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'm4s' ? 'video/iso.segment' : 'video/mp4';
       res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Length', finalBuffer.length);
       res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
 
-      // Create a clone of the response to save to cache in the background
-      const cloneResponse = segmentResponse.clone();
-
-      // Pipe the main stream to the browser response instantly
-      segmentResponse.body.pipe(res);
+      res.send(finalBuffer);
       res.on('finish', () => {
         triggerBackgroundPrefetch(url);
       });
 
-      // Save the cloned stream to the cache file asynchronously
+      // Save the buffer to the cache file asynchronously
       const uniqueId = crypto.randomBytes(4).toString('hex');
       const tempFilePath = `${cacheFilePath}.${uniqueId}.tmp`;
-      const fileStream = fs.createWriteStream(tempFilePath);
-
-      cloneResponse.body.pipe(fileStream);
-
-      fileStream.on('finish', () => {
+      fs.writeFile(tempFilePath, finalBuffer, (writeErr) => {
+        if (writeErr) {
+          console.error('[HLS Cache] Write error:', writeErr.message);
+          try { fs.unlinkSync(tempFilePath); } catch (e) {}
+          return;
+        }
         if (fs.existsSync(cacheFilePath)) {
           try { fs.unlinkSync(tempFilePath); } catch (e) {}
           return;
@@ -3484,6 +3499,29 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
 
     // B. Use Flixtor HLS stream if available (real video segments), otherwise resolve via VidGod
     let m3u8Url = flixtorStreamUrl; // From step A2 — Flixtor's clean HLS stream
+    let masterText = '';
+    let isFlixtor = false;
+    let headers = {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      'Referer': 'https://play.xpass.top/',
+      'Origin': 'https://play.xpass.top'
+    };
+
+    if (m3u8Url) {
+      try {
+        isFlixtor = m3u8Url.includes('xcdn.to') || m3u8Url.includes('flixtor');
+        console.log(`[Download] Fetching Flixtor master manifest: ${m3u8Url.substring(0, 120)}`);
+        
+        masterText = await curlFetch(m3u8Url, { 'Referer': 'https://flixtor.to/', 'Origin': 'https://flixtor.to' });
+        if (!masterText.trim() || masterText.includes('<!DOCTYPE') || masterText.includes('<html')) {
+          throw new Error('Failed to fetch Flixtor master manifest (blocked by CDN or empty response)');
+        }
+      } catch (err) {
+        console.error(`[Download] Flixtor master manifest fetch failed, falling back to VidGod/XPass:`, err.message);
+        m3u8Url = null;
+        masterText = '';
+      }
+    }
     
     if (!m3u8Url) {
       const embedUrl = type === 'tv'
@@ -3498,37 +3536,28 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
       const data = await apiRes.json();
       if (!data.success || !data.url) throw new Error(data.error || 'Failed to extract stream URL.');
       m3u8Url = data.url;
-    }
 
-    // C. If direct file is already an MP4, bypass compile and return ready
-    if (m3u8Url.includes('.mp4')) {
-      if (req.query.json === 'true') {
-        return res.json({ success: true, type: 'ready', url: m3u8Url });
+      // Check if VidGod direct URL is MP4
+      if (m3u8Url.includes('.mp4')) {
+        if (req.query.json === 'true') {
+          return res.json({ success: true, type: 'ready', url: m3u8Url });
+        }
+        return res.redirect(m3u8Url);
       }
-      return res.redirect(m3u8Url);
-    }
 
-    // D. Fetch master playlist (needed to verify sub-playlist segments)
-    const isFlixtor = m3u8Url.includes('xcdn.to') || m3u8Url.includes('flixtor');
-    console.log(`[Download] Fetching master manifest (isFlixtor=${isFlixtor}): ${m3u8Url.substring(0, 120)}`);
-    const headers = {
-      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-      'Referer': isFlixtor ? 'https://flixtor.to/' : 'https://play.xpass.top/',
-      'Origin': isFlixtor ? 'https://flixtor.to' : 'https://play.xpass.top'
-    };
-    
-    let masterText;
-    if (isFlixtor) {
-      // Flixtor CDN requires Cloudflare cookies — use curlFetch
-      masterText = await curlFetch(m3u8Url, { 'Referer': 'https://flixtor.to/', 'Origin': 'https://flixtor.to' });
-      if (!masterText || masterText.includes('<!DOCTYPE') || masterText.includes('<html')) {
-        throw new Error('Failed to fetch Flixtor master manifest (blocked by CDN)');
-      }
-    } else {
+      console.log(`[Download] Fetching VidGod/XPass master manifest: ${m3u8Url.substring(0, 120)}`);
+      isFlixtor = false;
+      headers = {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'Referer': 'https://play.xpass.top/',
+        'Origin': 'https://play.xpass.top'
+      };
+
       const masterRes = await fetch(m3u8Url, { headers });
-      if (!masterRes.ok) throw new Error(`Failed to fetch master manifest: ${masterRes.status}`);
+      if (!masterRes.ok) throw new Error(`Failed to fetch master manifest from VidGod: ${masterRes.status}`);
       masterText = await masterRes.text();
     }
+
     console.log(`[Download] Master manifest content:\n${masterText.substring(0, 1000)}`);
     const parentUrl = new URL(m3u8Url);
 
@@ -3542,7 +3571,7 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
     } else {
       for (let i = lines.length - 1; i >= 0; i--) {
         const line = lines[i].trim();
-        if (line && !line.startsWith('#') && line.includes('.m3u8')) {
+        if (line && !line.startsWith('#')) {
           playlistPath = line;
           break;
         }
@@ -3557,7 +3586,9 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
 
     // E. Launch compile job in background and return processing starting at 0%
     if (req.query.json === 'true') {
-      startCompilationJob(jobKey, type, id, season, episode, playlistUrl, localMp4, filename);
+      const encodedPlaylistUrl = Buffer.from(playlistUrl).toString('base64');
+      const proxiedPlaylistUrl = `http://127.0.0.1:${PORT}/api/hls-stream?url=${encodeURIComponent(encodedPlaylistUrl)}` + (headers.Referer ? `&referer=${encodeURIComponent(headers.Referer)}` : '');
+      startCompilationJob(jobKey, type, id, season, episode, proxiedPlaylistUrl, localMp4, filename);
       return res.json({ success: true, type: 'processing', progress: 0 });
     }
 
@@ -3589,11 +3620,18 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
 
     // Helper to download segment with retry
     const downloadSegment = async (url, retryCount = 3) => {
+      const isTiktok = url.includes('tiktokcdn.com') || url.includes('tos-alisg-avt-');
       for (let attempt = 1; attempt <= retryCount; attempt++) {
         try {
           const sRes = await fetch(url, { headers, timeout: 20000 });
           if (sRes.ok) {
-            return await sRes.buffer();
+            const buffer = await sRes.buffer();
+            if (isTiktok && buffer.length > 120 &&
+                buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
+                buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a) {
+              return buffer.slice(120);
+            }
+            return buffer;
           }
           throw new Error(`Status ${sRes.status}`);
         } catch (err) {
