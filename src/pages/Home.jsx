@@ -60,7 +60,35 @@ const FEATURED_MOVIES = [
   }
 ];
 
+// Scroll-reveal hook for lazy-loaded element entry
+function useReveal(deps = []) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const cards = el.querySelectorAll('.reveal-card');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.05, rootMargin: '0px 0px -40px 0px' }
+    );
+    cards.forEach((card, i) => {
+      card.style.animationDelay = `${i * 0.035}s`;
+      observer.observe(card);
+    });
+    return () => observer.disconnect();
+  }, deps);
+  return ref;
+}
+
 function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo, page, totalPages, onPageChange }) {
+  const gridRef = useReveal([items, loading]);
   return (
     <section className="animate-in fade-in duration-700">
       <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
@@ -93,8 +121,12 @@ function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo, pag
         </div>
       ) : (
         <>
-          <div key={activeTab} className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 lg:gap-6 tab-transition">
-            {items.map(m => <MovieCard key={m.id} movie={m} onInfo={onInfo} isUpcoming={m.isReleased === false} />)}
+          <div ref={gridRef} key={activeTab} className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 lg:gap-6 tab-transition">
+            {items.map(m => (
+              <div key={m.id} className="reveal-card">
+                <MovieCard movie={m} onInfo={onInfo} isUpcoming={m.isReleased === false} />
+              </div>
+            ))}
           </div>
 
           {totalPages > 1 && onPageChange && (
@@ -151,6 +183,8 @@ function Home() {
 
   const sliderRef = useRef(null);
   const animeSliderRef = useRef(null);
+  const continueWatchingRef = useReveal([continueWatching]);
+  const animeRevealRef = useReveal([animeShows, animeLoading]);
   const heroIframeRef = useRef(null);
   const heroRef = useRef(null);
   const [isHeroIntersecting, setIsHeroIntersecting] = useState(true);
@@ -646,7 +680,10 @@ function Home() {
 
               {/* Carousel Track */}
               <div 
-                ref={sliderRef}
+                ref={(el) => {
+                  sliderRef.current = el;
+                  continueWatchingRef.current = el;
+                }}
                 className="flex gap-6 overflow-x-auto scroll-smooth scrollbar-none pb-4"
               >
                 {continueWatching.map(item => {
@@ -660,7 +697,7 @@ function Home() {
                       key={`${item.content_type}-${item.content_id}`}
                       to={item.content_type === 'tv' ? `/watch/tv/${item.content_id}/${item.season || 1}/${item.episode || 1}` : `/watch/movie/${item.content_id}`}
                       state={{ title: item.title, poster: item.poster, year: item.year, backdrop: item.backdrop, resumeProgress: item.progress }}
-                      className="relative aspect-video w-[280px] sm:w-[320px] rounded-[1.5rem] overflow-hidden bg-[#121212] border border-white/5 flex-shrink-0 group hover:border-white/20 transition-all duration-300 shadow-lg"
+                      className="reveal-card relative aspect-video w-[280px] sm:w-[320px] rounded-[1.5rem] overflow-hidden bg-[#121212] border border-white/5 flex-shrink-0 group hover:border-white/20 transition-all duration-300 shadow-lg"
                     >
                       {/* Backdrop image */}
                       <img 
@@ -802,11 +839,14 @@ function Home() {
 
               {/* Carousel Track */}
               <div 
-                ref={animeSliderRef}
+                ref={(el) => {
+                  animeSliderRef.current = el;
+                  animeRevealRef.current = el;
+                }}
                 className="flex gap-6 overflow-x-auto scroll-smooth scrollbar-none pb-4"
               >
                 {animeShows.map(item => (
-                  <div key={item.id} className="w-[160px] sm:w-[200px] md:w-[220px] flex-shrink-0">
+                  <div key={item.id} className="w-[160px] sm:w-[200px] md:w-[220px] flex-shrink-0 reveal-card">
                     <MovieCard movie={item} onInfo={setSelectedMovie} isUpcoming={item.isReleased === false} />
                   </div>
                 ))}
