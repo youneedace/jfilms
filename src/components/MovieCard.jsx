@@ -36,14 +36,21 @@ function MovieCard({ movie, onInfo, isUpcoming = false }) {
   return (
     <div
       className="group relative transition-transform duration-300 hover:scale-[1.03] z-10 hover:z-30 cursor-default select-none"
-      onClick={handleCardClick}
       onMouseLeave={() => setIsFlipped(false)}
     >
       {/* 3D Flip Poster Container */}
       <div className={`relative aspect-[2/3] w-full flip-card ${isFlipped ? 'is-flipped' : ''}`}>
         <div className="flip-card-inner">
           {/* Front Side */}
-          <div className="flip-card-front overflow-hidden bg-[#1a1a1a] border border-white/5 group-hover:border-white/20 transition-all duration-300 shadow-md group-hover:shadow-[0_12px_24px_rgba(0,0,0,0.5)]" style={{ pointerEvents: isFlipped ? 'none' : 'auto', zIndex: isFlipped ? 0 : 10 }}>
+          <div 
+            className="flip-card-front overflow-hidden bg-[#1a1a1a] border border-white/5 group-hover:border-white/20 transition-all duration-300 shadow-md group-hover:shadow-[0_12px_24px_rgba(0,0,0,0.5)]" 
+            onClick={() => setIsFlipped(true)}
+            style={{ 
+              pointerEvents: isFlipped ? 'none' : 'auto', 
+              zIndex: isFlipped ? 0 : 10,
+              cursor: 'pointer'
+            }}
+          >
             <img
               src={movie.poster || 'https://placehold.co/300x450/1a1a1a/666?text=No+Image'}
               alt={movie.title}
@@ -97,7 +104,11 @@ function MovieCard({ movie, onInfo, isUpcoming = false }) {
           {/* Back Side */}
           <div 
             className="flip-card-back overflow-hidden bg-gradient-to-b from-[#141416] to-[#0c0c0e] border border-white/10 p-3 flex flex-col justify-between shadow-md group-hover:shadow-[0_12px_24px_rgba(0,0,0,0.5)] select-none cursor-default"
-            style={{ pointerEvents: isFlipped ? 'auto' : 'none', zIndex: isFlipped ? 10 : 0 }}
+            onClick={() => setIsFlipped(false)}
+            style={{ 
+              pointerEvents: isFlipped ? 'auto' : 'none', 
+              zIndex: isFlipped ? 10 : 0
+            }}
           >
             {/* Header Content */}
             <div className="flex flex-col gap-1.5">
