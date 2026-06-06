@@ -1,6 +1,6 @@
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { ArrowLeft, Star, AlertCircle, Loader, Crown, ServerCrash, Users, Plus, Check, Download, Video, Play, Pause, Info, Maximize2, Minimize2, X, Volume2, VolumeX, Maximize, Minimize, Calendar, Settings, Airplay, PictureInPicture, FastForward } from 'lucide-react';
+import { ArrowLeft, Star, AlertCircle, Loader, Crown, ServerCrash, Users, Plus, Check, Download, Video, Play, Pause, Info, Maximize2, Minimize2, X, Volume2, VolumeX, Maximize, Minimize, Calendar, Settings, Airplay, PictureInPicture, FastForward, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import Hls from 'hls.js';
 import { useAuth } from '../context/AuthContext';
 import MovieCard from '../components/MovieCard';
@@ -185,6 +185,14 @@ function Watch({ type }) {
   const [selectedSubtitleLang, setSelectedSubtitleLang] = useState('off');
   const [airplayAvailable, setAirplayAvailable] = useState(false);
 
+  // New Custom Player UI states
+  const [hoverTime, setHoverTime] = useState(null);
+  const [hoverX, setHoverX] = useState(0);
+  const [rippleType, setRippleType] = useState(null);
+  const lastClickTimeRef = useRef(0);
+  const clickTimeoutRef = useRef(null);
+  const ambientGlowRef = useRef(null);
+
   const controlsTimeoutRef = useRef(null);
 
   // Helper for embed determination
@@ -222,6 +230,120 @@ function Watch({ type }) {
       }
     };
   }, []);
+
+  // Custom Video Player Ambient Glow dynamic average color extractor
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !resolvedSource) return;
+    
+    const canvas = document.createElement('canvas');
+    canvas.width = 8;
+    canvas.height = 8;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    
+    let intervalId;
+    
+    const updateGlow = () => {
+      if (video.paused || video.ended) return;
+      try {
+        ctx.drawImage(video, 0, 0, 8, 8);
+        const imgData = ctx.getImageData(0, 0, 8, 8).data;
+        
+        let r = 0, g = 0, b = 0;
+        const pixelCount = imgData.length / 4;
+        for (let i = 0; i < imgData.length; i += 4) {
+          r += imgData[i];
+          g += imgData[i+1];
+          b += imgData[i+2];
+        }
+        r = Math.floor(r / pixelCount);
+        g = Math.floor(g / pixelCount);
+        b = Math.floor(b / pixelCount);
+        
+        // Boost color saturation for ambient backdrop popup effect
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        const d = max - min;
+        if (d > 10) {
+          const factor = 1.3;
+          r = Math.min(255, Math.floor(r * factor));
+          g = Math.min(255, Math.floor(g * factor));
+          b = Math.min(255, Math.floor(b * factor));
+        }
+        
+        if (ambientGlowRef.current) {
+          ambientGlowRef.current.style.setProperty('--glow-color', `rgba(${r}, ${g}, ${b}, 0.28)`);
+        }
+      } catch (e) {
+        // Safe try/catch for potential cross-origin draw failures on specific streams
+      }
+    };
+    
+    const startGlow = () => {
+      intervalId = setInterval(updateGlow, 250); // 4 FPS is more than enough and ultra lightweight
+    };
+    
+    const stopGlow = () => {
+      clearInterval(intervalId);
+    };
+    
+    video.addEventListener('play', startGlow);
+    video.addEventListener('pause', stopGlow);
+    video.addEventListener('ended', stopGlow);
+    
+    if (!video.paused) {
+      startGlow();
+    }
+    
+    return () => {
+      clearInterval(intervalId);
+      video.removeEventListener('play', startGlow);
+      video.removeEventListener('pause', stopGlow);
+      video.removeEventListener('ended', stopGlow);
+    };
+  }, [resolvedSource]);
+
+  // Click handler delegation for single-click (play/pause) and double-click (10s seek)
+  const handlePlayerClick = useCallback((e) => {
+    // Exclude clicks on controls, settings, or overlay buttons
+    if (e.target.closest('.player-controls-container') || e.target.closest('.settings-menu-container') || e.target.closest('.skip-intro-btn') || e.target.closest('.ident-logo-img')) {
+      return;
+    }
+    
+    const currentTimeStamp = Date.now();
+    const timeDiff = currentTimeStamp - lastClickTimeRef.current;
+    
+    if (timeDiff < 300) {
+      // Double tap/click
+      clearTimeout(clickTimeoutRef.current);
+      
+      const rect = e.currentTarget.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const isLeft = x < rect.width / 2;
+      const v = videoRef.current;
+      
+      if (v) {
+        if (isLeft) {
+          v.currentTime = Math.max(0, v.currentTime - 10);
+          setCurrentTime(v.currentTime);
+          setRippleType('back');
+          setTimeout(() => setRippleType(null), 800);
+        } else {
+          v.currentTime = Math.min(v.duration || duration, v.currentTime + 10);
+          setCurrentTime(v.currentTime);
+          setRippleType('forward');
+          setTimeout(() => setRippleType(null), 800);
+        }
+      }
+    } else {
+      // Single tap/click (delayed slightly to verify no double tap)
+      clickTimeoutRef.current = setTimeout(() => {
+        togglePlay();
+      }, 300);
+    }
+    lastClickTimeRef.current = currentTimeStamp;
+  }, [togglePlay, duration]);
 
   const playIdentSound = () => {
     try {
@@ -1332,6 +1454,19 @@ function Watch({ type }) {
     setCurrentTime(newTime);
   }, []);
 
+  const handleTimelineMouseMove = useCallback((e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const percentage = Math.max(0, Math.min(1, x / rect.width));
+    const time = percentage * (duration || 0);
+    setHoverTime(time);
+    setHoverX(x);
+  }, [duration]);
+
+  const handleTimelineMouseLeave = useCallback(() => {
+    setHoverTime(null);
+  }, []);
+
   const handleTimeUpdate = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -2019,16 +2154,22 @@ function Watch({ type }) {
                 )}
 
                 {!vipOnly && !serverFull && !error && (
-                  <div className="relative w-full h-full group bg-black">
+                  <div 
+                    className={`relative w-full h-full group bg-black select-none overflow-hidden rounded-2xl ${isPlaying ? 'video-container-playing' : ''} video-container-active`}
+                    onClick={handlePlayerClick}
+                  >
                     {resolvedSource ? (
                       <>
+                        {/* Dynamic Ambient Glow Backlight */}
+                        <div ref={ambientGlowRef} className="player-glow-backdrop" />
+
                         {/* JFilms Tudum Ident Overlay */}
                         {showIdent && (
                           <div className="absolute inset-0 z-50 bg-[#050505] flex flex-col items-center justify-center pointer-events-auto overflow-hidden animate-ident-overlay">
                             <div className="relative flex flex-col items-center justify-center h-full w-full">
                               {/* 3D Logo */}
                               <div className="h-[40%] md:h-[45%] max-w-[85vw] aspect-[682/979] relative select-none animate-ident-logo flex items-center justify-center">
-                                <img src="/logo.png?v=8" alt="JFilms Logo" className="h-full w-auto object-contain" />
+                                <img src="/logo.png?v=8" alt="JFilms Logo" className="h-full w-auto object-contain ident-logo-img" />
                               </div>
                             </div>
                           </div>
@@ -2068,7 +2209,6 @@ function Watch({ type }) {
                             setLoading(false);
                             saveProgress(e);
                           }}
-                          onClick={togglePlay}
                           loop={type === 'movie'}
                         >
                           {tracks.map((t, i) => (
@@ -2085,22 +2225,49 @@ function Watch({ type }) {
 
                         {/* Persistent play button when paused or autoplay blocked */}
                         {!isPlaying && !loading && !showIdent && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-black/30 cursor-pointer z-10" onClick={togglePlay}>
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/30 cursor-pointer z-10">
                             <div className="bg-black/60 hover:bg-black/85 p-6 rounded-full border border-white/10 transition-all transform hover:scale-110 active:scale-95 shadow-2xl">
                               <Play size={44} className="text-white fill-white ml-1" />
                             </div>
                           </div>
                         )}
 
-                        {/* Custom video player controls overlay */}
+                        {/* Custom video player controls overlay (Center Ripple) */}
                         {showCenterIcon && (
-                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
-                            <div className="bg-black/60 p-6 rounded-full border border-white/10 animate-ping-once">
-                              {showCenterIcon === 'play' ? (
-                                <Play size={40} className="text-white fill-white animate-pulse" />
-                              ) : (
-                                <Pause size={40} className="text-white fill-white animate-pulse" />
-                              )}
+                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-30">
+                            <div className="relative flex items-center justify-center">
+                              {/* Fading Ripple Ring */}
+                              <div className="absolute w-24 h-24 rounded-full border-2 border-white/40 animate-center-ripple-ring" />
+                              {/* Center Icon Container with scale zoom */}
+                              <div className="bg-black/50 backdrop-blur-md p-6 rounded-full border border-white/10 shadow-2xl animate-center-ripple-icon">
+                                {showCenterIcon === 'play' ? (
+                                  <Play size={36} className="text-white fill-white stroke-none ml-1" />
+                                ) : (
+                                  <Pause size={36} className="text-white fill-white stroke-none" />
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Double-tap Seek Overlays */}
+                        {rippleType === 'back' && (
+                          <div className="absolute inset-y-0 left-0 w-1/3 flex items-center justify-center bg-gradient-to-r from-black/40 to-transparent pointer-events-none animate-fade-out z-30">
+                            <div className="flex flex-col items-center gap-2 text-white">
+                              <div className="flex gap-1 animate-seek-left">
+                                <ChevronsLeft size={36} className="fill-white stroke-none" />
+                              </div>
+                              <span className="text-[10px] font-black uppercase tracking-widest">-10s</span>
+                            </div>
+                          </div>
+                        )}
+                        {rippleType === 'forward' && (
+                          <div className="absolute inset-y-0 right-0 w-1/3 flex items-center justify-center bg-gradient-to-l from-black/40 to-transparent pointer-events-none animate-fade-out z-30">
+                            <div className="flex flex-col items-center gap-2 text-white">
+                              <div className="flex gap-1 animate-seek-right">
+                                <ChevronsRight size={36} className="fill-white stroke-none" />
+                              </div>
+                              <span className="text-[10px] font-black uppercase tracking-widest">+10s</span>
                             </div>
                           </div>
                         )}
@@ -2109,7 +2276,7 @@ function Watch({ type }) {
                         {currentTime >= 5 && currentTime <= (type === 'tv' ? 90 : 30) && (
                           <button
                             onClick={handleSkipIntro}
-                            className="absolute bottom-24 right-8 z-30 flex items-center gap-2 bg-black/60 hover:bg-black/85 text-white font-black uppercase tracking-wider text-[10px] px-5 py-3 rounded-full border border-white/10 backdrop-blur-md transition-all duration-300 active:scale-95 shadow-[0_4px_20px_rgba(0,0,0,0.5)] animate-in fade-in zoom-in-95 duration-300"
+                            className="absolute bottom-32 right-8 z-30 flex items-center gap-2 bg-black/60 hover:bg-black/85 text-white font-black uppercase tracking-wider text-[10px] px-5 py-3 rounded-full border border-white/10 backdrop-blur-md transition-all duration-300 active:scale-95 shadow-[0_4px_20px_rgba(0,0,0,0.5)] animate-in fade-in zoom-in-95 duration-300"
                             title="Skip Intro"
                           >
                             <FastForward size={12} className="text-white fill-white stroke-none" />
@@ -2119,7 +2286,7 @@ function Watch({ type }) {
 
                         {/* Settings Fly-Out Menu Panel */}
                         {showSettings && showControls && (
-                          <div className="absolute bottom-20 right-6 w-64 bg-[#0a0a0a]/95 backdrop-blur-md border border-white/10 rounded-2xl p-4 z-30 shadow-2xl flex flex-col gap-3 text-xs">
+                          <div className="absolute bottom-28 right-6 w-64 bg-[#0a0a0a]/95 backdrop-blur-md border border-white/10 rounded-2xl p-4 z-30 shadow-2xl flex flex-col gap-3 text-xs">
                             {settingsPage === 'main' && (
                               <>
                                 <div className="text-gray-500 font-black uppercase tracking-widest text-[9px] mb-1">Player Settings</div>
@@ -2252,27 +2419,39 @@ function Watch({ type }) {
                         )}
 
                         <div 
-                          className={`absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/90 via-black/40 to-transparent flex flex-col transition-opacity duration-300 z-20 ${
-                            showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                          className={`absolute bottom-6 left-6 right-6 p-4 bg-black/60 backdrop-blur-xl border border-white/10 rounded-2xl flex flex-col transition-all duration-300 shadow-[0_12px_40px_rgba(0,0,0,0.7)] player-controls-container z-20 ${
+                            showControls ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-4 scale-95 pointer-events-none'
                           }`}
+                          style={{
+                            borderColor: 'rgba(255, 255, 255, 0.08)',
+                            boxShadow: '0 12px 40px rgba(0, 0, 0, 0.75), 0 0 30px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1)'
+                          }}
                         >
                           {/* Seek Timeline */}
-                          <div className="relative w-full h-1.5 group/seek flex items-center cursor-pointer mb-4">
+                          <div 
+                            className="relative w-full h-4 group/seek flex items-center cursor-pointer mb-3 select-none"
+                            onMouseMove={handleTimelineMouseMove}
+                            onMouseLeave={handleTimelineMouseLeave}
+                          >
                             {/* Background Track */}
-                            <div className="absolute inset-0 bg-white/10 rounded-full" />
+                            <div className="absolute left-0 right-0 h-[3px] group-hover/seek:h-[6px] bg-white/10 rounded-full transition-all duration-200" />
+                            
                             {/* Buffered Progress */}
                             <div 
-                              className="absolute top-0 bottom-0 left-0 bg-white/20 rounded-full pointer-events-none" 
+                              className="absolute top-1/2 -translate-y-1/2 left-0 h-[3px] group-hover/seek:h-[6px] bg-white/20 rounded-full pointer-events-none transition-all duration-200" 
                               style={{ width: `${bufferedPct}%` }}
                             />
+                            
                             {/* Played Progress */}
                             <div 
-                              className="absolute top-0 bottom-0 left-0 rounded-full pointer-events-none" 
+                              className="absolute top-1/2 -translate-y-1/2 left-0 h-[3px] group-hover/seek:h-[6px] rounded-full pointer-events-none transition-all duration-200" 
                               style={{ 
                                 width: `${(currentTime / (duration || 1)) * 100}%`,
-                                backgroundColor: 'var(--accent-hex)'
+                                backgroundColor: 'var(--accent-hex)',
+                                boxShadow: '0 0 10px var(--accent-hex)'
                               }}
                             />
+                            
                             {/* Native range input overlay (transparent) */}
                             <input 
                               type="range"
@@ -2281,16 +2460,29 @@ function Watch({ type }) {
                               step={0.1}
                               value={currentTime}
                               onChange={(e) => handleSeek(parseFloat(e.target.value))}
-                              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
                             />
+                            
                             {/* Thumb (visible on hover) */}
                             <div 
-                              className="absolute w-3.5 h-3.5 rounded-full -ml-1.75 opacity-0 group-hover/seek:opacity-100 transition-opacity pointer-events-none shadow-lg shadow-black/40"
+                              className="absolute w-2.5 h-4 rounded-full -ml-1.25 opacity-0 group-hover/seek:opacity-100 transition-all duration-200 pointer-events-none shadow-lg z-30"
                               style={{ 
                                 left: `${(currentTime / (duration || 1)) * 100}%`,
-                                backgroundColor: 'var(--accent-hex)'
+                                backgroundColor: '#ffffff',
+                                border: '1.5px solid var(--accent-hex)',
+                                boxShadow: '0 0 12px var(--accent-hex)'
                               }}
                             />
+
+                            {/* Hover Tooltip */}
+                            {hoverTime !== null && (
+                              <div 
+                                className="absolute bottom-7 -translate-x-1/2 bg-[#0a0a0a]/95 backdrop-blur-md border border-white/15 px-2.5 py-1 rounded-lg text-[10px] font-black text-white pointer-events-none shadow-xl transition-all duration-100 z-30"
+                                style={{ left: `${hoverX}px` }}
+                              >
+                                {formatTime(hoverTime)}
+                              </div>
+                            )}
                           </div>
 
                           {/* Controls Row */}
