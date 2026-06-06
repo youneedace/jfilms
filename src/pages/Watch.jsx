@@ -304,46 +304,7 @@ function Watch({ type }) {
     };
   }, [resolvedSource]);
 
-  // Click handler delegation for single-click (play/pause) and double-click (10s seek)
-  const handlePlayerClick = useCallback((e) => {
-    // Exclude clicks on controls, settings, or overlay buttons
-    if (e.target.closest('.player-controls-container') || e.target.closest('.settings-menu-container') || e.target.closest('.skip-intro-btn') || e.target.closest('.ident-logo-img')) {
-      return;
-    }
-    
-    const currentTimeStamp = Date.now();
-    const timeDiff = currentTimeStamp - lastClickTimeRef.current;
-    
-    if (timeDiff < 300) {
-      // Double tap/click
-      clearTimeout(clickTimeoutRef.current);
-      
-      const rect = e.currentTarget.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const isLeft = x < rect.width / 2;
-      const v = videoRef.current;
-      
-      if (v) {
-        if (isLeft) {
-          v.currentTime = Math.max(0, v.currentTime - 10);
-          setCurrentTime(v.currentTime);
-          setRippleType('back');
-          setTimeout(() => setRippleType(null), 800);
-        } else {
-          v.currentTime = Math.min(v.duration || duration, v.currentTime + 10);
-          setCurrentTime(v.currentTime);
-          setRippleType('forward');
-          setTimeout(() => setRippleType(null), 800);
-        }
-      }
-    } else {
-      // Single tap/click (delayed slightly to verify no double tap)
-      clickTimeoutRef.current = setTimeout(() => {
-        togglePlay();
-      }, 300);
-    }
-    lastClickTimeRef.current = currentTimeStamp;
-  }, [togglePlay, duration]);
+
 
   const playIdentSound = () => {
     try {
@@ -1418,6 +1379,47 @@ function Watch({ type }) {
     }
   }, []);
 
+  // Click handler delegation for single-click (play/pause) and double-click (10s seek)
+  const handlePlayerClick = useCallback((e) => {
+    // Exclude clicks on controls, settings, or overlay buttons
+    if (e.target.closest('.player-controls-container') || e.target.closest('.settings-menu-container') || e.target.closest('.skip-intro-btn') || e.target.closest('.ident-logo-img')) {
+      return;
+    }
+    
+    const currentTimeStamp = Date.now();
+    const timeDiff = currentTimeStamp - lastClickTimeRef.current;
+    
+    if (timeDiff < 300) {
+      // Double tap/click
+      clearTimeout(clickTimeoutRef.current);
+      
+      const rect = e.currentTarget.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const isLeft = x < rect.width / 2;
+      const v = videoRef.current;
+      
+      if (v) {
+        if (isLeft) {
+          v.currentTime = Math.max(0, v.currentTime - 10);
+          setCurrentTime(v.currentTime);
+          setRippleType('back');
+          setTimeout(() => setRippleType(null), 800);
+        } else {
+          v.currentTime = Math.min(v.duration || duration, v.currentTime + 10);
+          setCurrentTime(v.currentTime);
+          setRippleType('forward');
+          setTimeout(() => setRippleType(null), 800);
+        }
+      }
+    } else {
+      // Single tap/click (delayed slightly to verify no double tap)
+      clickTimeoutRef.current = setTimeout(() => {
+        togglePlay();
+      }, 300);
+    }
+    lastClickTimeRef.current = currentTimeStamp;
+  }, [togglePlay, duration]);
+
   // Clear center icon animation after 800ms
   useEffect(() => {
     if (showCenterIcon) {
@@ -2287,7 +2289,7 @@ function Watch({ type }) {
                         {/* Settings Fly-Out Menu Panel */}
                         {showSettings && showControls && (
                           <div 
-                            className="absolute bottom-28 right-6 w-64 bg-[#0c0c0e]/95 backdrop-blur-2xl border border-white/10 rounded-2xl p-4.5 z-30 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col gap-3.5 text-xs transition-all duration-300 animate-in fade-in slide-in-from-bottom-2"
+                            className="absolute bottom-28 right-6 w-64 bg-[#0c0c0e]/95 backdrop-blur-2xl border border-white/10 rounded-2xl p-4 z-30 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col gap-3 text-xs transition-all duration-300 animate-in fade-in slide-in-from-bottom-2"
                             style={{
                               borderColor: 'rgba(255, 255, 255, 0.08)',
                               boxShadow: '0 20px 50px rgba(0, 0, 0, 0.85), 0 0 30px rgba(245, 158, 11, 0.03)'
@@ -2477,7 +2479,7 @@ function Watch({ type }) {
                             <div 
                               className="absolute top-1/2 -translate-y-1/2 left-0 h-[3px] group-hover/seek:h-[5px] rounded-full pointer-events-none transition-all duration-200" 
                               style={{ 
-                                width: `${(currentTime / (duration || 1)) * 100}%`,
+                                width: `${duration ? (currentTime / duration) * 100 : 0}%`,
                                 backgroundColor: 'var(--accent-hex)',
                                 boxShadow: '0 0 12px var(--accent-hex)'
                               }}
@@ -2498,7 +2500,7 @@ function Watch({ type }) {
                             <div 
                               className="absolute w-3.5 h-3.5 rounded-full -ml-1.75 opacity-0 group-hover/seek:opacity-100 scale-75 group-hover/seek:scale-100 transition-all duration-200 pointer-events-none shadow-lg z-30"
                               style={{ 
-                                left: `${(currentTime / (duration || 1)) * 100}%`,
+                                left: `${duration ? (currentTime / duration) * 100 : 0}%`,
                                 backgroundColor: '#ffffff',
                                 border: '2.5px solid var(--accent-hex)',
                                 boxShadow: '0 0 12px var(--accent-hex)'
@@ -2566,7 +2568,7 @@ function Watch({ type }) {
                             </div>
 
                             {/* Right group */}
-                            <div className="flex items-center gap-4.5">
+                            <div className="flex items-center gap-5">
                               {/* AirPlay Button */}
                               <button 
                                 onClick={triggerAirPlay}

@@ -1,6 +1,6 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
-import { Share2, Copy, Check, X, Sparkles } from 'lucide-react';
+import { BrowserRouter as Router, Routes, Route, useLocation, Link } from 'react-router-dom';
+import { Share2, Copy, Check, X, Sparkles, WifiOff } from 'lucide-react';
 import Navbar from './components/Navbar';
 import TopBar from './components/TopBar';
 import LandingPage from './pages/LandingPage';
@@ -9,6 +9,7 @@ import SearchOverlay from './components/SearchOverlay';
 import TimelineOverlay from './pages/TimelineOverlay';
 import Footer from './components/Footer';
 import { useAuth } from './context/AuthContext';
+import AnimatedBackground from './components/AnimatedBackground';
 
 // Lazy loaded page components
 const Home = lazy(() => import('./pages/Home'));
@@ -28,6 +29,7 @@ const ComicsContent = lazy(() => import('./pages/ComicsContent'));
 const ComicsReader = lazy(() => import('./pages/ComicsReader'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const DMCAPage = lazy(() => import('./pages/DMCAPage'));
+const OfflineWatch = lazy(() => import('./pages/OfflineWatch'));
 const _d = s => s.replace(/./g, (c, i) => String.fromCharCode(c.charCodeAt(0) - (i % 3 ? (i % 3 === 1 ? 1 : 4) : 3)));
 
 
@@ -36,8 +38,20 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
   const bypassServerFull = isVip && isVip();
   const location = useLocation();
   const isLanding = location.pathname === '/';
-  const isBypassRoute = ['/', '/login', '/vip', '/resetpassword', '/support', '/admin', '/dmca'].includes(location.pathname);
+  const isBypassRoute = ['/', '/login', '/vip', '/resetpassword', '/support', '/admin', '/dmca', '/offline'].includes(location.pathname);
   const [showSearch, setShowSearch] = useState(false);
+  const [isOffline, setIsOffline] = useState(!window.navigator.onLine);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   // Temporary test trigger for account deletion notice
   useEffect(() => {
@@ -279,8 +293,19 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
   const showAnn = announcement?.active && announcement?.text;
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white selection:bg-white/10 flex flex-col">
-      <div className={`flex-grow ${!isLanding ? (showAnn ? "pt-28" : "pt-20") : ""}`}>
+    <div className="min-h-screen bg-transparent text-white selection:bg-white/10 flex flex-col">
+      {/* Frosted Glass Background Layers */}
+      <div className="glass-grain" />
+      <AnimatedBackground />
+      <div className="mirror-highlight" />
+      <div className={`flex-grow ${!isLanding ? (showAnn || isOffline ? "pt-24" : "pt-16") : ""}`}>
+        {isOffline && (
+          <div className="bg-gradient-to-r from-orange-600 to-amber-500 text-white text-[10px] font-black text-center py-2.5 px-4 relative z-50 animate-in slide-in-from-top duration-300 uppercase tracking-widest flex items-center justify-center gap-1.5 shadow-lg border-b border-orange-500/10">
+            <WifiOff size={12} className="animate-pulse" />
+            <span>You are currently offline. Watch downloads in</span>
+            <Link to="/offline" className="underline font-black text-white hover:text-white/80 transition-colors">Offline Cinema</Link>
+          </div>
+        )}
         {showAnn && (
           <div className="announcement-banner text-white text-[10px] font-black text-center py-2.5 px-4 relative z-50 animate-in slide-in-from-top duration-300 uppercase tracking-widest flex items-center justify-center gap-1.5 shadow-lg">
             <Sparkles size={12} className="accent-text animate-pulse" />
@@ -322,6 +347,7 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
                 <Route path="/kdrama" element={<KDramaContent />} />
                 <Route path="/comics" element={<ComicsContent />} />
                 <Route path="/comics/read/:mangaId/:chapterId" element={<ComicsReader />} />
+                <Route path="/offline" element={<OfflineWatch />} />
                 <Route path="/test-deleted" element={<div className="min-h-screen bg-[#0a0a0a]" />} />
               </Routes>
             </Suspense>

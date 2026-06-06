@@ -109,7 +109,7 @@ function VIPPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] py-16 px-4">
+    <div className="min-h-screen bg-transparent py-16 px-4">
       {/* Loading Overlay */}
       {checkoutLoading && (
         <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center z-[9999]">

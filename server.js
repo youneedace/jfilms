@@ -2988,6 +2988,28 @@ app.get('/api/resolve-stream', async (req, res) => {
 
                   const validSource = sources.find(s => s.file && (s.file.includes('.m3u8') || s.file.includes('.mp4') || s.file.includes('.txt') || s.file.includes('master') || s.file.includes('playlist')));
                   if (validSource?.file) {
+                    // Check if stream URL is actually reachable and returning a valid response (not 502, 404, etc.)
+                    let isStreamWorking = false;
+                    try {
+                      const streamRes = await fetch(validSource.file, {
+                        headers: { ...headers, 'Referer': xpassEmbedUrl },
+                        timeout: 3000,
+                        agent: getAgent(validSource.file)
+                      });
+                      if (streamRes.status >= 200 && streamRes.status < 400) {
+                        isStreamWorking = true;
+                      } else {
+                        console.log(`[Stream Resolver] Layer 1 stream check for backup ${backup.name} returned status: ${streamRes.status}`);
+                      }
+                    } catch (checkErr) {
+                      console.log(`[Stream Resolver] Layer 1 stream check failed for backup ${backup.name}:`, checkErr.message);
+                    }
+
+                    if (!isStreamWorking) {
+                      console.log(`[Stream Resolver] Skipping dead/unreachable stream URL: ${validSource.file}`);
+                      continue;
+                    }
+
                     console.log(`[Stream Resolver] Layer 1 Success! Resolved stream URL via XPass: ${validSource.file}`);
                     
                     const subtitleTracks = data.playlist[0].tracks || [];
@@ -3117,14 +3139,44 @@ app.get('/api/resolve-stream', async (req, res) => {
     }
 
     if (m3u8Url) {
-      console.log(`[Stream Resolver] Successfully resolved stream: ${m3u8Url}`);
-      streamCache.set(cleanUrl, { m3u8Url, timestamp: Date.now() });
-      updateResolutionStatus(id, true, m3u8Url);
-      if (type === 'tv') {
-        updateResolutionStatus(`tv_${id}_s${season}e${episode}`, true, m3u8Url);
+      // Verify resolved stream URL is actually reachable and valid
+      let isStreamWorking = false;
+      try {
+        const streamRes = await fetch(m3u8Url, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+            'Referer': cleanUrl
+          },
+          timeout: 3000,
+          agent: getAgent(m3u8Url)
+        });
+        if (streamRes.status >= 200 && streamRes.status < 400) {
+          isStreamWorking = true;
+        } else {
+          console.log(`[Stream Resolver] Layer 2 resolved stream URL check returned status: ${streamRes.status}`);
+        }
+      } catch (checkErr) {
+        console.log(`[Stream Resolver] Layer 2 resolved stream URL check failed:`, checkErr.message);
       }
-      const finalIsCam = isCamVal !== null ? isCamVal : (checkUrlIsCam(m3u8Url) ? true : undefined);
-      res.json({ success: true, url: m3u8Url, isCam: finalIsCam });
+
+      if (isStreamWorking) {
+        console.log(`[Stream Resolver] Successfully resolved stream: ${m3u8Url}`);
+        streamCache.set(cleanUrl, { m3u8Url, timestamp: Date.now() });
+        updateResolutionStatus(id, true, m3u8Url);
+        if (type === 'tv') {
+          updateResolutionStatus(`tv_${id}_s${season}e${episode}`, true, m3u8Url);
+        }
+        const finalIsCam = isCamVal !== null ? isCamVal : (checkUrlIsCam(m3u8Url) ? true : undefined);
+        res.json({ success: true, url: m3u8Url, isCam: finalIsCam });
+      } else {
+        console.error(`[Stream Resolver] Resolved stream ${m3u8Url} but it is dead/unreachable.`);
+        if (type === 'tv') {
+          updateResolutionStatus(`tv_${id}_s${season}e${episode}`, false);
+        } else {
+          updateResolutionStatus(id, false);
+        }
+        res.status(504).json({ success: false, error: 'Resolved stream is currently unavailable' });
+      }
     } else {
       console.error(`[Stream Resolver] Failed to resolve stream in time for URL: ${cleanUrl}`);
       if (type === 'tv') {
@@ -3267,6 +3319,22 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     const { type, id } = req.params;
     const { season = 1, episode = 1 } = req.query;
     
+    // Check database stream resolution status
+    if (req.query.fallback !== 'true') {
+      try {
+        const dbId = type === 'tv' ? `tv_${id}_s${season}e${episode}` : id.toString();
+        const dbStatus = db.prepare('SELECT is_available FROM stream_resolutions WHERE tmdb_id = ?').get(dbId);
+        if (dbStatus && dbStatus.is_available === 0) {
+          return res.json({
+            success: false,
+            error: 'No video sources available for this content.'
+          });
+        }
+      } catch (e) {
+        console.error('[Source DB Check] Error checking availability:', e.message);
+      }
+    }
+
     const servers = [{ 
       name: 'JFilms Premium', 
       url: type === 'tv'
@@ -3321,13 +3389,17 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     
     let localPath = null;
     if (fs.existsSync(localMp4)) {
+      const stat = fs.statSync(localMp4);
+      const mtime = Math.floor(stat.mtimeMs / 1000);
       localPath = type === 'tv'
-        ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
-        : `/uploads/movies/${id}/index.mp4`;
+        ? `/uploads/tv/${id}/${season}/${episode}/index.mp4?v=${mtime}`
+        : `/uploads/movies/${id}/index.mp4?v=${mtime}`;
     } else if (fs.existsSync(localIndex)) {
+      const stat = fs.statSync(localIndex);
+      const mtime = Math.floor(stat.mtimeMs / 1000);
       localPath = type === 'tv'
-        ? `/uploads/tv/${id}/${season}/${episode}/index.m3u8`
-        : `/uploads/movies/${id}/index.m3u8`;
+        ? `/uploads/tv/${id}/${season}/${episode}/index.m3u8?v=${mtime}`
+        : `/uploads/movies/${id}/index.m3u8?v=${mtime}`;
     }
 
     if (localPath && req.query.fallback !== 'true') {
@@ -3428,9 +3500,10 @@ async function startCompilationJob(jobKey, type, id, season, episode, playlistUr
       fs.renameSync(tempPath, localMp4);
       console.log(`[Job Manager] Direct download complete for ${jobKey} -> ${localMp4}`);
 
+      const mtime = Math.floor(Date.now() / 1000);
       const downloadUrlPath = type === 'tv'
-        ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
-        : `/uploads/movies/${id}/index.mp4`;
+        ? `/uploads/tv/${id}/${season}/${episode}/index.mp4?v=${mtime}`
+        : `/uploads/movies/${id}/index.mp4?v=${mtime}`;
 
       activeCompileJobs.set(jobKey, { status: 'ready', url: downloadUrlPath });
       return;
@@ -3560,9 +3633,10 @@ async function startHlsCompilationJob(jobKey, type, id, season, episode, playlis
         }
 
         console.log(`[Job Manager] Remux complete for ${jobKey} -> ${localMp4}`);
+        const mtime = Math.floor(Date.now() / 1000);
         const downloadUrl = type === 'tv'
-          ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
-          : `/uploads/movies/${id}/index.mp4`;
+          ? `/uploads/tv/${id}/${season}/${episode}/index.mp4?v=${mtime}`
+          : `/uploads/movies/${id}/index.mp4?v=${mtime}`;
         activeCompileJobs.set(jobKey, { status: 'ready', url: downloadUrl });
       });
 
@@ -3619,9 +3693,11 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
 
     if (fs.existsSync(localMp4)) {
       if (req.query.json === 'true') {
+        const stat = fs.statSync(localMp4);
+        const mtime = Math.floor(stat.mtimeMs / 1000);
         const localPath = type === 'tv'
-          ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
-          : `/uploads/movies/${id}/index.mp4`;
+          ? `/uploads/tv/${id}/${season}/${episode}/index.mp4?v=${mtime}`
+          : `/uploads/movies/${id}/index.mp4?v=${mtime}`;
         return res.json({ success: true, type: 'ready', url: localPath });
       }
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -3719,9 +3795,11 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
               try {
                 fs.renameSync(tempPath, localMp4);
                 console.log(`[Download] Parallel background caching complete for ${jobKey} -> ${localMp4}`);
+                const stat = fs.statSync(localMp4);
+                const mtime = Math.floor(stat.mtimeMs / 1000);
                 const downloadUrlPath = type === 'tv'
-                  ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
-                  : `/uploads/movies/${id}/index.mp4`;
+                  ? `/uploads/tv/${id}/${season}/${episode}/index.mp4?v=${mtime}`
+                  : `/uploads/movies/${id}/index.mp4?v=${mtime}`;
                 activeCompileJobs.set(jobKey, { status: 'ready', url: downloadUrlPath });
               } catch (e) {
                 console.error(`[Download] Cache rename error:`, e.message);

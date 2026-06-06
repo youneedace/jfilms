@@ -1,0 +1,305 @@
+import { useEffect, useRef, useState } from 'react';
+
+export default function AnimatedBackground() {
+  const canvasRef = useRef(null);
+  const [accentColor, setAccentColor] = useState('255, 255, 255');
+  const [isTVDevice, setIsTVDevice] = useState(false);
+
+  useEffect(() => {
+    // 1. Detect if it's a TV device on mount and whenever body classes change
+    const checkTV = () => {
+      const hasTVClass = document.body.classList.contains('tv-device');
+      setIsTVDevice(hasTVClass);
+      return hasTVClass;
+    };
+    
+    checkTV();
+
+    const bodyObserver = new MutationObserver(() => {
+      checkTV();
+    });
+    bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+    // 2. Read the active theme's --accent value from document root
+    const updateThemeColor = () => {
+      const rootStyle = window.getComputedStyle(document.documentElement);
+      const accentVal = rootStyle.getPropertyValue('--accent').trim();
+      if (accentVal) {
+        setAccentColor(accentVal);
+      }
+    };
+
+    updateThemeColor();
+
+    const htmlObserver = new MutationObserver(() => {
+      updateThemeColor();
+    });
+    htmlObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+    return () => {
+      bodyObserver.disconnect();
+      htmlObserver.disconnect();
+    };
+  }, []);
+
+  const accentColorRef = useRef(accentColor);
+  useEffect(() => {
+    accentColorRef.current = accentColor;
+  }, [accentColor]);
+
+  useEffect(() => {
+    if (isTVDevice) return;
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let animationFrameId;
+    let width = (canvas.width = window.innerWidth);
+    let height = (canvas.height = window.innerHeight);
+
+    // Track mouse coordinates
+    const mouse = { x: -1000, y: -1000, targetX: -1000, targetY: -1000 };
+
+    const handleMouseMove = (e) => {
+      mouse.targetX = e.clientX;
+      mouse.targetY = e.clientY;
+    };
+
+    const handleMouseLeave = () => {
+      mouse.targetX = -1000;
+      mouse.targetY = -1000;
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseleave', handleMouseLeave);
+
+    // Handle high DPI displays
+    const resizeCanvas = () => {
+      const dpr = window.devicePixelRatio || 1;
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.scale(dpr, dpr);
+    };
+
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    // Particle class definition
+    class Particle {
+      constructor() {
+        this.reset();
+        this.y = Math.random() * height; // initial distribution
+      }
+
+      reset() {
+        this.x = Math.random() * width;
+        this.y = height + 20; // start slightly offscreen bottom
+        this.radius = Math.random() * 1.5 + 0.5;
+        this.baseAlpha = Math.random() * 0.25 + 0.05;
+        this.alpha = this.baseAlpha;
+        this.vx = (Math.random() - 0.5) * 0.15;
+        this.vy = -(Math.random() * 0.25 + 0.1); // slow upward drift
+        this.twinkleSpeed = Math.random() * 0.01 + 0.002;
+        this.twinklePhase = Math.random() * Math.PI * 2;
+        this.driftX = 0;
+        this.driftY = 0;
+      }
+
+      update() {
+        this.twinklePhase += this.twinkleSpeed;
+        // Twinkle effect
+        this.alpha = this.baseAlpha + Math.sin(this.twinklePhase) * (this.baseAlpha * 0.5);
+        this.alpha = Math.max(0.01, Math.min(0.4, this.alpha));
+
+        // Basic drift
+        this.x += this.vx;
+        this.y += this.vy;
+
+        // Subtle mouse reactivity (attract/repel)
+        if (mouse.x > -500 && mouse.y > -500) {
+          const dx = this.x - mouse.x;
+          const dy = this.y - mouse.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const maxDist = 200;
+
+          if (dist < maxDist) {
+            const force = (maxDist - dist) / maxDist;
+            // Add a tiny repel offset
+            this.driftX += (dx / dist) * force * 0.2;
+            this.driftY += (dy / dist) * force * 0.2;
+          }
+        }
+
+        // Apply mouse reaction drift with easing back to normal
+        this.x += this.driftX;
+        this.y += this.driftY;
+        this.driftX *= 0.95;
+        this.driftY *= 0.95;
+
+        // Reset if goes offscreen top or sides
+        if (this.y < -20 || this.x < -20 || this.x > width + 20) {
+          this.reset();
+        }
+      }
+
+      draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${accentColorRef.current}, ${this.alpha})`;
+        ctx.fill();
+      }
+    }
+
+    // Orb class definition (for background bokeh blobs)
+    class Orb {
+      constructor(index) {
+        this.index = index;
+        this.radius = Math.random() * 200 + 250; // Large 250px - 450px
+        this.x = Math.random() * width;
+        this.y = Math.random() * height;
+        
+        // Easing values for smooth drifting
+        this.angleX = Math.random() * Math.PI * 2;
+        this.angleY = Math.random() * Math.PI * 2;
+        this.speedX = Math.random() * 0.001 + 0.0005;
+        this.speedY = Math.random() * 0.001 + 0.0005;
+        
+        // Dynamic scaling
+        this.scaleX = Math.random() * 80 + 40;
+        this.scaleY = Math.random() * 80 + 40;
+        
+        // Store initial position
+        this.baseX = this.x;
+        this.baseY = this.y;
+      }
+
+      update() {
+        this.angleX += this.speedX;
+        this.angleY += this.speedY;
+
+        // Drift around initial spot using trigonometry
+        this.x = this.baseX + Math.sin(this.angleX) * this.scaleX;
+        this.y = this.baseY + Math.cos(this.angleY) * this.scaleY;
+
+        // Mouse influence: large blobs drift slightly away from mouse
+        if (mouse.x > -500 && mouse.y > -500) {
+          const dx = this.x - mouse.x;
+          const dy = this.y - mouse.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < 400) {
+            const force = (400 - dist) / 400;
+            this.x += (dx / dist) * force * 15;
+            this.y += (dy / dist) * force * 15;
+          }
+        }
+
+        // Keep inside screen boundaries (with padding)
+        const padding = -50;
+        if (this.x < padding) this.baseX += 0.5;
+        if (this.x > width - padding) this.baseX -= 0.5;
+        if (this.y < padding) this.baseY += 0.5;
+        if (this.y > height - padding) this.baseY -= 0.5;
+      }
+
+      draw() {
+        ctx.save();
+        const gradient = ctx.createRadialGradient(
+          this.x,
+          this.y,
+          0,
+          this.x,
+          this.y,
+          this.radius
+        );
+        
+        // Very low opacity so it's a subtle background wash (imdb gold or white or green or purple)
+        gradient.addColorStop(0, `rgba(${accentColorRef.current}, 0.07)`);
+        gradient.addColorStop(0.4, `rgba(${accentColorRef.current}, 0.03)`);
+        gradient.addColorStop(0.8, `rgba(${accentColorRef.current}, 0.005)`);
+        gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Initialize systems
+    const particleCount = Math.min(75, Math.floor((width * height) / 20000) + 20);
+    const particles = Array.from({ length: particleCount }, () => new Particle());
+    const orbs = Array.from({ length: 4 }, (_, i) => new Orb(i));
+
+    // Animation Loop
+    const draw = () => {
+      if (document.hidden) {
+        animationFrameId = requestAnimationFrame(draw);
+        return;
+      }
+
+      // Smooth mouse interpolation
+      if (mouse.targetX > -500) {
+        if (mouse.x === -1000) {
+          mouse.x = mouse.targetX;
+          mouse.y = mouse.targetY;
+        } else {
+          mouse.x += (mouse.targetX - mouse.x) * 0.08;
+          mouse.y += (mouse.targetY - mouse.y) * 0.08;
+        }
+      } else {
+        mouse.x = -1000;
+        mouse.y = -1000;
+      }
+
+      ctx.clearRect(0, 0, width, height);
+
+      // 1. Draw orbs
+      orbs.forEach((orb) => {
+        orb.update();
+        orb.draw();
+      });
+
+      // 2. Draw dust particles
+      particles.forEach((particle) => {
+        particle.update();
+        particle.draw();
+      });
+
+      animationFrameId = requestAnimationFrame(draw);
+    };
+
+    draw();
+
+    return () => {
+      cancelAnimationFrame(animationFrameId);
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseleave', handleMouseLeave);
+      window.removeEventListener('resize', resizeCanvas);
+    };
+  }, [isTVDevice]);
+
+  // Hide the canvas element completely on TV devices to optimize performance
+  if (isTVDevice) return null;
+
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        width: '100%',
+        height: '100%',
+        zIndex: -1,
+        pointerEvents: 'none',
+      }}
+    />
+  );
+}

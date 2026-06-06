@@ -123,7 +123,7 @@ function DirectPlayer({ tmdbId, title, type = 'movie' }) {
           >
             <div 
               className="h-full bg-primary rounded-full"
-              style={{ width: `${(currentTime / duration) * 100}%` }}
+              style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }}
             />
           </div>
         </div>

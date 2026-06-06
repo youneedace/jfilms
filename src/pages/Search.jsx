@@ -63,7 +63,7 @@ function Search() {
   };
 
   return (
-    <div className="min-h-screen pb-32 bg-[#0a0a0a] text-white">
+    <div className="min-h-screen pb-32 bg-transparent text-white">
       <div className="max-w-[1600px] mx-auto px-6 lg:px-12 py-10 lg:py-16">
         
         {/* Large Prominent Prompt Header & Search Input Box */}

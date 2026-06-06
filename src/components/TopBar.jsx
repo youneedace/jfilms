@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Search, User, Zap, Clock, X, History, Sparkles, LogOut } from 'lucide-react';
+import { Search, User, Zap, Clock, X, History, Sparkles, LogOut, WifiOff } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
@@ -101,19 +101,19 @@ function TopBar() {
   };
 
   return (
-    <div className="fixed top-0 left-0 right-0 h-20 bg-[#0a0a0a]/80 backdrop-blur-md z-40 px-6 lg:px-12 flex items-center justify-between border-b border-white/5">
+    <div className="topbar-glass fixed top-0 left-0 right-0 h-16 z-40 px-5 lg:px-10 flex items-center justify-between">
       {/* Left Actions (VIP Dropdown on mobile) */}
       <div className="flex items-center z-10 sm:hidden relative" ref={vipMenuMobileRef}>
         <button 
           onClick={() => setShowVipMenuMobile(!showVipMenuMobile)}
-          className="flex items-center space-x-1.5 bg-white/5 border border-white/10 text-white text-[10px] font-black uppercase tracking-widest px-3 py-2 rounded-full hover:bg-white/10 transition-all active:scale-95 select-none"
+          className="vip-menu-btn flex items-center gap-1.5 text-white text-[10px] font-black uppercase tracking-widest px-3 py-2 rounded-xl active:scale-95 select-none"
         >
           <User size={12} className="text-yellow-400 fill-yellow-400/20" />
           <span>VIP</span>
         </button>
 
         {showVipMenuMobile && (
-          <div className="absolute left-0 top-full mt-2 w-44 bg-[#121212] border border-white/10 rounded-2xl shadow-2xl overflow-hidden py-1 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="vip-dropdown-glass absolute left-0 top-full mt-2 w-44 overflow-hidden py-1 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
             <Link 
               to="/login" 
               onClick={() => setShowVipMenuMobile(false)}
@@ -128,7 +128,7 @@ function TopBar() {
             >
               Reset Password
             </Link>
-            <div className="border-t border-white/10 my-1"></div>
+            <div className="border-t border-white/8 my-1"></div>
             <Link 
               to="/vip" 
               onClick={() => setShowVipMenuMobile(false)}
@@ -141,27 +141,38 @@ function TopBar() {
       </div>
       <div className="hidden sm:block flex-1" />
 
-      {/* Centered animated Logo */}
+      {/* Centered Logo */}
       <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center z-10">
         <Link to="/home" className="flex items-center group hover:scale-105 transition-transform duration-300 logo-3d-container">
-          <img src="/logo.png?v=8" alt="JFilms Logo" className="h-14 md:h-20 w-auto object-contain select-none" />
+          <img src="/logo.png?v=8" alt="JFilms Logo" className="h-12 md:h-16 w-auto object-contain select-none" />
         </Link>
       </div>
 
       {/* User Actions */}
-      <div className="flex items-center space-x-3 z-10">
+      <div className="flex items-center gap-2.5 z-10">
+        {/* Offline Cinema Link */}
+        <Link 
+          to="/offline" 
+          className="flex items-center gap-1.5 text-white hover:text-white hover:border-orange-500/30 hover:bg-orange-500/10 text-[10px] lg:text-xs font-black uppercase tracking-widest px-3.5 lg:px-4 py-2 lg:py-2.5 rounded-xl border border-white/8 bg-white/5 active:scale-95 transition-all select-none"
+          title="Offline Cinema / Camping Mode"
+        >
+          <WifiOff size={12} className="text-orange-400" />
+          <span className="hidden md:inline">Offline Cinema</span>
+          <span className="md:hidden">Offline</span>
+        </Link>
+
         {/* VIP Dropdown Menu (Desktop) */}
         <div className="hidden sm:block relative" ref={vipMenuRef}>
           <button 
             onClick={() => setShowVipMenu(!showVipMenu)}
-            className="flex items-center space-x-1.5 bg-white/5 border border-white/10 hover:border-white/20 text-white text-[10px] lg:text-xs font-black uppercase tracking-widest px-3.5 lg:px-4 py-2 lg:py-2.5 rounded-full shadow-[0_0_15px_rgba(255,255,255,0.05)] transition-all transform active:scale-95 select-none"
+            className="vip-menu-btn flex items-center gap-1.5 text-white text-[10px] lg:text-xs font-black uppercase tracking-widest px-3.5 lg:px-4 py-2 lg:py-2.5 rounded-xl active:scale-95 select-none"
           >
             <User size={12} className="text-yellow-400 fill-yellow-400/20" />
             <span>VIP Menu</span>
           </button>
 
           {showVipMenu && (
-            <div className="absolute right-0 top-full mt-2 w-48 bg-[#121212] border border-white/10 rounded-2xl shadow-2xl overflow-hidden py-1 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="vip-dropdown-glass absolute right-0 top-full mt-2 w-48 overflow-hidden py-1 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
               <Link 
                 to="/login" 
                 onClick={() => setShowVipMenu(false)}
@@ -176,7 +187,7 @@ function TopBar() {
               >
                 Reset Password
               </Link>
-              <div className="border-t border-white/10 my-1"></div>
+              <div className="border-t border-white/8 my-1"></div>
               <Link 
                 to="/vip" 
                 onClick={() => setShowVipMenu(false)}
@@ -189,7 +200,7 @@ function TopBar() {
         </div>
 
         {user && isVip() && (
-          <Link to="/account" className="w-10 h-10 rounded-full bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center hover:scale-105 transition-transform" title="My Account">
+          <Link to="/account" className="w-9 h-9 rounded-xl bg-white/5 border border-white/8 overflow-hidden flex items-center justify-center hover:scale-105 hover:bg-white/8 transition-all" title="My Account">
             <span className="text-white font-bold text-sm uppercase">{user.email[0]}</span>
           </Link>
         )}
@@ -197,10 +208,10 @@ function TopBar() {
         {user && (
           <button 
             onClick={() => { logout(); navigate('/home'); }} 
-            className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center hover:bg-red-500/10 hover:border-red-500/30 text-gray-400 hover:text-red-400 transition-all transform active:scale-95" 
+            className="w-9 h-9 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center hover:bg-red-500/10 hover:border-red-500/30 text-gray-400 hover:text-red-400 transition-all active:scale-95" 
             title="Sign Out"
           >
-            <LogOut size={18} />
+            <LogOut size={16} />
           </button>
         )}
       </div>

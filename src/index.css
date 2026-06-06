@@ -141,7 +141,55 @@ body {
 
 #root {
   min-height: 100vh;
-  background-color: var(--bg-color);
+  background: var(--bg-gradient) !important;
+  position: relative;
+  z-index: 0;
+}
+
+/* --- Frosted Glass Background System --- */
+
+/* Noise grain texture overlay for frosted glass feel */
+.glass-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 1;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 512px 512px;
+  mix-blend-mode: soft-light;
+}
+
+/* Ambient accent wash — visible top glow */
+.glass-ambient {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  animation: glassAmbientIn 2s cubic-bezier(0.16, 1, 0.3, 1) 0.3s forwards;
+  background:
+    radial-gradient(ellipse 60% 40% at 50% -5%, rgba(var(--accent), 0.12) 0%, transparent 60%),
+    radial-gradient(circle 400px at 85% 20%, rgba(var(--accent), 0.06) 0%, transparent 60%),
+    radial-gradient(circle 350px at 10% 80%, rgba(var(--accent), 0.05) 0%, transparent 60%);
+}
+
+/* Top shimmer highlight — accent gradient line */
+.mirror-highlight {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, rgba(var(--accent), 0.1) 15%, rgba(var(--accent), 0.25) 50%, rgba(var(--accent), 0.1) 85%, transparent 100%);
+  z-index: 41;
+  pointer-events: none;
+}
+
+@keyframes glassAmbientIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* Scroll-reveal animation */
@@ -614,6 +662,113 @@ video::cue {
 .animate-center-ripple-icon {
   animation: centerRippleIcon 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+/* --- Premium Navigation System Redesign (10x Cleaner & Nicer) --- */
+.nav-capsule {
+  background: rgba(10, 10, 12, 0.6) !important;
+  backdrop-filter: blur(24px) !important;
+  -webkit-backdrop-filter: blur(24px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nav-item-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px !important;
+  border-radius: 1rem !important;
+  border: 1px solid transparent !important;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  outline: none !important;
+  user-select: none;
+}
+
+.nav-item-btn-active {
+  background-color: rgba(var(--accent), 0.08) !important;
+  border-color: rgba(var(--accent), 0.2) !important;
+  color: var(--accent-hex) !important;
+  box-shadow: 0 0 20px rgba(var(--accent), 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+  transform: translateY(-2px) scale(1.05);
+}
+
+.nav-item-btn-active .nav-icon-wrapper {
+  color: var(--accent-hex) !important;
+}
+
+.nav-item-btn-active .nav-label {
+  color: var(--accent-hex) !important;
+  font-weight: 900;
+}
+
+.nav-item-btn-inactive {
+  color: rgba(255, 255, 255, 0.4) !important;
+}
+
+.nav-item-btn-inactive:hover {
+  color: #ffffff !important;
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  transform: translateY(-1px);
+}
+
+.nav-icon-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nav-item-btn:hover .nav-icon-wrapper {
+  transform: scale(1.1);
+}
+
+.nav-item-btn:active {
+  transform: scale(0.95) !important;
+}
+
+.nav-label {
+  font-size: 8.5px !important;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  margin-top: 4px;
+  transition: color 0.3s ease;
+}
+
+/* Glassmorphic TopBar */
+.topbar-glass {
+  background: rgba(10, 10, 12, 0.6) !important;
+  backdrop-filter: blur(24px) !important;
+  -webkit-backdrop-filter: blur(24px) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.4) !important;
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.vip-menu-btn {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.vip-menu-btn:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+  box-shadow: 0 0 15px rgba(255, 255, 255, 0.05) !important;
+}
+
+.vip-dropdown-glass {
+  background: rgba(12, 12, 14, 0.9) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6) !important;
+  border-radius: 1.25rem !important;
+}
+
 
 
 

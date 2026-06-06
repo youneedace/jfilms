@@ -48,8 +48,10 @@ export function AuthProvider({ children }) {
         }
       })
       .catch(() => {
-        localStorage.removeItem('jflix_token');
-        setUser(null);
+        if (window.navigator.onLine !== false) {
+          localStorage.removeItem('jflix_token');
+          setUser(null);
+        }
       })
       .finally(() => setLoading(false));
   }, []);
