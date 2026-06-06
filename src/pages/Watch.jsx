@@ -2286,27 +2286,33 @@ function Watch({ type }) {
 
                         {/* Settings Fly-Out Menu Panel */}
                         {showSettings && showControls && (
-                          <div className="absolute bottom-28 right-6 w-64 bg-[#0a0a0a]/95 backdrop-blur-md border border-white/10 rounded-2xl p-4 z-30 shadow-2xl flex flex-col gap-3 text-xs">
+                          <div 
+                            className="absolute bottom-28 right-6 w-64 bg-[#0c0c0e]/95 backdrop-blur-2xl border border-white/10 rounded-2xl p-4.5 z-30 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col gap-3.5 text-xs transition-all duration-300 animate-in fade-in slide-in-from-bottom-2"
+                            style={{
+                              borderColor: 'rgba(255, 255, 255, 0.08)',
+                              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.85), 0 0 30px rgba(245, 158, 11, 0.03)'
+                            }}
+                          >
                             {settingsPage === 'main' && (
                               <>
-                                <div className="text-gray-500 font-black uppercase tracking-widest text-[9px] mb-1">Player Settings</div>
+                                <div className="text-gray-400 font-bold uppercase tracking-wider text-[9px] mb-0.5 pb-2 border-b border-white/5">Player Settings</div>
                                 
                                 {qualityLevels.length > 0 && (
                                   <button 
                                     onClick={() => setSettingsPage('quality')}
-                                    className="flex items-center justify-between py-2 px-3 rounded-xl hover:bg-white/5 text-white/80 hover:text-white transition-all text-left"
+                                    className="flex items-center justify-between py-2.5 px-3 rounded-xl hover:bg-white/5 text-white/80 hover:text-white transition-all text-left active:scale-[0.98]"
                                   >
-                                    <span className="font-bold">Quality</span>
-                                    <span className="text-gray-400">{currentLevel === -1 ? 'Auto' : `${qualityLevels[currentLevel]?.height}p`} ›</span>
+                                    <span className="font-semibold">Quality</span>
+                                    <span className="text-gray-400 text-[11px]">{currentLevel === -1 ? 'Auto' : `${qualityLevels[currentLevel]?.height}p`} ›</span>
                                   </button>
                                 )}
 
                                 <button 
                                   onClick={() => setSettingsPage('subtitles')}
-                                  className="flex items-center justify-between py-2 px-3 rounded-xl hover:bg-white/5 text-white/80 hover:text-white transition-all text-left"
+                                  className="flex items-center justify-between py-2.5 px-3 rounded-xl hover:bg-white/5 text-white/80 hover:text-white transition-all text-left active:scale-[0.98]"
                                 >
-                                  <span className="font-bold">Subtitles</span>
-                                  <span className="text-gray-400">
+                                  <span className="font-semibold">Subtitles</span>
+                                  <span className="text-gray-400 text-[11px]">
                                     {selectedSubtitleLang === 'off' 
                                       ? 'Off' 
                                       : subtitles.find(s => s.langCode === selectedSubtitleLang)?.language || 'Off'} ›
@@ -2315,10 +2321,10 @@ function Watch({ type }) {
 
                                 <button 
                                   onClick={() => setSettingsPage('speed')}
-                                  className="flex items-center justify-between py-2 px-3 rounded-xl hover:bg-white/5 text-white/80 hover:text-white transition-all text-left"
+                                  className="flex items-center justify-between py-2.5 px-3 rounded-xl hover:bg-white/5 text-white/80 hover:text-white transition-all text-left active:scale-[0.98]"
                                 >
-                                  <span className="font-bold">Playback Speed</span>
-                                  <span className="text-gray-400">{playbackSpeed === 1 ? 'Normal' : `${playbackSpeed}x`} ›</span>
+                                  <span className="font-semibold">Playback Speed</span>
+                                  <span className="text-gray-400 text-[11px]">{playbackSpeed === 1 ? 'Normal' : `${playbackSpeed}x`} ›</span>
                                 </button>
                               </>
                             )}
@@ -2327,15 +2333,20 @@ function Watch({ type }) {
                               <>
                                 <button 
                                   onClick={() => setSettingsPage('main')}
-                                  className="text-left font-black uppercase tracking-widest text-[9px] text-gray-500 hover:text-white mb-1 transition-all"
+                                  className="text-left font-bold uppercase tracking-wider text-[9px] text-gray-400 hover:text-white mb-2 transition-all"
                                 >
                                   ‹ Back to Settings
                                 </button>
                                 <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-1">
                                   <button 
                                     onClick={() => { setSelectedSubtitleLang('off'); setSettingsPage('main'); }}
-                                    className={`text-left px-3 py-2 rounded-xl transition-all ${selectedSubtitleLang === 'off' ? 'text-black font-black' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
-                                    style={selectedSubtitleLang === 'off' ? { backgroundColor: 'var(--accent-hex)' } : {}}
+                                    className={`text-left px-3 py-2 rounded-xl transition-all border ${selectedSubtitleLang === 'off' ? 'font-bold' : 'border-transparent text-gray-400 hover:text-white hover:bg-white/5'}`}
+                                    style={selectedSubtitleLang === 'off' ? { 
+                                      backgroundColor: 'rgba(var(--accent, 245, 158, 11), 0.12)', 
+                                      borderColor: 'rgba(var(--accent, 245, 158, 11), 0.3)', 
+                                      color: 'var(--accent-hex, #f59e0b)',
+                                      borderWidth: '1px'
+                                    } : {}}
                                   >
                                     Off
                                   </button>
@@ -2343,8 +2354,13 @@ function Watch({ type }) {
                                     <button 
                                       key={sub.langCode}
                                       onClick={() => { setSelectedSubtitleLang(sub.langCode); setSettingsPage('main'); }}
-                                      className={`text-left px-3 py-2 rounded-xl transition-all ${selectedSubtitleLang === sub.langCode ? 'text-black font-black' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
-                                      style={selectedSubtitleLang === sub.langCode ? { backgroundColor: 'var(--accent-hex)' } : {}}
+                                      className={`text-left px-3 py-2 rounded-xl transition-all border ${selectedSubtitleLang === sub.langCode ? 'font-bold' : 'border-transparent text-gray-400 hover:text-white hover:bg-white/5'}`}
+                                      style={selectedSubtitleLang === sub.langCode ? { 
+                                        backgroundColor: 'rgba(var(--accent, 245, 158, 11), 0.12)', 
+                                        borderColor: 'rgba(var(--accent, 245, 158, 11), 0.3)', 
+                                        color: 'var(--accent-hex, #f59e0b)',
+                                        borderWidth: '1px'
+                                      } : {}}
                                     >
                                       {sub.language}
                                     </button>
@@ -2362,7 +2378,7 @@ function Watch({ type }) {
                               <>
                                 <button 
                                   onClick={() => setSettingsPage('main')}
-                                  className="text-left font-black uppercase tracking-widest text-[9px] text-gray-500 hover:text-white mb-1 transition-all"
+                                  className="text-left font-bold uppercase tracking-wider text-[9px] text-gray-400 hover:text-white mb-2 transition-all"
                                 >
                                   ‹ Back to Settings
                                 </button>
@@ -2376,8 +2392,13 @@ function Watch({ type }) {
                                         setPlaybackSpeed(spd);
                                         setSettingsPage('main');
                                       }}
-                                      className={`text-left px-3 py-2 rounded-xl transition-all ${playbackSpeed === spd ? 'text-black font-black' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
-                                      style={playbackSpeed === spd ? { backgroundColor: 'var(--accent-hex)' } : {}}
+                                      className={`text-left px-3 py-2 rounded-xl transition-all border ${playbackSpeed === spd ? 'font-bold' : 'border-transparent text-gray-400 hover:text-white hover:bg-white/5'}`}
+                                      style={playbackSpeed === spd ? { 
+                                        backgroundColor: 'rgba(var(--accent, 245, 158, 11), 0.12)', 
+                                        borderColor: 'rgba(var(--accent, 245, 158, 11), 0.3)', 
+                                        color: 'var(--accent-hex, #f59e0b)',
+                                        borderWidth: '1px'
+                                      } : {}}
                                     >
                                       {spd === 1 ? 'Normal' : `${spd}x`}
                                     </button>
@@ -2390,15 +2411,20 @@ function Watch({ type }) {
                               <>
                                 <button 
                                   onClick={() => setSettingsPage('main')}
-                                  className="text-left font-black uppercase tracking-widest text-[9px] text-gray-500 hover:text-white mb-1 transition-all"
+                                  className="text-left font-bold uppercase tracking-wider text-[9px] text-gray-400 hover:text-white mb-2 transition-all"
                                 >
                                   ‹ Back to Settings
                                 </button>
                                 <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-1">
                                   <button 
                                     onClick={() => { setQualityLevel(-1); setSettingsPage('main'); }}
-                                    className={`text-left px-3 py-2 rounded-xl transition-all ${currentLevel === -1 ? 'text-black font-black' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
-                                    style={currentLevel === -1 ? { backgroundColor: 'var(--accent-hex)' } : {}}
+                                    className={`text-left px-3 py-2 rounded-xl transition-all border ${currentLevel === -1 ? 'font-bold' : 'border-transparent text-gray-400 hover:text-white hover:bg-white/5'}`}
+                                    style={currentLevel === -1 ? { 
+                                      backgroundColor: 'rgba(var(--accent, 245, 158, 11), 0.12)', 
+                                      borderColor: 'rgba(var(--accent, 245, 158, 11), 0.3)', 
+                                      color: 'var(--accent-hex, #f59e0b)',
+                                      borderWidth: '1px'
+                                    } : {}}
                                   >
                                     Auto
                                   </button>
@@ -2406,8 +2432,13 @@ function Watch({ type }) {
                                     <button 
                                       key={lvl.index}
                                       onClick={() => { setQualityLevel(lvl.index); setSettingsPage('main'); }}
-                                      className={`text-left px-3 py-2 rounded-xl transition-all ${currentLevel === lvl.index ? 'text-black font-black' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
-                                      style={currentLevel === lvl.index ? { backgroundColor: 'var(--accent-hex)' } : {}}
+                                      className={`text-left px-3 py-2 rounded-xl transition-all border ${currentLevel === lvl.index ? 'font-bold' : 'border-transparent text-gray-400 hover:text-white hover:bg-white/5'}`}
+                                      style={currentLevel === lvl.index ? { 
+                                        backgroundColor: 'rgba(var(--accent, 245, 158, 11), 0.12)', 
+                                        borderColor: 'rgba(var(--accent, 245, 158, 11), 0.3)', 
+                                        color: 'var(--accent-hex, #f59e0b)',
+                                        borderWidth: '1px'
+                                      } : {}}
                                     >
                                       {lvl.label}
                                     </button>
@@ -2419,7 +2450,7 @@ function Watch({ type }) {
                         )}
 
                         <div 
-                          className={`absolute bottom-6 left-6 right-6 p-4 bg-black/60 backdrop-blur-xl border border-white/10 rounded-2xl flex flex-col transition-all duration-300 shadow-[0_12px_40px_rgba(0,0,0,0.7)] player-controls-container z-20 ${
+                          className={`absolute bottom-6 left-6 right-6 p-4 bg-[#0a0a0c]/70 backdrop-blur-2xl border border-white/10 rounded-2xl flex flex-col transition-all duration-300 shadow-[0_12px_40px_rgba(0,0,0,0.85)] player-controls-container z-20 ${
                             showControls ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-4 scale-95 pointer-events-none'
                           }`}
                           style={{
@@ -2434,21 +2465,21 @@ function Watch({ type }) {
                             onMouseLeave={handleTimelineMouseLeave}
                           >
                             {/* Background Track */}
-                            <div className="absolute left-0 right-0 h-[3px] group-hover/seek:h-[6px] bg-white/10 rounded-full transition-all duration-200" />
+                            <div className="absolute left-0 right-0 h-[3px] group-hover/seek:bg-white/15 group-hover/seek:h-[5px] bg-white/10 rounded-full transition-all duration-200" />
                             
                             {/* Buffered Progress */}
                             <div 
-                              className="absolute top-1/2 -translate-y-1/2 left-0 h-[3px] group-hover/seek:h-[6px] bg-white/20 rounded-full pointer-events-none transition-all duration-200" 
+                              className="absolute top-1/2 -translate-y-1/2 left-0 h-[3px] group-hover/seek:h-[5px] bg-white/20 rounded-full pointer-events-none transition-all duration-200" 
                               style={{ width: `${bufferedPct}%` }}
                             />
                             
                             {/* Played Progress */}
                             <div 
-                              className="absolute top-1/2 -translate-y-1/2 left-0 h-[3px] group-hover/seek:h-[6px] rounded-full pointer-events-none transition-all duration-200" 
+                              className="absolute top-1/2 -translate-y-1/2 left-0 h-[3px] group-hover/seek:h-[5px] rounded-full pointer-events-none transition-all duration-200" 
                               style={{ 
                                 width: `${(currentTime / (duration || 1)) * 100}%`,
                                 backgroundColor: 'var(--accent-hex)',
-                                boxShadow: '0 0 10px var(--accent-hex)'
+                                boxShadow: '0 0 12px var(--accent-hex)'
                               }}
                             />
                             
@@ -2465,11 +2496,11 @@ function Watch({ type }) {
                             
                             {/* Thumb (visible on hover) */}
                             <div 
-                              className="absolute w-2.5 h-4 rounded-full -ml-1.25 opacity-0 group-hover/seek:opacity-100 transition-all duration-200 pointer-events-none shadow-lg z-30"
+                              className="absolute w-3.5 h-3.5 rounded-full -ml-1.75 opacity-0 group-hover/seek:opacity-100 scale-75 group-hover/seek:scale-100 transition-all duration-200 pointer-events-none shadow-lg z-30"
                               style={{ 
                                 left: `${(currentTime / (duration || 1)) * 100}%`,
                                 backgroundColor: '#ffffff',
-                                border: '1.5px solid var(--accent-hex)',
+                                border: '2.5px solid var(--accent-hex)',
                                 boxShadow: '0 0 12px var(--accent-hex)'
                               }}
                             />
@@ -2477,7 +2508,7 @@ function Watch({ type }) {
                             {/* Hover Tooltip */}
                             {hoverTime !== null && (
                               <div 
-                                className="absolute bottom-7 -translate-x-1/2 bg-[#0a0a0a]/95 backdrop-blur-md border border-white/15 px-2.5 py-1 rounded-lg text-[10px] font-black text-white pointer-events-none shadow-xl transition-all duration-100 z-30"
+                                className="absolute bottom-7 -translate-x-1/2 bg-[#0c0c0e]/95 backdrop-blur-md border border-[var(--accent-hex)]/35 px-3 py-1 rounded-full text-[10px] font-bold text-[var(--accent-hex)] pointer-events-none shadow-[0_4px_12px_rgba(0,0,0,0.5)] transition-all duration-100 z-30"
                                 style={{ left: `${hoverX}px` }}
                               >
                                 {formatTime(hoverTime)}
@@ -2488,21 +2519,21 @@ function Watch({ type }) {
                           {/* Controls Row */}
                           <div className="flex items-center justify-between">
                             {/* Left group */}
-                            <div className="flex items-center gap-6">
+                            <div className="flex items-center gap-5">
                               <button 
                                 onClick={togglePlay} 
-                                className="text-white hover:text-white/80 active:scale-95 transition-all"
+                                className="text-white hover:text-[var(--accent-hex)] hover:scale-110 active:scale-95 transition-all duration-200"
                               >
-                                {isPlaying ? <Pause size={16} className="fill-white stroke-none" /> : <Play size={16} className="fill-white stroke-none" />}
+                                {isPlaying ? <Pause size={18} className="fill-current stroke-none" /> : <Play size={18} className="fill-current stroke-none ml-0.5" />}
                               </button>
 
                               {/* Volume with hover slide-out */}
-                              <div className="flex items-center gap-2 group/volume">
+                              <div className="flex items-center gap-2.5 group/volume">
                                 <button 
                                   onClick={toggleMute} 
-                                  className="text-white hover:text-white/80 active:scale-95 transition-all"
+                                  className="text-white hover:text-[var(--accent-hex)] hover:scale-110 active:scale-95 transition-all duration-200"
                                 >
-                                  {isMuted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                                  {isMuted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
                                 </button>
                                 <div className="w-0 group-hover/volume:w-24 transition-all duration-300 overflow-hidden flex items-center h-5">
                                   <input 
@@ -2512,40 +2543,46 @@ function Watch({ type }) {
                                     step={0.05}
                                     value={isMuted ? 0 : volume}
                                     onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                                    className="w-20 accent-white bg-white/20 h-1 rounded-full appearance-none cursor-pointer"
+                                    className="w-20 h-1 rounded-full appearance-none cursor-pointer timeline-input-range"
+                                    style={{
+                                      background: 'linear-gradient(to right, var(--accent-hex) ' + (isMuted ? 0 : volume * 100) + '%, rgba(255, 255, 255, 0.2) ' + (isMuted ? 0 : volume * 100) + '%)'
+                                    }}
                                   />
                                 </div>
                               </div>
 
                               {/* Time Display */}
-                              <div className="text-white/80 text-xs font-semibold select-none tabular-nums">
-                                {formatTime(currentTime)} <span className="text-white/30 mx-1">/</span> {formatTime(duration)}
+                              <div className="text-gray-300 text-[11px] font-bold tracking-wide select-none tabular-nums flex items-center">
+                                <span>{formatTime(currentTime)}</span>
+                                <span className="text-white/20 mx-1.5 font-normal">/</span>
+                                <span className="text-gray-400 font-medium">{formatTime(duration)}</span>
                               </div>
                             </div>
 
-                            {/* Middle Brand Label */}
-                            <div className="hidden md:block text-white/40 text-[10px] font-black uppercase tracking-[0.25em] select-none text-center">
+                            {/* Middle Brand Badge */}
+                            <div className="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 border border-white/5 text-[9px] font-bold text-gray-400 uppercase tracking-[0.2em] select-none hover:border-[var(--accent-hex)]/20 hover:text-[var(--accent-hex)] hover:bg-[var(--accent-hex)]/5 transition-all duration-300">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" style={{ backgroundColor: 'var(--accent-hex)' }} />
                               JFilms.net Server
                             </div>
 
                             {/* Right group */}
-                            <div className="flex items-center gap-4">
+                            <div className="flex items-center gap-4.5">
                               {/* AirPlay Button */}
                               <button 
                                 onClick={triggerAirPlay}
-                                className="text-white/80 hover:text-white transition-all active:scale-95"
+                                className="text-white/80 hover:text-[var(--accent-hex)] hover:scale-110 active:scale-95 transition-all duration-200"
                                 title="AirPlay"
                               >
-                                <Airplay size={16} />
+                                <Airplay size={18} />
                               </button>
 
                               {/* PiP Button */}
                               <button 
                                 onClick={togglePiP}
-                                className="text-white/80 hover:text-white transition-all active:scale-95"
+                                className="text-white/80 hover:text-[var(--accent-hex)] hover:scale-110 active:scale-95 transition-all duration-200"
                                 title="Picture in Picture"
                               >
-                                <PictureInPicture size={16} />
+                                <PictureInPicture size={18} />
                               </button>
 
                               {/* Settings Gear Button */}
@@ -2554,19 +2591,19 @@ function Watch({ type }) {
                                   setSettingsPage('main');
                                   setShowSettings(!showSettings);
                                 }}
-                                className={`text-white/80 hover:text-white transition-all active:scale-95 ${showSettings ? 'rotate-45 text-white' : ''}`}
+                                className={`text-white/80 hover:text-[var(--accent-hex)] hover:scale-110 active:scale-95 transition-all duration-200 ${showSettings ? 'rotate-45 text-[var(--accent-hex)]' : ''}`}
                                 title="Settings"
                               >
-                                <Settings size={16} />
+                                <Settings size={18} />
                               </button>
 
                               {/* Fullscreen Button */}
                               <button 
                                 onClick={toggleFullscreen}
-                                className="text-white/80 hover:text-white transition-all active:scale-95"
+                                className="text-white/80 hover:text-[var(--accent-hex)] hover:scale-110 active:scale-95 transition-all duration-200"
                                 title="Toggle Fullscreen"
                               >
-                                {isFullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
+                                {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
                               </button>
                             </div>
                           </div>
