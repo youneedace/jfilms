@@ -3347,7 +3347,7 @@ async function startCompilationJob(jobKey, type, id, season, episode, playlistUr
 
     console.log(`[Job Manager] Starting yt-dlp download for ${jobKey}: ${playlistUrl.substring(0, 80)}`);
 
-    const ytdlp = execFile(ytdlpPath, args, { timeout: 1800000 });
+    const ytdlp = spawn(ytdlpPath, args, { timeout: 1800000 });
 
     ytdlp.stdout.on('data', (data) => {
       const line = data.toString().trim();
