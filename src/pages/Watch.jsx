@@ -2278,7 +2278,7 @@ function Watch({ type }) {
                         {currentTime >= 5 && currentTime <= (type === 'tv' ? 90 : 30) && (
                           <button
                             onClick={handleSkipIntro}
-                            className="absolute bottom-32 right-8 z-30 flex items-center gap-2 bg-black/60 hover:bg-black/85 text-white font-black uppercase tracking-wider text-[10px] px-5 py-3 rounded-full border border-white/10 backdrop-blur-md transition-all duration-300 active:scale-95 shadow-[0_4px_20px_rgba(0,0,0,0.5)] animate-in fade-in zoom-in-95 duration-300"
+                            className="absolute bottom-[80px] right-2 md:bottom-32 md:right-8 z-30 flex items-center gap-2 bg-black/60 hover:bg-black/85 text-white font-black uppercase tracking-wider text-[10px] px-4 py-2.5 md:px-5 md:py-3 rounded-full border border-white/10 backdrop-blur-md transition-all duration-300 active:scale-95 shadow-[0_4px_20px_rgba(0,0,0,0.5)] animate-in fade-in zoom-in-95 duration-300"
                             title="Skip Intro"
                           >
                             <FastForward size={12} className="text-white fill-white stroke-none" />
@@ -2289,7 +2289,7 @@ function Watch({ type }) {
                         {/* Settings Fly-Out Menu Panel */}
                         {showSettings && showControls && (
                           <div 
-                            className="absolute bottom-28 right-6 w-64 bg-[#0c0c0e]/95 backdrop-blur-2xl border border-white/10 rounded-2xl p-4 z-30 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col gap-3 text-xs transition-all duration-300 animate-in fade-in slide-in-from-bottom-2"
+                            className="absolute bottom-[75px] right-2 md:bottom-28 md:right-6 w-60 md:w-64 bg-[#0c0c0e]/95 backdrop-blur-2xl border border-white/10 rounded-xl md:rounded-2xl p-3 md:p-4 z-30 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col gap-2 md:gap-3 text-xs transition-all duration-300 animate-in fade-in slide-in-from-bottom-2"
                             style={{
                               borderColor: 'rgba(255, 255, 255, 0.08)',
                               boxShadow: '0 20px 50px rgba(0, 0, 0, 0.85), 0 0 30px rgba(245, 158, 11, 0.03)'
@@ -2452,7 +2452,7 @@ function Watch({ type }) {
                         )}
 
                         <div 
-                          className={`absolute bottom-6 left-6 right-6 p-4 bg-[#0a0a0c]/70 backdrop-blur-2xl border border-white/10 rounded-2xl flex flex-col transition-all duration-300 shadow-[0_12px_40px_rgba(0,0,0,0.85)] player-controls-container z-20 ${
+                          className={`absolute bottom-2 left-2 right-2 md:bottom-6 md:left-6 md:right-6 p-2.5 md:p-4 bg-[#0a0a0c]/70 backdrop-blur-2xl border border-white/10 rounded-xl md:rounded-2xl flex flex-col transition-all duration-300 shadow-[0_12px_40px_rgba(0,0,0,0.85)] player-controls-container z-20 ${
                             showControls ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-4 scale-95 pointer-events-none'
                           }`}
                           style={{
@@ -2521,7 +2521,7 @@ function Watch({ type }) {
                           {/* Controls Row */}
                           <div className="flex items-center justify-between">
                             {/* Left group */}
-                            <div className="flex items-center gap-5">
+                            <div className="flex items-center gap-3 md:gap-5">
                               <button 
                                 onClick={togglePlay} 
                                 className="text-white hover:text-[var(--accent-hex)] hover:scale-110 active:scale-95 transition-all duration-200"
@@ -2568,7 +2568,7 @@ function Watch({ type }) {
                             </div>
 
                             {/* Right group */}
-                            <div className="flex items-center gap-5">
+                            <div className="flex items-center gap-3 md:gap-5">
                               {/* AirPlay Button */}
                               <button 
                                 onClick={triggerAirPlay}
@@ -2663,7 +2663,7 @@ function Watch({ type }) {
 
                 {/* Next Episode Binge Countdown Card */}
                 {showNextEpisodeCountdown && type === 'tv' && (
-                  <div className="absolute bottom-6 right-6 z-40 bg-[#0a0a0a]/90 backdrop-blur-3xl border border-white/10 p-5 rounded-[2rem] w-80 shadow-[0_10px_50px_rgba(0,0,0,0.8)] animate-in slide-in-from-bottom-4 duration-300 flex flex-col gap-4">
+                  <div className="absolute bottom-2 right-2 md:bottom-6 md:right-6 z-40 bg-[#0a0a0a]/90 backdrop-blur-3xl border border-white/10 p-4 md:p-5 rounded-[1.5rem] md:rounded-[2rem] w-[calc(100%-16px)] sm:w-80 shadow-[0_10px_50px_rgba(0,0,0,0.8)] animate-in slide-in-from-bottom-4 duration-300 flex flex-col gap-4">
                     <div className="flex items-center justify-between">
                       <span className="text-gray-500 text-[9px] font-black uppercase tracking-widest">Next Episode</span>
                       <button 

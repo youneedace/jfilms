@@ -8,7 +8,9 @@ import disableDevtool from 'disable-devtool'
 // Safe DevTools and Inspect Protection for Desktop
 (function() {
   const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-  if (!isMobile) {
+  const isSafari = /Safari/i.test(navigator.userAgent) && !/Chrome/i.test(navigator.userAgent) && !/CriOS/i.test(navigator.userAgent) && !/EdgiOS/i.test(navigator.userAgent);
+  
+  if (!isMobile && !isSafari) {
     // Disable right click
     document.addEventListener('contextmenu', (e) => {
       e.preventDefault();
