@@ -1,9 +1,18 @@
-import { Link } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Home, Crown, ShieldAlert, Mail, Send } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 function LandingPage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const hasVisited = localStorage.getItem('jfilms_has_visited') === 'true';
+    if (user || hasVisited) {
+      navigate('/home', { replace: true });
+    }
+  }, [user, navigate]);
 
   const handleShare = (platform) => {
     const shareUrl = window.location.origin;
@@ -60,6 +69,7 @@ function LandingPage() {
           {/* Continue Button */}
           <Link 
             to="/home" 
+            onClick={() => localStorage.setItem('jfilms_has_visited', 'true')}
             className="group flex items-center justify-center gap-3 bg-white hover:bg-gray-100 text-black font-black uppercase tracking-[0.15em] py-4 px-6 rounded-full transition-all duration-300 transform hover:-translate-y-0.5 active:scale-95 active:translate-y-0 shadow-[0_4px_25px_rgba(255,255,255,0.08)] text-[11px] text-center"
           >
             <Home size={14} className="group-hover:scale-110 transition-transform duration-300" />
