@@ -3664,10 +3664,87 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
             startCompilationJob(jobKey, type, id, season, episode, null, localMp4, filename, flixtorId);
           }
 
+          const localStreamUrl = `/api/download/${type}/${id}?token=${req.query.token || ''}&season=${season}&episode=${episode}`;
           if (req.query.json === 'true') {
-            return res.json({ success: true, type: 'ready', url: redirectUrl });
+            return res.json({ success: true, type: 'ready', url: localStreamUrl });
           }
-          return res.redirect(redirectUrl);
+
+          // Proxy stream direct CDN to client
+          console.log(`[Download] Proxy streaming direct CDN URL to client: ${redirectUrl.substring(0, 100)}...`);
+
+          const response = await fetch(redirectUrl, {
+            headers: {
+              'User-Agent': HEADERS_BASE['User-Agent'],
+              'Referer': 'https://flixtor.to/'
+            }
+          });
+
+          if (!response.ok) {
+            throw new Error(`Flixtor CDN returned HTTP ${response.status}`);
+          }
+
+          const totalBytes = parseInt(response.headers.get('content-length'), 10) || 0;
+          res.setHeader('Content-Length', totalBytes);
+          res.setHeader('Content-Type', 'video/mp4');
+          res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+
+          const shouldCache = !activeCompileJobs.has(jobKey);
+          let fileStream = null;
+          const tempPath = localMp4 + '.tmp';
+          
+          if (shouldCache) {
+            activeCompileJobs.set(jobKey, { progress: 0, status: 'processing' });
+            fs.mkdirSync(path.dirname(localMp4), { recursive: true });
+            fileStream = fs.createWriteStream(tempPath);
+          }
+
+          let clientConnected = true;
+          req.on('close', () => {
+            clientConnected = false;
+            console.log(`[Download] Client disconnected during streaming proxy for ${jobKey}`);
+          });
+
+          response.body.on('data', (chunk) => {
+            if (shouldCache && fileStream) {
+              fileStream.write(chunk);
+            }
+            if (clientConnected) {
+              res.write(chunk);
+            }
+          });
+
+          response.body.on('end', () => {
+            if (shouldCache && fileStream) {
+              fileStream.end();
+              try {
+                fs.renameSync(tempPath, localMp4);
+                console.log(`[Download] Parallel background caching complete for ${jobKey} -> ${localMp4}`);
+                const downloadUrlPath = type === 'tv'
+                  ? `/uploads/tv/${id}/${season}/${episode}/index.mp4`
+                  : `/uploads/movies/${id}/index.mp4`;
+                activeCompileJobs.set(jobKey, { status: 'ready', url: downloadUrlPath });
+              } catch (e) {
+                console.error(`[Download] Cache rename error:`, e.message);
+              }
+            }
+            if (clientConnected) {
+              res.end();
+            }
+          });
+
+          response.body.on('error', (err) => {
+            if (shouldCache && fileStream) {
+              fileStream.end();
+            }
+            if (clientConnected) {
+              res.destroy(err);
+            }
+            try {
+              if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+            } catch (e) {}
+          });
+
+          return;
         }
 
         // Fallback: If direct redirect fails, we try to get player HLS stream from Flixtor
