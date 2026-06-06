@@ -2670,11 +2670,6 @@ app.get('/api/hls-stream', async (req, res) => {
         });
       });
 
-      fileStream.on('error', (writeErr) => {
-        console.error('[HLS Cache] Write stream error:', writeErr.message);
-        try { fs.unlinkSync(tempFilePath); } catch (e) {}
-      });
-
     } catch (e) {
       if (e.name === 'AbortError') {
         console.log(`[HLS Proxy] Client aborted segment request: ${segmentHash}`);
