@@ -219,6 +219,7 @@ function Home() {
   useEffect(() => {
     if (!heroTrailerKey || !heroIframeRef.current) return;
     let player;
+    let fadeTimeout;
 
     const initPlayer = () => {
       player = new window.YT.Player(heroIframeRef.current, {
@@ -226,7 +227,17 @@ function Home() {
           onStateChange: (event) => {
             // event.data === 1 corresponds to playing state
             if (event.data === 1) {
-              setIsTrailerReady(true);
+              if (fadeTimeout) clearTimeout(fadeTimeout);
+              // Wait 3 seconds of active playback in background before showing
+              fadeTimeout = setTimeout(() => {
+                setIsTrailerReady(true);
+              }, 3000);
+            } else {
+              // If video pauses or buffers, clear timeout and reset ready state
+              if (fadeTimeout) {
+                clearTimeout(fadeTimeout);
+                setIsTrailerReady(false);
+              }
             }
           }
         }
@@ -244,6 +255,7 @@ function Home() {
     }
 
     return () => {
+      if (fadeTimeout) clearTimeout(fadeTimeout);
       if (player && player.destroy) {
         try {
           player.destroy();
