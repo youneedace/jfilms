@@ -3422,7 +3422,7 @@ async function startCompilationJob(jobKey, type, id, season, episode, playlistUr
 
       console.log(`[Job Manager] yt-dlp downloaded temp file for ${jobKey}. Starting ffmpeg remux to ISO MP4 with faststart...`);
       
-      const remuxPath = localMp4 + '.remux';
+      const remuxPath = localMp4.replace(/\.mp4$/, '.remux.mp4');
       const ffmpeg = spawn(ffmpegPath, [
         '-y',
         '-i', tempPath,
