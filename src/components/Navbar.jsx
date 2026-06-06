@@ -42,7 +42,6 @@ function Navbar({ onSearchClick }) {
     { icon: <Home size={18} />, label: 'Home', path: '/home' },
     { icon: <Film size={18} />, label: 'Movies', path: '/movies' },
     { icon: <Tv size={18} />, label: 'Series', path: '/tvshows' },
-    { icon: <DiscordIcon size={18} />, label: 'Discord', url: 'https://discord.gg/ZZY54RWU7S' },
     { icon: <Search size={18} />, label: 'Search', onClick: onSearchClick },
     { icon: <Menu size={18} />, label: 'More', onClick: () => setIsDrawerOpen(true) },
   ];

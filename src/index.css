@@ -867,6 +867,47 @@ input:focus, select:focus, textarea:focus {
   backface-visibility: hidden;
 }
 
+/* Mobile Responsive Adjustments for Bottom Navbar & TopBar */
+@media (max-width: 767px) {
+  .nav-capsule {
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.25rem !important;
+  }
+  .nav-item-btn {
+    padding: 4px 6px !important;
+    border-radius: 0.6rem !important;
+  }
+  .nav-label {
+    font-size: 7.5px !important;
+    letter-spacing: 0.05em !important;
+    margin-top: 2px !important;
+  }
+  .nav-icon-wrapper {
+    padding: 2px !important;
+  }
+  .nav-icon-wrapper svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+}
+
+/* Extra support for extremely narrow screens (e.g. 320px) */
+@media (max-width: 360px) {
+  .nav-capsule {
+    padding-left: 0.25rem !important;
+    padding-right: 0.25rem !important;
+  }
+  .nav-item-btn {
+    padding: 4px 4px !important;
+  }
+  .nav-label {
+    font-size: 7px !important;
+    letter-spacing: 0.02em !important;
+  }
+}
+
 
 
 

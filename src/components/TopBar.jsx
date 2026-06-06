@@ -102,65 +102,66 @@ function TopBar() {
 
   return (
     <div className="topbar-glass fixed top-0 left-0 right-0 h-16 z-40 px-5 lg:px-10 flex items-center justify-between">
-      {/* Left Actions (VIP Dropdown on mobile) */}
-      <div className="flex items-center z-10 sm:hidden relative" ref={vipMenuMobileRef}>
-        <button 
-          onClick={() => setShowVipMenuMobile(!showVipMenuMobile)}
-          className="vip-menu-btn flex items-center gap-1.5 text-white text-[10px] font-black uppercase tracking-widest px-3 py-2 rounded-xl active:scale-95 select-none"
+      {/* Left Actions */}
+      <div className="flex items-center gap-2 z-10">
+        {/* Offline Cinema Link */}
+        <Link 
+          to="/offline" 
+          className="flex items-center justify-center text-white hover:text-white hover:border-orange-500/30 hover:bg-orange-500/10 rounded-xl border border-white/8 bg-white/5 active:scale-95 transition-all select-none p-2.5 md:px-4 md:py-2 gap-1.5 text-[10px] lg:text-xs font-black uppercase tracking-widest"
+          title="Offline Cinema / Camping Mode"
         >
-          <User size={12} className="text-yellow-400 fill-yellow-400/20" />
-          <span>VIP</span>
-        </button>
+          <WifiOff size={14} className="text-orange-400" />
+          <span className="hidden md:inline">Offline Cinema</span>
+        </Link>
 
-        {showVipMenuMobile && (
-          <div className="vip-dropdown-glass absolute left-0 top-full mt-2 w-44 overflow-hidden py-1 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-            <Link 
-              to="/login" 
-              onClick={() => setShowVipMenuMobile(false)}
-              className="flex items-center px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-gray-300 hover:text-yellow-400 hover:bg-white/5 transition"
-            >
-              VIP Login
-            </Link>
-            <Link 
-              to="/resetpassword" 
-              onClick={() => setShowVipMenuMobile(false)}
-              className="flex items-center px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-gray-300 hover:text-yellow-400 hover:bg-white/5 transition"
-            >
-              Reset Password
-            </Link>
-            <div className="border-t border-white/8 my-1"></div>
-            <Link 
-              to="/vip" 
-              onClick={() => setShowVipMenuMobile(false)}
-              className="flex items-center px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-yellow-400 hover:text-yellow-300 hover:bg-white/5 transition"
-            >
-              Become a VIP User
-            </Link>
-          </div>
-        )}
+        {/* Mobile VIP Dropdown */}
+        <div className="flex items-center sm:hidden relative" ref={vipMenuMobileRef}>
+          <button 
+            onClick={() => setShowVipMenuMobile(!showVipMenuMobile)}
+            className="vip-menu-btn flex items-center gap-1.5 text-white text-[10px] font-black uppercase tracking-widest px-3 py-2 rounded-xl active:scale-95 select-none"
+          >
+            <User size={12} className="text-yellow-400 fill-yellow-400/20" />
+            <span>VIP</span>
+          </button>
+
+          {showVipMenuMobile && (
+            <div className="vip-dropdown-glass absolute left-0 top-full mt-2 w-44 overflow-hidden py-1 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+              <Link 
+                to="/login" 
+                onClick={() => setShowVipMenuMobile(false)}
+                className="flex items-center px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-gray-300 hover:text-yellow-400 hover:bg-white/5 transition"
+              >
+                VIP Login
+              </Link>
+              <Link 
+                to="/resetpassword" 
+                onClick={() => setShowVipMenuMobile(false)}
+                className="flex items-center px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-gray-300 hover:text-yellow-400 hover:bg-white/5 transition"
+              >
+                Reset Password
+              </Link>
+              <div className="border-t border-white/8 my-1"></div>
+              <Link 
+                to="/vip" 
+                onClick={() => setShowVipMenuMobile(false)}
+                className="flex items-center px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-yellow-400 hover:text-yellow-300 hover:bg-white/5 transition"
+              >
+                Become a VIP User
+              </Link>
+            </div>
+          )}
+        </div>
       </div>
-      <div className="hidden sm:block flex-1" />
 
       {/* Centered Logo */}
       <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center z-10">
         <Link to="/home" className="flex items-center group hover:scale-105 transition-transform duration-300 logo-3d-container">
-          <img src="/logo.png?v=8" alt="JFilms Logo" className="h-12 md:h-16 w-auto object-contain select-none" />
+          <img src="/logo.png?v=8" alt="JFilms Logo" className="h-10 md:h-16 w-auto object-contain select-none" />
         </Link>
       </div>
 
       {/* User Actions */}
       <div className="flex items-center gap-2.5 z-10">
-        {/* Offline Cinema Link */}
-        <Link 
-          to="/offline" 
-          className="flex items-center gap-1.5 text-white hover:text-white hover:border-orange-500/30 hover:bg-orange-500/10 text-[10px] lg:text-xs font-black uppercase tracking-widest px-3.5 lg:px-4 py-2 lg:py-2.5 rounded-xl border border-white/8 bg-white/5 active:scale-95 transition-all select-none"
-          title="Offline Cinema / Camping Mode"
-        >
-          <WifiOff size={12} className="text-orange-400" />
-          <span className="hidden md:inline">Offline Cinema</span>
-          <span className="md:hidden">Offline</span>
-        </Link>
-
         {/* VIP Dropdown Menu (Desktop) */}
         <div className="hidden sm:block relative" ref={vipMenuRef}>
           <button 
