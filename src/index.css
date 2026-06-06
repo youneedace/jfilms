@@ -833,17 +833,7 @@ input:focus, select:focus, textarea:focus {
   transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.vip-menu-btn {
-  background: rgba(255, 255, 255, 0.04) !important;
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
-}
 
-.vip-menu-btn:hover {
-  background: rgba(255, 255, 255, 0.08) !important;
-  border-color: rgba(255, 255, 255, 0.15) !important;
-  box-shadow: 0 0 15px rgba(255, 255, 255, 0.05) !important;
-}
 
 .vip-dropdown-glass {
   background: rgba(12, 12, 14, 0.9) !important;

@@ -118,7 +118,7 @@ function TopBar() {
         <div className="flex items-center sm:hidden relative" ref={vipMenuMobileRef}>
           <button 
             onClick={() => setShowVipMenuMobile(!showVipMenuMobile)}
-            className="vip-menu-btn flex items-center gap-1.5 text-white text-[10px] font-black uppercase tracking-widest px-3 py-2 rounded-xl active:scale-95 select-none"
+            className="flex items-center gap-1.5 text-white text-[10px] font-black uppercase tracking-widest px-3 py-2.5 rounded-xl border border-white/8 bg-white/5 hover:bg-white/8 hover:border-white/12 active:scale-95 transition-all select-none"
           >
             <User size={12} className="text-yellow-400 fill-yellow-400/20" />
             <span>VIP</span>
@@ -156,7 +156,7 @@ function TopBar() {
       {/* Centered Logo */}
       <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center z-10">
         <Link to="/home" className="flex items-center group hover:scale-105 transition-transform duration-300 logo-3d-container">
-          <img src="/logo.png?v=8" alt="JFilms Logo" className="h-10 md:h-16 w-auto object-contain select-none" />
+          <img src="/logo.png?v=8" alt="JFilms Logo" className="h-14 md:h-16 w-auto object-contain select-none" />
         </Link>
       </div>
 
@@ -166,7 +166,7 @@ function TopBar() {
         <div className="hidden sm:block relative" ref={vipMenuRef}>
           <button 
             onClick={() => setShowVipMenu(!showVipMenu)}
-            className="vip-menu-btn flex items-center gap-1.5 text-white text-[10px] lg:text-xs font-black uppercase tracking-widest px-3.5 lg:px-4 py-2 lg:py-2.5 rounded-xl active:scale-95 select-none"
+            className="flex items-center gap-1.5 text-white text-[10px] lg:text-xs font-black uppercase tracking-widest px-3.5 lg:px-4 py-2 lg:py-2.5 rounded-xl border border-white/8 bg-white/5 hover:bg-white/8 hover:border-white/12 active:scale-95 transition-all select-none"
           >
             <User size={12} className="text-yellow-400 fill-yellow-400/20" />
             <span>VIP Menu</span>
