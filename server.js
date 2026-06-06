@@ -2547,7 +2547,7 @@ app.get('/api/hls-stream', async (req, res) => {
   const isAllowedReferer = reqReferer.startsWith('http://localhost') || reqReferer.startsWith('http://127.0.0.1') || reqReferer.includes('jfilms.net');
   const isAllowedOrigin = reqOrigin.startsWith('http://localhost') || reqOrigin.startsWith('http://127.0.0.1') || reqOrigin.includes('jfilms.net');
 
-  if (reqReferer || reqOrigin) {
+  if (!isLocalIp && (reqReferer || reqOrigin)) {
     if ((reqReferer && !isAllowedReferer) || (reqOrigin && !isAllowedOrigin)) {
       return res.status(403).send('Forbidden: Hotlinking is disabled');
     }
