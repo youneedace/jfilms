@@ -552,7 +552,7 @@ function Home() {
 
               {/* YouTube video container fades in on top once ready */}
               {showHeroVideo && heroTrailerKey && !isMobile && isHeroIntersecting && (
-                <div className={`absolute inset-0 w-full h-full overflow-hidden pointer-events-none transition-opacity duration-400 ease-in-out ${isTrailerReady ? 'opacity-100' : 'opacity-0'}`}>
+                <div className={`absolute inset-0 w-full h-full overflow-hidden pointer-events-none transition-opacity duration-[2000ms] ease-in-out ${isTrailerReady ? 'opacity-100' : 'opacity-0'}`}>
                   <iframe
                     ref={heroIframeRef}
                     src={`https://www.youtube.com/embed/${heroTrailerKey}?autoplay=1&mute=1&controls=0&loop=1&playlist=${heroTrailerKey}&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&showinfo=0&playsinline=1&disablekb=1&fs=0`}
