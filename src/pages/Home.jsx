@@ -228,10 +228,10 @@ function Home() {
             // event.data === 1 corresponds to playing state
             if (event.data === 1) {
               if (fadeTimeout) clearTimeout(fadeTimeout);
-              // Wait 3.5 seconds of active playback in background before showing
+              // Wait 1.5 seconds of active playback in background before showing
               fadeTimeout = setTimeout(() => {
                 setIsTrailerReady(true);
-              }, 3500);
+              }, 1500);
             } else {
               // If video pauses or buffers, clear timeout and reset ready state
               if (fadeTimeout) {
@@ -519,7 +519,7 @@ function Home() {
           }
         })
         .catch(console.error);
-    }, 2500);
+    }, 1000);
 
     return () => clearTimeout(videoDelay);
   }, [heroIndex, hero?.id]);
