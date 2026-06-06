@@ -180,6 +180,7 @@ function Home() {
   const [heroTrailerKey, setHeroTrailerKey] = useState(null);
   const [showHeroVideo, setShowHeroVideo] = useState(false);
   const [isHeroVideoMuted, setIsHeroVideoMuted] = useState(true);
+  const [isTrailerReady, setIsTrailerReady] = useState(false);
 
   const sliderRef = useRef(null);
   const animeSliderRef = useRef(null);
@@ -446,6 +447,7 @@ function Home() {
   useEffect(() => {
     if (!hero) return;
     setShowHeroVideo(false);
+    setIsTrailerReady(false);
     setHeroTrailerKey(null);
 
     const videoDelay = setTimeout(() => {
@@ -455,6 +457,10 @@ function Home() {
           if (d.success && d.trailerKey) {
             setHeroTrailerKey(d.trailerKey);
             setShowHeroVideo(true);
+            // Wait 1.8s for the initial YouTube controls/overlays to fade out before revealing the video
+            setTimeout(() => {
+              setIsTrailerReady(true);
+            }, 1800);
           }
         })
         .catch(console.error);
@@ -486,7 +492,7 @@ function Home() {
             {/* Backdrop image container with custom transition-key */}
             <div key={`backdrop-${hero.id}`} className="absolute inset-0 animate-in fade-in duration-1000 ease-in-out pointer-events-none select-none">
               {showHeroVideo && heroTrailerKey && !isMobile && isHeroIntersecting ? (
-                <div className="absolute inset-0 w-full h-full overflow-hidden animate-in fade-in duration-1000 pointer-events-none">
+                <div className={`absolute inset-0 w-full h-full overflow-hidden pointer-events-none transition-opacity duration-1000 ease-in-out ${isTrailerReady ? 'opacity-100' : 'opacity-0'}`}>
                   <iframe
                     ref={heroIframeRef}
                     src={`https://www.youtube.com/embed/${heroTrailerKey}?autoplay=1&mute=1&controls=0&loop=1&playlist=${heroTrailerKey}&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&showinfo=0&playsinline=1&disablekb=1&fs=0`}
