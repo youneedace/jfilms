@@ -90,17 +90,17 @@ function useReveal(deps = []) {
 function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo, page, totalPages, onPageChange }) {
   const gridRef = useReveal([items, loading]);
   return (
-    <section className="animate-in fade-in duration-700">
+    <section className="animate-in fade-in duration-700 content-visibility-auto">
       <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
-        <h2 className="text-2xl font-bold text-white tracking-tight">{title}</h2>
+        <h2 className="text-2xl font-black text-white tracking-tight uppercase">{title}</h2>
         {tabs && (
-          <div className="flex items-center gap-2 p-1 bg-[#1a1a1a] rounded-full overflow-x-auto scrollbar-hide max-w-full">
+          <div className="flex items-center gap-2 p-1 rounded-full overflow-x-auto scrollbar-hide max-w-full glass-panel">
             {tabs.map(t => (
               <button key={t.key} onClick={() => onTab(t.key)}
-                className={`whitespace-nowrap px-4 lg:px-6 py-2 rounded-full text-xs lg:text-sm font-bold transition-all duration-300 ${
+                className={`whitespace-nowrap px-4 lg:px-6 py-2 rounded-full text-xs lg:text-sm transition-all duration-300 ${
                   activeTab === t.key 
-                    ? 'bg-white text-black shadow-lg shadow-white/5' 
-                    : 'text-gray-500 hover:text-white'
+                    ? 'bg-[#f5c518] text-black font-black shadow-[0_2px_12px_rgba(245,197,24,0.3)]' 
+                    : 'text-white/50 hover:text-white font-bold'
                 }`}>
                 {t.label}
               </button>
@@ -133,17 +133,17 @@ function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo, pag
             <div className="flex items-center justify-center gap-6 mt-12 animate-in fade-in duration-300">
               <button onClick={() => onPageChange(page - 1)}
                 disabled={page === 1}
-                className="w-10 h-10 rounded-full flex items-center justify-center bg-[#121212]/80 border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all active:scale-95">
+                className="w-10 h-10 rounded-full flex items-center justify-center bg-white/5 border border-white/10 text-white disabled:opacity-20 hover:bg-white/10 transition-all active:scale-95 shadow-lg">
                 <ChevronLeft size={20} />
               </button>
               <div className="flex items-center gap-2">
                 <span className="text-white font-black text-sm">{page}</span>
-                <span className="text-gray-600 font-bold text-xs">/</span>
-                <span className="text-gray-600 font-bold text-xs">{totalPages}</span>
+                <span className="text-white/20 font-bold text-xs">/</span>
+                <span className="text-white/30 font-bold text-xs">{totalPages}</span>
               </div>
               <button onClick={() => onPageChange(page + 1)}
                 disabled={page === totalPages}
-                className="w-10 h-10 rounded-full flex items-center justify-center bg-[#121212]/80 border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all active:scale-95">
+                className="w-10 h-10 rounded-full flex items-center justify-center bg-white/5 border border-white/10 text-white disabled:opacity-20 hover:bg-white/10 transition-all active:scale-95 shadow-lg">
                 <ChevronRight size={20} />
               </button>
             </div>
