@@ -341,10 +341,23 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
           </div>
         )}
         {showAnn && (
-          <div className="announcement-banner text-white text-[10px] font-black text-center py-2.5 px-4 relative z-50 animate-in slide-in-from-top duration-300 uppercase tracking-widest flex items-center justify-center gap-1.5 shadow-lg">
-            <Sparkles size={12} className="accent-text animate-pulse" />
-            <span>{announcement.text}</span>
-            <Sparkles size={12} className="accent-text animate-pulse" />
+          <div className="announcement-banner text-white text-[10px] font-black py-2.5 relative z-50 animate-in slide-in-from-top duration-300 uppercase tracking-widest overflow-hidden shadow-lg flex">
+            <div className="flex whitespace-nowrap min-w-full">
+              <div className="animate-marquee flex items-center justify-around min-w-full gap-4 shrink-0">
+                <span className="flex items-center gap-1.5">
+                  <Sparkles size={12} className="accent-text animate-pulse" />
+                  {announcement.text}
+                  <Sparkles size={12} className="accent-text animate-pulse" />
+                </span>
+              </div>
+              <div className="animate-marquee flex items-center justify-around min-w-full gap-4 shrink-0" aria-hidden="true">
+                <span className="flex items-center gap-1.5">
+                  <Sparkles size={12} className="accent-text animate-pulse" />
+                  {announcement.text}
+                  <Sparkles size={12} className="accent-text animate-pulse" />
+                </span>
+              </div>
+            </div>
           </div>
         )}
         {!isLanding && (
