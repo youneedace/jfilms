@@ -1,6 +1,9 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800;900&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
 
 /* Core Custom Themes & Variables */
 :root {
@@ -104,7 +107,7 @@ html {
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
     'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
     sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -112,6 +115,10 @@ body {
   background-color: var(--bg-color);
   color: #ffffff;
   overflow-x: hidden;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: 'Outfit', sans-serif !important;
 }
 
 /* Modern Scrollbar */
@@ -470,71 +477,50 @@ body {
   animation: identLineEffect 3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* 3D Card Flip Utilities */
-.flip-card {
-  perspective: 1000px;
-}
-
-.flip-card-inner {
+/* Modern Poster Hover Overlay System */
+.poster-card {
   position: relative;
-  width: 100%;
-  height: 100%;
-  transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
-  transform-style: preserve-3d;
-  will-change: transform;
+  overflow: hidden;
+  border-radius: 1.25rem !important;
+  background-color: #050505;
+  border: 0.5px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.7) !important;
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  will-change: transform, box-shadow, border-color;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
-.group:hover .flip-card-inner,
-.flip-card.is-flipped .flip-card-inner {
-  transform: rotateY(180deg);
+.poster-card:hover {
+  transform: scale(1.04) translateZ(0) !important;
+  border-color: rgba(255, 255, 255, 0.25) !important;
+  box-shadow: 
+    0 16px 40px rgba(0, 0, 0, 0.95),
+    0 0 20px rgba(255, 255, 255, 0.03) !important;
+  z-index: 40;
 }
 
-.flip-card-front,
-.flip-card-back {
+.poster-overlay {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-  border-radius: 1rem;
-  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1) !important;
-  will-change: transform, opacity;
-}
-
-.group:hover .flip-card-front,
-.group:hover .flip-card-back {
-  box-shadow: 0 12px 35px rgba(var(--accent), 0.12), 0 0 15px rgba(var(--accent), 0.08) !important;
-  border-color: rgba(var(--accent), 0.25) !important;
-}
-
-/* Default state: Front face is active/clickable, back face is hidden/unclickable */
-.flip-card-front {
-  transform: rotateY(0deg) translateZ(1px);
-  z-index: 10;
-  pointer-events: auto;
-  cursor: pointer;
-}
-
-.flip-card-back {
-  transform: rotateY(180deg) translateZ(-1px);
-  z-index: 0;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.65) 60%, rgba(0, 0, 0, 0.25) 100%) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 1rem;
+  opacity: 0;
+  transform: translateY(12px);
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1) !important;
   pointer-events: none;
+  z-index: 10;
 }
 
-/* Flipped state: Front face becomes inactive/unclickable, back face becomes active/clickable */
-.group:hover .flip-card-front,
-.flip-card.is-flipped .flip-card-front {
-  transform: rotateY(0deg) translateZ(-1px) !important;
-  z-index: 0 !important;
-  pointer-events: none !important;
-}
-
-.group:hover .flip-card-back,
-.flip-card.is-flipped .flip-card-back {
-  transform: rotateY(180deg) translateZ(1px) !important;
-  z-index: 10 !important;
-  pointer-events: auto !important;
+.poster-card:hover .poster-overlay {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
 }
 
 /* Pulsing Ambient Cinema Glow Backlight Animation */

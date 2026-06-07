@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Play, Star, Info, Zap, Video, Film } from 'lucide-react';
+import { Play, Star, Info, Video } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
@@ -23,151 +22,123 @@ function MovieCard({ movie, onInfo, isUpcoming = false }) {
     navigate(watchPath, { state: { title: movie.title, year: movie.year, rating: movie.rating, poster: movie.poster } });
   };
 
-  const handleInfo = () => {
+  const handleInfo = (e) => {
+    if (e) e.stopPropagation();
     if (onInfo) onInfo(movie);
-  };
-
-  const [isFlipped, setIsFlipped] = useState(false);
-
-  const handleCardClick = (targetFlippedState) => {
-    const isTV = document.body.classList.contains('tv-device');
-    if (isTV) {
-      handleInfo();
-      return;
-    }
-    setIsFlipped(targetFlippedState);
   };
 
   return (
     <div
-      className="group relative transition-transform duration-300 hover:scale-[1.03] z-10 hover:z-30 cursor-default select-none gpu-accelerated"
-      onMouseLeave={() => setIsFlipped(false)}
+      onClick={handleInfo}
+      className="group relative flex flex-col w-full cursor-pointer select-none"
     >
-      {/* 3D Flip Poster Container */}
-      <div className={`relative aspect-[2/3] w-full flip-card ${isFlipped ? 'is-flipped' : ''}`}>
-        <div className="flip-card-inner">
-          {/* Front Side */}
-          <div 
-            className="flip-card-front overflow-hidden rounded-2xl bg-[#0a0a0a] border border-white/10 group-hover:border-white/25 transition-all duration-500 shadow-md group-hover:shadow-[0_12px_32px_rgba(0,0,0,0.85)] glass-sheen" 
-            onClick={() => handleCardClick(true)}
-          >
-            <img
-              src={movie.poster || 'https://placehold.co/300x450/1a1a1a/666?text=No+Image'}
-              alt={movie.title}
-              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-              loading="lazy"
+      {/* Poster Card Shell with Slide-Up Detail Overlay */}
+      <div className="poster-card relative aspect-[2/3] w-full overflow-hidden rounded-2xl">
+        <img
+          src={movie.poster || 'https://placehold.co/300x450/1a1a1a/666?text=No+Image'}
+          alt={movie.title}
+          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          loading="lazy"
+        />
+
+        {/* Floating Badges */}
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1 z-20 group-hover:opacity-0 transition-opacity duration-300">
+          {!isUpcoming && movie.rating > 0 && (
+            <div className="bg-black/75 backdrop-blur-md px-1.5 py-0.5 rounded-md flex items-center gap-0.5 border border-white/5 shadow-md">
+              <Star className="text-[#f5c518] fill-[#f5c518]" size={10} />
+              <span className="text-[#f5c518] text-[9.5px] font-black">{movie.rating}</span>
+            </div>
+          )}
+          {isUpcoming && (
+            <div className="bg-[#f5c518] px-1.5 py-0.5 rounded-md shadow-md">
+              <span className="text-black text-[9px] font-black uppercase tracking-tighter">SOON</span>
+            </div>
+          )}
+        </div>
+
+        <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-20 group-hover:opacity-0 transition-opacity duration-300">
+          {movie.year && (
+            <div className="bg-black/75 backdrop-blur-md px-1.5 py-0.5 rounded-md text-[9px] font-bold text-white/90 border border-white/5 shadow-md">
+              {movie.year}
+            </div>
+          )}
+          {movie.isCam && (
+            <div className="bg-black/75 backdrop-blur-md p-1 rounded-md flex items-center justify-center border border-white/5 shadow-md">
+              <Video className="text-[#f5c518] fill-[#f5c518]" size={10} />
+            </div>
+          )}
+        </div>
+
+        {/* Progress Bar */}
+        {progressPercent > 0 && (
+          <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60 z-20 group-hover:opacity-0 transition-opacity duration-300">
+            <div 
+              className="h-full bg-[#f5c518] shadow-[0_0_8px_rgba(245,197,24,0.6)]" 
+              style={{ width: `${progressPercent}%` }} 
             />
+          </div>
+        )}
 
-            {/* Rating Badge */}
-            {!isUpcoming && movie.rating > 0 && (
-              <div className="absolute top-3 right-3 bg-black/85 px-2 py-1 rounded-lg flex items-center gap-1 border border-white/10 shadow-lg">
-                <Star className="text-[#f5c518] fill-[#f5c518]" size={10} />
-                <span className="text-[#f5c518] text-[10px] font-black">{movie.rating}</span>
-              </div>
-            )}
-
-            {/* Coming Soon Badge */}
-            {isUpcoming && (
-              <div className="absolute top-3 right-3 bg-[#f5c518] px-2 py-1 rounded-lg border border-[#f5c518]/20 shadow-lg">
-                <span className="text-black text-[10px] font-black uppercase tracking-tighter">SOON</span>
-              </div>
-            )}
-
-            {/* Badges Container */}
-            <div className="absolute top-3 left-3 flex items-center gap-1.5 z-10">
+        {/* Slide-Up Hover Glass Overlay */}
+        <div className="poster-overlay">
+          <div className="flex flex-col gap-1 text-left w-full">
+            <h4 className="text-white font-black text-xs uppercase tracking-wide line-clamp-2 leading-snug">
+              {movie.title}
+            </h4>
+            <div className="flex flex-wrap gap-1 items-center mt-1">
+              <span className="text-[8px] font-extrabold bg-white/10 border border-white/5 px-1 py-0.5 rounded text-white/80 uppercase tracking-widest">
+                {movie.type === 'tv' ? 'Series' : 'Movie'}
+              </span>
               {movie.year && (
-                <div className="bg-black/85 px-2 py-1 rounded-lg text-[10px] font-bold text-white border border-white/10 shadow-lg">
+                <span className="text-[8px] font-bold bg-white/10 border border-white/5 px-1 py-0.5 rounded text-white/80">
                   {movie.year}
-                </div>
+                </span>
               )}
-              {movie.isCam && (
-                <div className="bg-black/85 p-1.5 rounded-lg flex items-center justify-center border border-white/10 shadow-lg">
-                  <Video className="text-[#f5c518] fill-[#f5c518]" size={12} />
-                </div>
+              {!isUpcoming && movie.rating > 0 && (
+                <span className="text-[8px] font-extrabold bg-[#f5c518]/10 border border-[#f5c518]/25 px-1.5 py-0.5 rounded text-[#f5c518] flex items-center gap-0.5">
+                  <Star className="text-[#f5c518] fill-[#f5c518]" size={8} />
+                  {movie.rating}
+                </span>
               )}
             </div>
-
-            {/* Progress Bar */}
-            {progressPercent > 0 && (
-              <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/70">
-                <div 
-                  className="h-full bg-[#f5c518] shadow-[0_0_8px_rgba(245,197,24,0.6)] transition-all duration-1000" 
-                  style={{ width: `${progressPercent}%` }} 
-                />
-              </div>
-            )}
           </div>
 
-          {/* Back Side */}
-          <div 
-            className="flip-card-back overflow-hidden rounded-2xl p-3 flex flex-col justify-between select-none cursor-default glass-panel glass-sheen"
-            onClick={() => handleCardClick(false)}
-          >
-            {/* Header Content */}
-            <div className="flex flex-col gap-1.5">
-              <h4 className="text-white font-black text-xs uppercase tracking-wide line-clamp-2 leading-snug">
-                {movie.title}
-              </h4>
-              <div className="flex flex-wrap gap-1 items-center">
-                <span className="text-[9px] font-semibold bg-white/10 border border-white/5 px-1.5 py-0.5 rounded text-white uppercase tracking-wider">
-                  {movie.type === 'tv' ? 'TV Show' : 'Movie'}
-                </span>
-                {movie.year && (
-                  <span className="text-[9px] font-semibold bg-white/10 border border-white/5 px-1.5 py-0.5 rounded text-white">
-                    {movie.year}
-                  </span>
-                )}
-                {!isUpcoming && movie.rating > 0 && (
-                  <span className="text-[9px] font-bold bg-[#f5c518]/10 border border-[#f5c518]/25 px-1.5 py-0.5 rounded text-[#f5c518] flex items-center gap-0.5">
-                    <Star className="text-[#f5c518] fill-[#f5c518]" size={8} />
-                    {movie.rating}
-                  </span>
-                )}
-              </div>
-            </div>
+          <p className="text-[9px] text-white/60 leading-relaxed line-clamp-3 my-2 text-left w-full select-none">
+            {movie.overview || "No description available for this title."}
+          </p>
 
-            {/* Overview / Description */}
-            <p className="text-[10px] text-white/60 leading-relaxed line-clamp-4 overflow-hidden my-2 flex-grow">
-              {movie.overview || "No description available for this title."}
-            </p>
-
-            {/* Actions Stack */}
-            <div className="flex flex-col gap-1.5 mt-auto">
-              {!isUpcoming ? (
-                <button
-                  onClick={handleWatch}
-                  className="w-full py-1.5 bg-[#f5c518] hover:bg-[#f5c518]/90 active:scale-[0.98] text-black font-black uppercase tracking-wider text-[9px] rounded-lg flex items-center justify-center gap-1 transition-all duration-200 shadow-[0_2px_8px_rgba(245,197,24,0.25)]"
-                >
-                  <Play className="text-black fill-black" size={10} />
-                  Watch Now
-                </button>
-              ) : (
-                <div className="w-full py-1.5 bg-[#f5c518]/25 border border-[#f5c518]/30 text-[#f5c518] font-bold text-[10px] rounded-lg flex items-center justify-center gap-1">
-                  Coming Soon
-                </div>
-              )}
+          <div className="flex flex-col gap-1 w-full mt-auto">
+            {!isUpcoming ? (
               <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleInfo();
-                }}
-                className="w-full py-1.5 bg-white/5 hover:bg-white/10 active:scale-[0.98] border border-white/10 text-white font-bold text-[9px] rounded-lg flex items-center justify-center gap-1 transition-all duration-200"
+                onClick={handleWatch}
+                className="w-full py-1.5 bg-[#f5c518] hover:bg-[#f5c518]/95 active:scale-[0.97] text-black font-black uppercase tracking-widest text-[8px] rounded-md flex items-center justify-center gap-1 transition-all shadow-[0_2px_8px_rgba(245,197,24,0.2)]"
               >
-                <Info size={10} />
-                More Info
+                <Play className="text-black fill-black" size={9} />
+                Watch Now
               </button>
-            </div>
+            ) : (
+              <div className="w-full py-1.5 bg-[#f5c518]/15 border border-[#f5c518]/25 text-[#f5c518] font-black uppercase tracking-widest text-[8px] rounded-md flex items-center justify-center gap-1">
+                Coming Soon
+              </div>
+            )}
+            <button
+              onClick={handleInfo}
+              className="w-full py-1.5 bg-white/5 hover:bg-white/10 active:scale-[0.97] border border-white/10 text-white font-bold text-[8px] rounded-md flex items-center justify-center gap-1 transition-all"
+            >
+              <Info size={9} />
+              More Details
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Info */}
-      <div className="mt-3">
-        <h3 className="text-white font-bold text-sm truncate group-hover:text-white/80 transition-colors">{movie.title}</h3>
+      {/* Card Info Footer */}
+      <div className="mt-3 text-left">
+        <h3 className="text-white font-bold text-sm truncate group-hover:text-white/80 transition-colors uppercase tracking-tight">{movie.title}</h3>
         <div className="flex items-center gap-2 mt-1">
-          <span className="text-white/40 text-xs">{movie.type === 'tv' ? 'TV Show' : 'Movie'}</span>
+          <span className="text-white/40 text-xs font-semibold uppercase tracking-wider">{movie.type === 'tv' ? 'Series' : 'Movie'}</span>
           <div className="w-1 h-1 rounded-full bg-white/20" />
-          <span className="text-white/40 text-xs line-clamp-1">{movie.year || 'N/A'}</span>
+          <span className="text-white/40 text-xs font-semibold">{movie.year || 'N/A'}</span>
         </div>
       </div>
     </div>
