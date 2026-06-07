@@ -119,10 +119,12 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
 
   const [isTV, setIsTV] = useState(() => {
     const detected = checkIsTVDevice();
-    if (detected) {
-      document.body.classList.add('tv-device');
-    } else {
-      document.body.classList.remove('tv-device');
+    if (document.body) {
+      if (detected) {
+        document.body.classList.add('tv-device');
+      } else {
+        document.body.classList.remove('tv-device');
+      }
     }
     return detected;
   });
@@ -130,10 +132,12 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
   useEffect(() => {
     const detected = checkIsTVDevice();
     setIsTV(detected);
-    if (detected) {
-      document.body.classList.add('tv-device');
-    } else {
-      document.body.classList.remove('tv-device');
+    if (document.body) {
+      if (detected) {
+        document.body.classList.add('tv-device');
+      } else {
+        document.body.classList.remove('tv-device');
+      }
     }
   }, [location.search]);
 
@@ -156,9 +160,15 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
     }
   }, [location.pathname, hasShownSharePopup, isTV]);
 
-  // Passive Session Recording loop - completely disabled on TVs to maximize performance
+  // Passive Session Recording loop - completely disabled on TVs, mobile devices, and tablets to maximize performance and prevent WebKit rendering freezes
   useEffect(() => {
     if (isTV) return;
+
+    // Disable recording on mobile and tablet devices (especially iOS Safari to avoid critical WebKit rendering/event thread lockups)
+    const ua = window.navigator.userAgent.toLowerCase();
+    const isMobileOrTablet = /mobi|android|iphone|ipad|ipod|windows phone/i.test(ua) || 
+                             (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isMobileOrTablet) return;
 
     const path = location.pathname;
     // Don't record the admin panel itself to save resources and protect privacy

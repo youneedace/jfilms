@@ -30,8 +30,130 @@
     <meta property="twitter:description" content="Stream thousands of movies and TV shows for free in HD quality. No ads, no popups, no redirects. Just click play and enjoy JFilms." />
     <meta property="twitter:image" content="https://jfilms.net/logo.png?v=8" />
 
-    <!-- Fluid Player JS for testing -->
-    <script src="https://cdn.fluidplayer.com/v3/current/fluidplayer.min.js" defer></script>
+    <!-- Smart TV Compatibility Shims (LocalStorage, SessionStorage, URLSearchParams) -->
+    <script>
+      (function() {
+        function shimStorage(type) {
+          var storage;
+          try {
+            storage = window[type];
+            var testKey = '__storage_test_key__';
+            storage.setItem(testKey, '1');
+            storage.removeItem(testKey);
+          } catch (e) {
+            storage = null;
+          }
+
+          if (!storage) {
+            var store = {};
+            var mock = {
+              getItem: function(key) {
+                return store.hasOwnProperty(key) ? store[key] : null;
+              },
+              setItem: function(key, value) {
+                store[key] = String(value);
+              },
+              removeItem: function(key) {
+                delete store[key];
+              },
+              clear: function() {
+                store = {};
+              },
+              key: function(index) {
+                var keys = Object.keys(store);
+                return keys[index] || null;
+              },
+              length: 0
+            };
+            Object.defineProperty(mock, 'length', {
+              get: function() {
+                return Object.keys(store).length;
+              }
+            });
+            try {
+              Object.defineProperty(window, type, {
+                value: mock,
+                writable: true,
+                configurable: true
+              });
+            } catch (err) {
+              window[type] = mock;
+            }
+          } else {
+            var originalGetItem = storage.getItem;
+            var originalSetItem = storage.setItem;
+            var originalRemoveItem = storage.removeItem;
+            var originalClear = storage.clear;
+
+            var backupStore = {};
+
+            storage.getItem = function(key) {
+              try {
+                return originalGetItem.call(storage, key);
+              } catch (e) {
+                return backupStore.hasOwnProperty(key) ? backupStore[key] : null;
+              }
+            };
+
+            storage.setItem = function(key, value) {
+              try {
+                originalSetItem.call(storage, key, value);
+              } catch (e) {
+                backupStore[key] = String(value);
+              }
+            };
+
+            storage.removeItem = function(key) {
+              try {
+                originalRemoveItem.call(storage, key);
+              } catch (e) {
+                delete backupStore[key];
+              }
+            };
+
+            storage.clear = function() {
+              try {
+                originalClear.call(storage);
+              } catch (e) {
+                backupStore = {};
+              }
+            };
+          }
+        }
+
+        shimStorage('localStorage');
+        shimStorage('sessionStorage');
+
+        if (typeof window !== 'undefined' && !window.URLSearchParams) {
+          var URLSearchParamsPolyfill = function(search) {
+            this.search = search || '';
+            if (this.search.charAt(0) === '?') {
+              this.search = this.search.substring(1);
+            }
+            this.params = {};
+            if (this.search) {
+              var pairs = this.search.split('&');
+              for (var i = 0; i < pairs.length; i++) {
+                var pair = pairs[i].split('=');
+                var key = decodeURIComponent(pair[0]);
+                var val = pair[1] ? decodeURIComponent(pair[1]) : '';
+                this.params[key] = val;
+              }
+            }
+          };
+          URLSearchParamsPolyfill.prototype.get = function(name) {
+            return this.params.hasOwnProperty(name) ? this.params[name] : null;
+          };
+          URLSearchParamsPolyfill.prototype.set = function(name, value) {
+            this.params[name] = String(value);
+          };
+          URLSearchParamsPolyfill.prototype.has = function(name) {
+            return this.params.hasOwnProperty(name);
+          };
+          window.URLSearchParams = URLSearchParamsPolyfill;
+        }
+      })();
+    </script>
   </head>
   <body>
 

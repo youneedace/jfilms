@@ -166,6 +166,13 @@ body {
   mix-blend-mode: soft-light;
 }
 
+/* Disable expensive SVG feTurbulence grain on mobile and tablet devices to prevent WebKit rendering freezes */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  .glass-grain {
+    display: none !important;
+  }
+}
+
 /* Ambient accent wash — visible top glow */
 .glass-ambient {
   position: fixed;

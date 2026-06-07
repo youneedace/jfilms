@@ -4,6 +4,11 @@ export default function AnimatedBackground({ isTV = false }) {
   const canvasRef = useRef(null);
   const [accentColor, setAccentColor] = useState('255, 255, 255');
   const [isTVDevice, setIsTVDevice] = useState(isTV);
+  const [isMobileOrTablet] = useState(() => {
+    const ua = window.navigator.userAgent.toLowerCase();
+    return /mobi|android|iphone|ipad|ipod|windows phone/i.test(ua) || 
+           (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  });
 
   const orbCanvasCacheRef = useRef(null);
 
@@ -12,7 +17,7 @@ export default function AnimatedBackground({ isTV = false }) {
   }, [isTV]);
 
   useEffect(() => {
-    if (isTV || isTVDevice) return;
+    if (isTV || isTVDevice || isMobileOrTablet) return;
     // 1. Detect if it's a TV device on mount and whenever body classes change
     const checkTV = () => {
       const hasTVClass = document.body.classList.contains('tv-device');
@@ -56,7 +61,7 @@ export default function AnimatedBackground({ isTV = false }) {
   }, [accentColor]);
 
   useEffect(() => {
-    if (isTV || isTVDevice) return;
+    if (isTV || isTVDevice || isMobileOrTablet) return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -323,10 +328,10 @@ export default function AnimatedBackground({ isTV = false }) {
       window.removeEventListener('mouseleave', handleMouseLeave);
       window.removeEventListener('resize', resizeCanvas);
     };
-  }, [isTVDevice, isTV]);
+  }, [isTVDevice, isTV, isMobileOrTablet]);
 
-  // Hide the canvas element completely on TV devices to optimize performance
-  if (isTV || isTVDevice) return null;
+  // Hide the canvas element completely on TV, mobile, and tablet devices to optimize performance
+  if (isTV || isTVDevice || isMobileOrTablet) return null;
 
   return (
     <canvas
