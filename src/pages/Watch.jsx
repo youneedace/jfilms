@@ -233,6 +233,9 @@ function Watch({ type }) {
 
   // Custom Video Player Ambient Glow dynamic average color extractor
   useEffect(() => {
+    const isTV = document.body.classList.contains('tv-device');
+    if (isTV) return;
+
     const video = videoRef.current;
     if (!video || !resolvedSource) return;
     
@@ -885,6 +888,9 @@ function Watch({ type }) {
 
   // Real-time canvas ambient glow
   useEffect(() => {
+    const isTV = document.body.classList.contains('tv-device');
+    if (isTV) return;
+
     const video = videoRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas || !resolvedSource) return;
@@ -2052,7 +2058,7 @@ function Watch({ type }) {
 
             {/* Ambient Cinema Glow Backlight Wrapper */}
             <div className="relative w-full">
-              {!isMobileFullscreen && (
+              {!isMobileFullscreen && !document.body.classList.contains('tv-device') && (
                 <div className="absolute inset-0 z-0 scale-x-[1.15] scale-y-[1.08] transition-all duration-1000 blur-[40px] md:blur-[60px] pointer-events-none">
                   {/* Dynamic pulsing ambient color glow fallback (extremely vibrant and premium!) */}
                   <div 

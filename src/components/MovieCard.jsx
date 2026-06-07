@@ -29,8 +29,13 @@ function MovieCard({ movie, onInfo, isUpcoming = false }) {
 
   const [isFlipped, setIsFlipped] = useState(false);
 
-  const handleCardClick = (e) => {
-    setIsFlipped(!isFlipped);
+  const handleCardClick = (targetFlippedState) => {
+    const isTV = document.body.classList.contains('tv-device');
+    if (isTV) {
+      handleInfo();
+      return;
+    }
+    setIsFlipped(targetFlippedState);
   };
 
   return (
@@ -44,7 +49,7 @@ function MovieCard({ movie, onInfo, isUpcoming = false }) {
           {/* Front Side */}
           <div 
             className="flip-card-front overflow-hidden bg-[#1a1a1a] border border-white/5 group-hover:border-white/20 transition-all duration-300 shadow-md group-hover:shadow-[0_12px_24px_rgba(0,0,0,0.5)]" 
-            onClick={() => setIsFlipped(true)}
+            onClick={() => handleCardClick(true)}
           >
             <img
               src={movie.poster || 'https://placehold.co/300x450/1a1a1a/666?text=No+Image'}
@@ -99,7 +104,7 @@ function MovieCard({ movie, onInfo, isUpcoming = false }) {
           {/* Back Side */}
           <div 
             className="flip-card-back overflow-hidden bg-gradient-to-b from-[#141416] to-[#0c0c0e] border border-white/10 p-3 flex flex-col justify-between shadow-md group-hover:shadow-[0_12px_24px_rgba(0,0,0,0.5)] select-none cursor-default"
-            onClick={() => setIsFlipped(false)}
+            onClick={() => handleCardClick(false)}
           >
             {/* Header Content */}
             <div className="flex flex-col gap-1.5">

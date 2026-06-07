@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 
-export default function AnimatedBackground() {
+export default function AnimatedBackground({ isTV = false }) {
   const canvasRef = useRef(null);
   const [accentColor, setAccentColor] = useState('255, 255, 255');
-  const [isTVDevice, setIsTVDevice] = useState(false);
+  const [isTVDevice, setIsTVDevice] = useState(isTV);
 
   const orbCanvasCacheRef = useRef(null);
 
   useEffect(() => {
+    setIsTVDevice(isTV);
+  }, [isTV]);
+
+  useEffect(() => {
+    if (isTV || isTVDevice) return;
     // 1. Detect if it's a TV device on mount and whenever body classes change
     const checkTV = () => {
       const hasTVClass = document.body.classList.contains('tv-device');
@@ -51,7 +56,7 @@ export default function AnimatedBackground() {
   }, [accentColor]);
 
   useEffect(() => {
-    if (isTVDevice) return;
+    if (isTV || isTVDevice) return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -318,10 +323,10 @@ export default function AnimatedBackground() {
       window.removeEventListener('mouseleave', handleMouseLeave);
       window.removeEventListener('resize', resizeCanvas);
     };
-  }, [isTVDevice]);
+  }, [isTVDevice, isTV]);
 
   // Hide the canvas element completely on TV devices to optimize performance
-  if (isTVDevice) return null;
+  if (isTV || isTVDevice) return null;
 
   return (
     <canvas

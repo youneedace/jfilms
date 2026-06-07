@@ -495,16 +495,44 @@ body {
 }
 
 /* Smart TV Optimization CSS */
+body.tv-device,
 body.tv-device * {
   /* Disable heavy blur filters which kill smart TV browser performance */
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  
-  /* Disable transitions and heavy animations to stop lag */
-  transition-duration: 0s !important;
-  transition-delay: 0s !important;
-  animation-duration: 0s !important;
-  animation-delay: 0s !important;
+}
+
+/* Hide ambient glows and expensive blur visual layers completely on TV devices */
+body.tv-device .glass-grain,
+body.tv-device .glass-ambient,
+body.tv-device .mirror-highlight,
+body.tv-device .player-glow-backdrop,
+body.tv-device .modal-glow-backdrop,
+body.tv-device .hero-video-container {
+  display: none !important;
+}
+
+/* Disable card entries and page reveal staggered animations to prevent redraw lag */
+body.tv-device .reveal-card,
+body.tv-device .tab-transition > *,
+body.tv-device .page-transition,
+body.tv-device .tab-transition {
+  animation: none !important;
+  transition: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+/* Disable skeleton loader shimmer animation (replace with clean static placeholders) */
+body.tv-device .skeleton-shimmer::after {
+  animation: none !important;
+  display: none !important;
+}
+
+/* Disable general pulsing effects on TV */
+body.tv-device .animate-pulse,
+body.tv-device .animate-pulse-slow {
+  animation: none !important;
 }
 
 /* TV layout optimization: reduce columns to avoid squishing and make cards larger and readable from a distance */

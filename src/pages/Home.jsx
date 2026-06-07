@@ -509,6 +509,9 @@ function Home() {
     setIsTrailerReady(false);
     setHeroTrailerKey(null);
 
+    const isTV = document.body.classList.contains('tv-device');
+    if (isTV) return;
+
     const videoDelay = setTimeout(() => {
       fetch(`/api/info/${hero.type}/${hero.id}`)
         .then(r => r.json())

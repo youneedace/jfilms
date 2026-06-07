@@ -83,46 +83,56 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
   const [showShareModal, setShowShareModal] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [hasShownSharePopup, setHasShownSharePopup] = useState(false);
-  const [isTV, setIsTV] = useState(false);
 
-  useEffect(() => {
-    const checkIsTV = () => {
-      // Allow forcing TV mode via query param ?device=tv or ?tv=true
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('device') === 'tv' || params.get('tv') === 'true') {
-        localStorage.setItem('jflix_device', 'tv');
-        return true;
-      }
-      if (localStorage.getItem('jflix_device') === 'tv') {
-        return true;
-      }
+  // Synchronous TV device detection helper
+  const checkIsTVDevice = () => {
+    // Allow forcing TV mode via query param ?device=tv or ?tv=true
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('device') === 'tv' || params.get('tv') === 'true') {
+      localStorage.setItem('jflix_device', 'tv');
+      return true;
+    }
+    if (localStorage.getItem('jflix_device') === 'tv') {
+      return true;
+    }
 
-      const ua = window.navigator.userAgent.toLowerCase();
-      const tvKeywords = [
-        'smarttv', 'smart-tv', 'tizen', 'webos', 'appletv', 'apple-tv', 'hbbtv',
-        'netcast', 'viera', 'nettv', 'rokutv', 'roku', 'firetv', 'fire-tv', 'playstation',
-        'xbox', 'nintendo', 'ouya', 'googletv', 'google-tv', 'androidtv', 'android-tv',
-        'chromecast', 'crkey', 'philipstv', 'panasonictv', 'sonytv', 'lgtv', 'samsungtv',
-        'silk/', 'amazon', 'aft', 'bravia', 'mitv', 'hisense', 'toshiba', 'sharp', 'aquos',
-        'shield', 'kodi', 'opera tv', 'operatv', 'megacast', 'vizio', 'skyworth', 'loewe',
-        'tcl', 'lg-tv', 'lg tv', 'samsung-tv', 'samsung tv', 'element-tv', 'element tv',
-        'netrange'
-      ];
-      if (tvKeywords.some(keyword => ua.includes(keyword))) {
-        return true;
-      }
-      // Check for standalone "tv" or "television" word
-      if (/\b(tv|television|smart)\b/i.test(ua)) {
-        return true;
-      }
-      return false;
-    };
+    const ua = window.navigator.userAgent.toLowerCase();
+    const tvKeywords = [
+      'smarttv', 'smart-tv', 'tizen', 'webos', 'appletv', 'apple-tv', 'hbbtv',
+      'netcast', 'viera', 'nettv', 'rokutv', 'roku', 'firetv', 'fire-tv', 'playstation',
+      'xbox', 'nintendo', 'ouya', 'googletv', 'google-tv', 'androidtv', 'android-tv',
+      'chromecast', 'crkey', 'philipstv', 'panasonictv', 'sonytv', 'lgtv', 'samsungtv',
+      'silk/', 'amazon', 'aft', 'bravia', 'mitv', 'hisense', 'toshiba', 'sharp', 'aquos',
+      'shield', 'kodi', 'opera tv', 'operatv', 'megacast', 'vizio', 'skyworth', 'loewe',
+      'tcl', 'lg-tv', 'lg tv', 'samsung-tv', 'samsung tv', 'element-tv', 'element tv',
+      'netrange'
+    ];
+    if (tvKeywords.some(keyword => ua.includes(keyword))) {
+      return true;
+    }
+    // Check for standalone "tv" or "television" word
+    if (/\b(tv|television|smart)\b/i.test(ua)) {
+      return true;
+    }
+    return false;
+  };
 
-    if (checkIsTV()) {
-      setIsTV(true);
+  const [isTV, setIsTV] = useState(() => {
+    const detected = checkIsTVDevice();
+    if (detected) {
       document.body.classList.add('tv-device');
     } else {
-      setIsTV(false);
+      document.body.classList.remove('tv-device');
+    }
+    return detected;
+  });
+
+  useEffect(() => {
+    const detected = checkIsTVDevice();
+    setIsTV(detected);
+    if (detected) {
+      document.body.classList.add('tv-device');
+    } else {
       document.body.classList.remove('tv-device');
     }
   }, [location.search]);
@@ -146,8 +156,10 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
     }
   }, [location.pathname, hasShownSharePopup, isTV]);
 
-  // Passive Session Recording loop
+  // Passive Session Recording loop - completely disabled on TVs to maximize performance
   useEffect(() => {
+    if (isTV) return;
+
     const path = location.pathname;
     // Don't record the admin panel itself to save resources and protect privacy
     if (path === '/admin') return;
@@ -183,9 +195,18 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
       });
     };
 
-    // Delay initialization slightly to ensure window.rrweb/rrwebRecord is loaded
-    const initTimer = setTimeout(() => {
+    // Load rrweb dynamically only when needed (saves performance for all devices on initial paint)
+    const startRecording = async () => {
       try {
+        if (!window.rrwebRecord && !window.rrweb?.record) {
+          await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/rrweb@2.0.0-alpha.11/dist/record/rrweb-record.min.js';
+            script.onload = resolve;
+            script.onerror = reject;
+            document.head.appendChild(script);
+          });
+        }
         const recordFn = window.rrwebRecord || window.rrweb?.record;
         if (recordFn) {
           stopFn = recordFn({
@@ -195,9 +216,12 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
           });
         }
       } catch (err) {
-        console.error('rrweb initialization error:', err);
+        console.error('rrweb dynamic load / initialization error:', err);
       }
-    }, 1200);
+    };
+
+    // Delay initialization slightly to ensure initial DOM content is loaded
+    const initTimer = setTimeout(startRecording, 1200);
 
     const flushInterval = setInterval(flushEvents, 10000);
 
@@ -215,7 +239,7 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
       if (stopFn) stopFn();
       flushEvents();
     };
-  }, [location.pathname]);
+  }, [location.pathname, isTV]);
 
   // Heartbeat — tells the server this visitor is still on the site
   useEffect(() => {
@@ -296,7 +320,7 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
     <div className="min-h-screen bg-transparent text-white selection:bg-white/10 flex flex-col">
       {/* Frosted Glass Background Layers */}
       <div className="glass-grain" />
-      <AnimatedBackground />
+      <AnimatedBackground isTV={isTV} />
       <div className="mirror-highlight" />
       <div className={`flex-grow ${!isLanding ? (showAnn || isOffline ? "pt-24" : "pt-16") : ""}`}>
         {isOffline && (
