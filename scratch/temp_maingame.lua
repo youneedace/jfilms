@@ -105,15 +105,25 @@ do
 	print("=== CARPET DEBUG: Deletion complete ===")
 	wait(0.5)
 	
-	-- Cleanup old walls before creating new ones
-	print("=== WALL CLEANUP: Removing old walls ===")
-	for _, obj in pairs(workspace:GetChildren()) do
-		if obj:IsA("BasePart") and (obj.Name:find("Wall") or obj.Name:find("Perimeter")) then
-			print("[Wall Cleanup] Removing:", obj.Name)
-			obj:Destroy()
+	-- Cleanup old walls before creating new ones (Aggressive Recursive Cleanup)
+	print("=== WALL CLEANUP: Removing old walls recursively ===")
+	local function cleanupWalls(parent)
+		for _, obj in pairs(parent:GetChildren()) do
+			local name = obj.Name
+			local isTarget = (name:find("Wall") or name:find("Perimeter")) and not name:find("Leaderboard")
+			if obj:IsA("BasePart") and isTarget then
+				print("[Wall Cleanup] Removing Part:", name)
+				obj:Destroy()
+			elseif obj:IsA("Model") and isTarget then
+				print("[Wall Cleanup] Removing Model:", name)
+				obj:Destroy()
+			else
+				cleanupWalls(obj)
+			end
 		end
 	end
-	
+	cleanupWalls(workspace)
+
 	-- Create new red carpet (matching the black carpet width of ~15 studs)
 	local carpet = Instance.new("Part")
 	carpet.Name = "RedCarpet"
@@ -155,38 +165,47 @@ do
 	wallSpawn.BottomSurface = Enum.SurfaceType.Smooth
 	wallSpawn.Parent = workspace
 	
-	-- Yellow border - top edge (Z=139.4 to be on the front face)
-	local borderTop = Instance.new("Part")
-	borderTop.Name = "WallBorderTop"
-	borderTop.Size = Vector3.new(15.5, 0.3, 0.3)
-	borderTop.CFrame = CFrame.new(0, 12.15, 139.4)
-	borderTop.Anchored = true
-	borderTop.CanCollide = false
-	borderTop.Material = Enum.Material.Neon
-	borderTop.Color = Color3.fromRGB(255, 255, 0)
-	borderTop.Parent = workspace
-	
-	-- Yellow border - left edge
-	local borderLeft = Instance.new("Part")
-	borderLeft.Name = "WallBorderLeft"
-	borderLeft.Size = Vector3.new(0.3, 12, 0.3)
-	borderLeft.CFrame = CFrame.new(-7.65, 6, 139.4)
-	borderLeft.Anchored = true
-	borderLeft.CanCollide = false
-	borderLeft.Material = Enum.Material.Neon
-	borderLeft.Color = Color3.fromRGB(255, 255, 0)
-	borderLeft.Parent = workspace
-	
-	-- Yellow border - right edge
-	local borderRight = Instance.new("Part")
-	borderRight.Name = "WallBorderRight"
-	borderRight.Size = Vector3.new(0.3, 12, 0.3)
-	borderRight.CFrame = CFrame.new(7.65, 6, 139.4)
-	borderRight.Anchored = true
-	borderRight.CanCollide = false
-	borderRight.Material = Enum.Material.Neon
-	borderRight.Color = Color3.fromRGB(255, 255, 0)
-	borderRight.Parent = workspace
+	-- Create yellow borders for a specific wall face
+	local function addYellowBorders(zPos, faceOffset)
+		local zCoord = zPos + faceOffset
+		
+		-- Top edge
+		local borderTop = Instance.new("Part")
+		borderTop.Name = "WallBorderTop"
+		borderTop.Size = Vector3.new(15.5, 0.3, 0.3)
+		borderTop.CFrame = CFrame.new(0, 12.15, zCoord)
+		borderTop.Anchored = true
+		borderTop.CanCollide = false
+		borderTop.Material = Enum.Material.Neon
+		borderTop.Color = Color3.fromRGB(255, 255, 0)
+		borderTop.Parent = workspace
+		
+		-- Left edge
+		local borderLeft = Instance.new("Part")
+		borderLeft.Name = "WallBorderLeft"
+		borderLeft.Size = Vector3.new(0.3, 12, 0.3)
+		borderLeft.CFrame = CFrame.new(-7.65, 6, zCoord)
+		borderLeft.Anchored = true
+		borderLeft.CanCollide = false
+		borderLeft.Material = Enum.Material.Neon
+		borderLeft.Color = Color3.fromRGB(255, 255, 0)
+		borderLeft.Parent = workspace
+		
+		-- Right edge
+		local borderRight = Instance.new("Part")
+		borderRight.Name = "WallBorderRight"
+		borderRight.Size = Vector3.new(0.3, 12, 0.3)
+		borderRight.CFrame = CFrame.new(7.65, 6, zCoord)
+		borderRight.Anchored = true
+		borderRight.CanCollide = false
+		borderRight.Material = Enum.Material.Neon
+		borderRight.Color = Color3.fromRGB(255, 255, 0)
+		borderRight.Parent = workspace
+	end
+
+	-- Add borders to both ends
+	addYellowBorders(140, -0.6) -- Front wall (spawn end)
+	addYellowBorders(-140, 0.6)  -- Back wall (target end)
 	
 	-- Create perimeter walls around the play area
 	local wallColor = Color3.fromRGB(101, 67, 33)  -- Brown wood color
