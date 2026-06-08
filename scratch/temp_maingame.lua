@@ -213,7 +213,7 @@ do
 	-- Create perimeter walls around the play area
 	local wallColor = Color3.fromRGB(101, 67, 33)  -- Brown wood color
 	local wallMaterial = Enum.Material.Wood
-	local wallHeight = 12
+	local wallHeight = 24
 	local wallThickness = 1
 	
 	-- The black walls: one at Z=140 (spawns), one existing at Z=-140 (target)
