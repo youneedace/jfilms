@@ -5132,3 +5132,4 @@ createTinyDragonTemplate()
 				end
 				end
 			end
+		end)
