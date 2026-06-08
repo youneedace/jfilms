@@ -175,7 +175,7 @@ do
 		header.CFrame = CFrame.new(0, 18, zPos)
 		header.Anchored = true
 		header.CanCollide = true
-		header.Material = Enum.Material.Wood
+		applyLegacyStuds(header)
 		header.Color = Color3.fromRGB(101, 67, 33)
 		header.Parent = workspace
 
@@ -224,7 +224,6 @@ do
 	
 	-- Create perimeter walls around the play area
 	local wallColor = Color3.fromRGB(101, 67, 33)  -- Brown wood color
-	local wallMaterial = Enum.Material.Wood
 	local wallHeight = 24
 	local wallThickness = 1
 	
@@ -243,7 +242,7 @@ do
 	leftWall.CFrame = CFrame.new(-100, wallHeight/2, 0)
 	leftWall.Anchored = true
 	leftWall.CanCollide = true
-	leftWall.Material = wallMaterial
+	applyLegacyStuds(leftWall)
 	leftWall.Color = wallColor
 	leftWall.Parent = workspace
 
@@ -254,7 +253,7 @@ do
 	rightWall.CFrame = CFrame.new(100, wallHeight/2, 0)
 	rightWall.Anchored = true
 	rightWall.CanCollide = true
-	rightWall.Material = wallMaterial
+	applyLegacyStuds(rightWall)
 	rightWall.Color = wallColor
 	rightWall.Parent = workspace
 
@@ -265,7 +264,7 @@ do
 	backWallLeft.CFrame = CFrame.new(leftCenterX, wallHeight/2, -140)
 	backWallLeft.Anchored = true
 	backWallLeft.CanCollide = true
-	backWallLeft.Material = wallMaterial
+	applyLegacyStuds(backWallLeft)
 	backWallLeft.Color = wallColor
 	backWallLeft.Parent = workspace
 
@@ -275,7 +274,7 @@ do
 	backWallRight.CFrame = CFrame.new(rightCenterX, wallHeight/2, -140)
 	backWallRight.Anchored = true
 	backWallRight.CanCollide = true
-	backWallRight.Material = wallMaterial
+	applyLegacyStuds(backWallRight)
 	backWallRight.Color = wallColor
 	backWallRight.Parent = workspace
 
@@ -286,7 +285,7 @@ do
 	frontWallLeft.CFrame = CFrame.new(leftCenterX, wallHeight/2, 140)
 	frontWallLeft.Anchored = true
 	frontWallLeft.CanCollide = true
-	frontWallLeft.Material = wallMaterial
+	applyLegacyStuds(frontWallLeft)
 	frontWallLeft.Color = wallColor
 	frontWallLeft.Parent = workspace
 
@@ -296,7 +295,7 @@ do
 	frontWallRight.CFrame = CFrame.new(rightCenterX, wallHeight/2, 140)
 	frontWallRight.Anchored = true
 	frontWallRight.CanCollide = true
-	frontWallRight.Material = wallMaterial
+	applyLegacyStuds(frontWallRight)
 	frontWallRight.Color = wallColor
 	frontWallRight.Parent = workspace
 	
