@@ -105,6 +105,15 @@ do
 	print("=== CARPET DEBUG: Deletion complete ===")
 	wait(0.5)
 	
+	-- Cleanup old walls before creating new ones
+	print("=== WALL CLEANUP: Removing old walls ===")
+	for _, obj in pairs(workspace:GetChildren()) do
+		if obj:IsA("BasePart") and (obj.Name:find("Wall") or obj.Name:find("Perimeter")) then
+			print("[Wall Cleanup] Removing:", obj.Name)
+			obj:Destroy()
+		end
+	end
+	
 	-- Create new red carpet (matching the black carpet width of ~15 studs)
 	local carpet = Instance.new("Part")
 	carpet.Name = "RedCarpet"
@@ -133,25 +142,24 @@ do
 		border.Parent = workspace
 	end
 	
-	-- Add black wall at spawn end only (Z=140) to match existing wall
-	-- Main black wall - same width as carpet
+	-- Add black wall at spawn end only (Z=140)
 	local wallSpawn = Instance.new("Part")
 	wallSpawn.Name = "SpawnWall"
-	wallSpawn.Size = Vector3.new(15, 12, 1)  -- Same width as carpet (15 studs)
-	wallSpawn.CFrame = CFrame.new(0, 6, 140)  -- At Z=140, centered at height 6
+	wallSpawn.Size = Vector3.new(15, 12, 1)
+	wallSpawn.CFrame = CFrame.new(0, 6, 140)
 	wallSpawn.Anchored = true
 	wallSpawn.CanCollide = true
 	wallSpawn.Material = Enum.Material.SmoothPlastic
-	wallSpawn.Color = Color3.fromRGB(0, 0, 0)  -- Black
+	wallSpawn.Color = Color3.fromRGB(0, 0, 0)
 	wallSpawn.TopSurface = Enum.SurfaceType.Smooth
 	wallSpawn.BottomSurface = Enum.SurfaceType.Smooth
 	wallSpawn.Parent = workspace
 	
-	-- Yellow border - top edge
+	-- Yellow border - top edge (Z=139.4 to be on the front face)
 	local borderTop = Instance.new("Part")
 	borderTop.Name = "WallBorderTop"
 	borderTop.Size = Vector3.new(15.5, 0.3, 0.3)
-	borderTop.CFrame = CFrame.new(0, 12.15, 140.15)
+	borderTop.CFrame = CFrame.new(0, 12.15, 139.4)
 	borderTop.Anchored = true
 	borderTop.CanCollide = false
 	borderTop.Material = Enum.Material.Neon
@@ -162,7 +170,7 @@ do
 	local borderLeft = Instance.new("Part")
 	borderLeft.Name = "WallBorderLeft"
 	borderLeft.Size = Vector3.new(0.3, 12, 0.3)
-	borderLeft.CFrame = CFrame.new(-7.65, 6, 140.15)
+	borderLeft.CFrame = CFrame.new(-7.65, 6, 139.4)
 	borderLeft.Anchored = true
 	borderLeft.CanCollide = false
 	borderLeft.Material = Enum.Material.Neon
@@ -173,7 +181,7 @@ do
 	local borderRight = Instance.new("Part")
 	borderRight.Name = "WallBorderRight"
 	borderRight.Size = Vector3.new(0.3, 12, 0.3)
-	borderRight.CFrame = CFrame.new(7.65, 6, 140.15)
+	borderRight.CFrame = CFrame.new(7.65, 6, 139.4)
 	borderRight.Anchored = true
 	borderRight.CanCollide = false
 	borderRight.Material = Enum.Material.Neon
@@ -183,28 +191,15 @@ do
 	-- Create perimeter walls around the play area
 	local wallColor = Color3.fromRGB(101, 67, 33)  -- Brown wood color
 	local wallMaterial = Enum.Material.Wood
-	local wallHeight = 12  -- Same height as black walls (12 studs)
-	local wallThickness = 1 -- Same thickness as black walls
-	
-	-- Debug: Find the actual existing black wall to align with it
-	print("=== WALL DEBUG: Looking for existing black walls ===")
-	for _, obj in pairs(workspace:GetChildren()) do
-		if obj:IsA("BasePart") and obj.Name:lower():find("wall") then
-			print("[Wall Found]", obj.Name, "| Size:", obj.Size, "| Position:", obj.Position, "| Color:", obj.Color)
-		end
-	end
+	local wallHeight = 12
+	local wallThickness = 1
 	
 	-- The black walls: one at Z=140 (spawns), one existing at Z=-140 (target)
-	-- Black wall is 15 studs wide, positioned at X=0, so edges are at X=-7.5 and X=7.5
 	local blackWallEdge = 7.5
-	-- Side walls center is at X=±100, so inner face is at 100 - wallThickness/2
 	local sideWallInner = 100 - (wallThickness / 2)
 	local sectionWidth = sideWallInner - blackWallEdge
 	local leftCenterX  = -(sideWallInner + blackWallEdge) / 2
 	local rightCenterX =  (sideWallInner + blackWallEdge) / 2
-
-	-- Side walls run exactly between the outer edges of the front/back walls (Z=-140.5 to Z=140.5 = 281 studs).
-	-- Front/back walls are centered at ±140 and are 1 stud thick, so their outer edges are at ±140.5
 	local sideWallLength = 280 + wallThickness
 	
 	-- Left side wall (X=-100)
@@ -229,11 +224,6 @@ do
 	rightWall.Color = wallColor
 	rightWall.Parent = workspace
 
-	-- Brown filler walls sit at the SAME Z as the black walls (Z=±140),
-	-- spanning from the side wall inner face to the black wall edge.
-	-- They are on the same plane as the black wall — no gap, no overlap.
-	-- Z center = ±140 (same as black wall center — they share the same plane)
-
 	-- Back walls (Z=-140)
 	local backWallLeft = Instance.new("Part")
 	backWallLeft.Name = "PerimeterWallBackLeft"
@@ -255,7 +245,7 @@ do
 	backWallRight.Color = wallColor
 	backWallRight.Parent = workspace
 
-	-- Front walls (Z=140) — same plane as SpawnWall
+	-- Front walls (Z=140)
 	local frontWallLeft = Instance.new("Part")
 	frontWallLeft.Name = "PerimeterWallFrontLeft"
 	frontWallLeft.Size = Vector3.new(sectionWidth, wallHeight, wallThickness)
