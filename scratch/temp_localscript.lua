@@ -41,422 +41,302 @@ end
 -- ============================================
 local activePrompts = {}
 
--- Clean up any leftover custom prompt BillboardGuis in PlayerGui
+-- Clean up any leftover custom prompt UIs in PlayerGui
 for _, child in ipairs(playerGui:GetChildren()) do
-	if child.Name:find("CustomPrompt_") then
-		print("[Client] Destroying leftover prompt UI: " .. child.Name)
+	if child.Name == "CustomPromptUI" or child.Name:find("CustomPrompt_") then
 		child:Destroy()
 	end
 end
 
-local visiblePrompts = {}
-local activeUIs = {}
+-- Build a single persistent ScreenGui for all custom prompts
+local promptScreenGui = Instance.new("ScreenGui")
+promptScreenGui.Name = "CustomPromptUI"
+promptScreenGui.ResetOnSpawn = false
+promptScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+promptScreenGui.Parent = playerGui
 
--- Helper to create a single prompt frame
-local function createSinglePromptFrame(prompt, parentFrame, width, connectionsTable)
-	-- Make container a TextButton to support mouse clicks and mobile taps
-	local container = Instance.new("TextButton")
-	container.Size = UDim2.new(1, 0, 1, 0)
-	container.BackgroundTransparency = 1
-	container.Text = ""
-	container.Parent = parentFrame
-	
-	local keyBadge = Instance.new("Frame")
-	keyBadge.Size = UDim2.new(0, 32, 0, 32)
-	keyBadge.Position = UDim2.new(0, 10, 0.5, -16)
-	keyBadge.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
-	keyBadge.BorderSizePixel = 0
-	keyBadge.Parent = container
-	
-	local keyCorner = Instance.new("UICorner")
-	keyCorner.CornerRadius = UDim.new(0, 6)
-	keyCorner.Parent = keyBadge
-	
-	local keyStroke = Instance.new("UIStroke")
-	keyStroke.Thickness = 1
-	keyStroke.Color = Color3.fromRGB(200, 200, 200)
-	keyStroke.Parent = keyBadge
-	
-	local keyText = Instance.new("TextLabel")
-	keyText.Size = UDim2.new(1, 0, 1, 0)
-	keyText.BackgroundTransparency = 1
-	keyText.Text = prompt.KeyboardKeyCode.Name
-	keyText.TextColor3 = Color3.fromRGB(255, 255, 255)
-	keyText.TextSize = 16
-	keyText.Font = Enum.Font.GothamBold
-	keyText.Parent = keyBadge
-	
-	local labelsFrame = Instance.new("Frame")
-	labelsFrame.Size = UDim2.new(1, -52, 1, 0)
-	labelsFrame.Position = UDim2.new(0, 48, 0, 0)
-	labelsFrame.BackgroundTransparency = 1
-	labelsFrame.Parent = container
-	
-	local actionLabel = Instance.new("TextLabel")
-	actionLabel.Size = UDim2.new(1, 0, 0, 18)
-	actionLabel.Position = UDim2.new(0, 0, 0, 6)
-	actionLabel.BackgroundTransparency = 1
-	
-	local actText = prompt.ActionText
+-- Container that holds all visible prompt cards, stacked vertically at bottom-center
+local promptContainer = Instance.new("Frame")
+promptContainer.Name = "PromptContainer"
+promptContainer.AnchorPoint = Vector2.new(0.5, 1)
+promptContainer.Position = UDim2.new(0.5, 0, 0.88, 0)
+promptContainer.Size = UDim2.new(0, 260, 0, 0) -- height auto-expands via layout
+promptContainer.BackgroundTransparency = 1
+promptContainer.Parent = promptScreenGui
+
+local promptLayout = Instance.new("UIListLayout")
+promptLayout.FillDirection = Enum.FillDirection.Vertical
+promptLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+promptLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+promptLayout.Padding = UDim.new(0, 6)
+promptLayout.SortOrder = Enum.SortOrder.LayoutOrder
+promptLayout.Parent = promptContainer
+
+-- Track active prompt cards: promptObj -> {frame, connections, tween}
+local activePromptCards = {}
+
+local function removePromptCard(prompt)
+	local card = activePromptCards[prompt]
+	if not card then return end
+	activePromptCards[prompt] = nil
+	for _, conn in ipairs(card.connections) do pcall(function() conn:Disconnect() end) end
+	if card.tween then card.tween:Cancel() end
+	-- Fade out then destroy
+	local f = card.frame
+	TweenService:Create(f, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0)
+	}):Play()
+	for _, desc in ipairs(f:GetDescendants()) do
+		if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+			TweenService:Create(desc, TweenInfo.new(0.12), { TextTransparency = 1 }):Play()
+		elseif desc:IsA("Frame") or desc:IsA("UIStroke") then
+			if desc:IsA("UIStroke") then
+				TweenService:Create(desc, TweenInfo.new(0.12), { Transparency = 1 }):Play()
+			else
+				TweenService:Create(desc, TweenInfo.new(0.12), { BackgroundTransparency = 1 }):Play()
+			end
+		end
+	end
+	task.delay(0.2, function() if f and f.Parent then f:Destroy() end end)
+end
+
+local function addPromptCard(prompt)
+	if activePromptCards[prompt] then return end
+
+	local isPlant = prompt.Name == "EggPlacePrompt"
+	local isHatch = prompt.Name == "EggHatchPrompt" or prompt.Name == "EggHatchInteractPrompt"
+	local accentColor = isHatch and Color3.fromRGB(255, 140, 0) or Color3.fromRGB(255, 215, 0)
+
+	local keyName = prompt.KeyboardKeyCode.Name
+	if #keyName > 2 then keyName = keyName:sub(1,1) end -- shorten e.g. "E", "F"
+
+	local actionText = prompt.ActionText
 	local bp = player:FindFirstChild("Backpack")
 	local char = player.Character
-	if prompt.Name == "EggPlacePrompt" and ((char and char:FindFirstChild("TinyDragon")) or (bp and bp:FindFirstChild("TinyDragon"))) then
-		actText = "Place Dragon"
+	if isPlant and ((char and char:FindFirstChild("TinyDragon")) or (bp and bp:FindFirstChild("TinyDragon"))) then
+		actionText = "Place Dragon"
 	end
-	actionLabel.Text = actText
+
+	-- Card frame
+	local card = Instance.new("Frame")
+	card.Name = "PromptCard_" .. prompt.Name
+	card.Size = UDim2.new(1, 0, 0, 52)
+	card.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+	card.BackgroundTransparency = 0.1
+	card.BorderSizePixel = 0
+	card.LayoutOrder = isHatch and 1 or isPlant and 2 or 3
+	card.Parent = promptContainer
+
+	local cardCorner = Instance.new("UICorner")
+	cardCorner.CornerRadius = UDim.new(0, 10)
+	cardCorner.Parent = card
+
+	local cardStroke = Instance.new("UIStroke")
+	cardStroke.Thickness = 1.5
+	cardStroke.Color = accentColor
+	cardStroke.Transparency = 0
+	cardStroke.Parent = card
+
+	-- Key badge
+	local badge = Instance.new("Frame")
+	badge.Size = UDim2.new(0, 34, 0, 34)
+	badge.Position = UDim2.new(0, 10, 0.5, -17)
+	badge.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+	badge.BorderSizePixel = 0
+	badge.Parent = card
+
+	local badgeCorner = Instance.new("UICorner")
+	badgeCorner.CornerRadius = UDim.new(0, 7)
+	badgeCorner.Parent = badge
+
+	local badgeStroke = Instance.new("UIStroke")
+	badgeStroke.Thickness = 1.5
+	badgeStroke.Color = Color3.fromRGB(200, 200, 200)
+	badgeStroke.Parent = badge
+
+	local keyLabel = Instance.new("TextLabel")
+	keyLabel.Size = UDim2.new(1, 0, 1, 0)
+	keyLabel.BackgroundTransparency = 1
+	keyLabel.Text = keyName
+	keyLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	keyLabel.TextSize = 17
+	keyLabel.Font = Enum.Font.GothamBold
+	keyLabel.Parent = badge
+
+	-- Action text
+	local actionLabel = Instance.new("TextLabel")
+	actionLabel.Size = UDim2.new(1, -60, 0, 20)
+	actionLabel.Position = UDim2.new(0, 52, 0, 8)
+	actionLabel.BackgroundTransparency = 1
+	actionLabel.Text = actionText
 	actionLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	actionLabel.TextSize = 12
+	actionLabel.TextSize = 13
 	actionLabel.Font = Enum.Font.GothamBold
 	actionLabel.TextXAlignment = Enum.TextXAlignment.Left
-	actionLabel.Parent = labelsFrame
-	
+	actionLabel.Parent = card
+
+	-- Object text
 	local objectLabel = Instance.new("TextLabel")
-	objectLabel.Size = UDim2.new(1, 0, 0, 14)
-	objectLabel.Position = UDim2.new(0, 0, 0, 24)
+	objectLabel.Size = UDim2.new(1, -60, 0, 14)
+	objectLabel.Position = UDim2.new(0, 52, 0, 28)
 	objectLabel.BackgroundTransparency = 1
 	objectLabel.Text = prompt.ObjectText
-	objectLabel.TextColor3 = Color3.fromRGB(180, 180, 180)
-	objectLabel.TextSize = 9
+	objectLabel.TextColor3 = Color3.fromRGB(160, 160, 170)
+	objectLabel.TextSize = 10
 	objectLabel.Font = Enum.Font.Gotham
 	objectLabel.TextXAlignment = Enum.TextXAlignment.Left
-	objectLabel.Parent = labelsFrame
-	
-	local progressBackground = Instance.new("Frame")
-	progressBackground.Size = UDim2.new(1, -20, 0, 3)
-	progressBackground.Position = UDim2.new(0, 10, 1, -6)
-	progressBackground.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
-	progressBackground.BorderSizePixel = 0
-	progressBackground.Parent = container
-	
-	local progressCorner = Instance.new("UICorner")
-	progressCorner.CornerRadius = UDim.new(0, 2)
-	progressCorner.Parent = progressBackground
-	
-	local progressBar = Instance.new("Frame")
-	progressBar.Size = UDim2.new(0, 0, 1, 0)
-	if prompt.Name == "EggHatchPrompt" or prompt.Name == "EggHatchInteractPrompt" then
-		progressBar.BackgroundColor3 = Color3.fromRGB(255, 140, 0)
-	else
-		progressBar.BackgroundColor3 = Color3.fromRGB(255, 215, 0)
-	end
-	progressBar.BorderSizePixel = 0
-	progressBar.Parent = progressBackground
-	
+	objectLabel.Parent = card
+
+	-- Hold progress bar bg
+	local barBg = Instance.new("Frame")
+	barBg.Size = UDim2.new(1, -20, 0, 3)
+	barBg.Position = UDim2.new(0, 10, 1, -7)
+	barBg.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+	barBg.BorderSizePixel = 0
+	barBg.Parent = card
+	local barBgCorner = Instance.new("UICorner")
+	barBgCorner.CornerRadius = UDim.new(1, 0)
+	barBgCorner.Parent = barBg
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(0, 0, 1, 0)
+	bar.BackgroundColor3 = accentColor
+	bar.BorderSizePixel = 0
+	bar.Parent = barBg
 	local barCorner = Instance.new("UICorner")
-	barCorner.CornerRadius = UDim.new(0, 2)
-	barCorner.Parent = progressBar
-	
+	barCorner.CornerRadius = UDim.new(1, 0)
+	barCorner.Parent = bar
+
+	-- Animate in: slide up + fade in
+	card.Position = UDim2.new(0, 0, 0, 0) -- layout handles position
+	card.BackgroundTransparency = 1
+	TweenService:Create(card, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		BackgroundTransparency = 0.1
+	}):Play()
+
+	-- Hold progress tween
 	local activeTween = nil
-	local holdStartConn = prompt.PromptButtonHoldBegan:Connect(function()
-		progressBar.Size = UDim2.new(0, 0, 1, 0)
+	local connections = {}
+
+	local holdBeganConn = prompt.PromptButtonHoldBegan:Connect(function()
+		bar.Size = UDim2.new(0, 0, 1, 0)
 		if activeTween then activeTween:Cancel() end
-		activeTween = TweenService:Create(progressBar, TweenInfo.new(prompt.HoldDuration, Enum.EasingStyle.Linear), {
+		activeTween = TweenService:Create(bar, TweenInfo.new(prompt.HoldDuration, Enum.EasingStyle.Linear), {
 			Size = UDim2.new(1, 0, 1, 0)
 		})
 		activeTween:Play()
 	end)
-	
 	local holdEndConn = prompt.PromptButtonHoldEnded:Connect(function()
-		if activeTween then
-			activeTween:Cancel()
-			activeTween = nil
-		end
-		progressBar.Size = UDim2.new(0, 0, 1, 0)
+		if activeTween then activeTween:Cancel() activeTween = nil end
+		bar.Size = UDim2.new(0, 0, 1, 0)
 	end)
-	
-	-- Forward keyboard key presses directly to the custom ProximityPrompt
-	local inputBeganConn = UIS.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed then return end
+
+	-- Key input forwarding
+	local inputBeganConn = UIS.InputBegan:Connect(function(input, gp)
+		if gp then return end
 		if input.KeyCode == prompt.KeyboardKeyCode then
-			local inputType = Enum.ProximityPromptInputType.Keyboard
-			if input.UserInputType == Enum.UserInputType.Gamepad1 then
-				inputType = Enum.ProximityPromptInputType.Gamepad
-			end
-			prompt:InputBegan(inputType)
+			pcall(function() prompt:InputBegan(Enum.ProximityPromptInputType.Keyboard) end)
 		end
 	end)
-	
-	local inputEndedConn = UIS.InputEnded:Connect(function(input, gameProcessed)
+	local inputEndedConn = UIS.InputEnded:Connect(function(input, gp)
 		if input.KeyCode == prompt.KeyboardKeyCode then
-			local inputType = Enum.ProximityPromptInputType.Keyboard
-			if input.UserInputType == Enum.UserInputType.Gamepad1 then
-				inputType = Enum.ProximityPromptInputType.Gamepad
-			end
-			prompt:InputEnded(inputType)
+			pcall(function() prompt:InputEnded(Enum.ProximityPromptInputType.Keyboard) end)
 		end
 	end)
-	
-	-- Forward mouse click/screen touch interactions on the custom prompt button
-	local clickBeganConn = container.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			local inputType = Enum.ProximityPromptInputType.Touch
-			if input.UserInputType == Enum.UserInputType.MouseButton1 then
-				inputType = Enum.ProximityPromptInputType.Mouse
-			end
-			prompt:InputBegan(inputType)
-		end
-	end)
-	
-	local clickEndedConn = container.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			local inputType = Enum.ProximityPromptInputType.Touch
-			if input.UserInputType == Enum.UserInputType.MouseButton1 then
-				inputType = Enum.ProximityPromptInputType.Mouse
-			end
-			prompt:InputEnded(inputType)
-		end
-	end)
-	
-	table.insert(connectionsTable, holdStartConn)
-	table.insert(connectionsTable, holdEndConn)
-	table.insert(connectionsTable, inputBeganConn)
-	table.insert(connectionsTable, inputEndedConn)
-	table.insert(connectionsTable, clickBeganConn)
-	table.insert(connectionsTable, clickEndedConn)
-	
-	return {
-		keyBadge = keyBadge,
-		keyText = keyText,
-		actionLabel = actionLabel,
-		objectLabel = objectLabel,
-		progressBackground = progressBackground,
-		progressBar = progressBar,
-		keyStroke = keyStroke
+
+	table.insert(connections, holdBeganConn)
+	table.insert(connections, holdEndConn)
+	table.insert(connections, inputBeganConn)
+	table.insert(connections, inputEndedConn)
+
+	activePromptCards[prompt] = {
+		frame = card,
+		connections = connections,
+		tween = activeTween
 	}
 end
 
--- Refresh UI based on visiblePrompts using stateful per-parent groupings
-local function refreshUI()
-	-- 1. Gather all visible prompts
-	local visibleCustomPrompts = {}
+local visiblePrompts = {}
+local activeUIs = {} -- kept for compatibility, unused now
+
+-- Helper to create a single prompt frame
+-- ============================================
+-- PROMPT SHOWN / HIDDEN wire up the cards
+-- ============================================
+local function refreshUI() end -- stub kept for legacy references
+
+-- Track which EggPlacePrompts are currently in proximity range (regardless of item)
+local nearbyPlacePrompts = {}
+
+local function hasPlantItem()
 	local char = player.Character
-	local bp = player:FindFirstChild("Backpack")
-	local hasTool = (char and char:FindFirstChild("DragonEgg") ~= nil) or (bp and bp:FindFirstChild("DragonEgg") ~= nil)
-	local hasDragon = (char and char:FindFirstChild("TinyDragon") ~= nil) or (bp and bp:FindFirstChild("TinyDragon") ~= nil)
-	for prompt, isVisible in pairs(visiblePrompts) do
-		if isVisible and prompt.Style == Enum.ProximityPromptStyle.Custom and prompt.Enabled then
-			if prompt.Name == "EggPlacePrompt" and not (hasTool or hasDragon) then
-				-- Skip showing plant prompt if not holding seed/egg or dragon
-			else
-				table.insert(visibleCustomPrompts, prompt)
-			end
+	-- Only return true if the item is HELD (in character, not in backpack)
+	return (char and (char:FindFirstChild("DragonEgg") or char:FindFirstChild("TinyDragon"))) ~= nil
+end
+
+ProximityPromptService.PromptShown:Connect(function(prompt)
+	if prompt.Style ~= Enum.ProximityPromptStyle.Custom then return end
+	if prompt.Name == "EggPlacePrompt" then
+		-- Always track proximity. Only show card if player has an item.
+		nearbyPlacePrompts[prompt] = true
+		if hasPlantItem() then
+			visiblePrompts[prompt] = true
+			addPromptCard(prompt)
 		end
+		return
 	end
-	
-	-- 2. Group prompts by their parent object (e.g. plot or plantedEgg)
-	local targetGroups = {}
-	for _, prompt in ipairs(visibleCustomPrompts) do
-		local key = prompt.Parent
-		if key then
-			if not targetGroups[key] then
-				targetGroups[key] = {}
+	visiblePrompts[prompt] = true
+	addPromptCard(prompt)
+end)
+
+ProximityPromptService.PromptHidden:Connect(function(prompt)
+	nearbyPlacePrompts[prompt] = nil
+	visiblePrompts[prompt] = nil
+	removePromptCard(prompt)
+end)
+
+-- When player picks up or equips an egg/dragon, immediately show any nearby plant prompts
+local function onCharacterChildChanged(child, added)
+	if child.Name ~= "DragonEgg" and child.Name ~= "TinyDragon" then return end
+	task.wait(0.05) -- slight delay for replication
+	if added and hasPlantItem() then
+		-- Show all nearby plant prompts
+		for prompt, _ in pairs(nearbyPlacePrompts) do
+			if prompt and prompt.Parent and prompt.Enabled and not activePromptCards[prompt] then
+				visiblePrompts[prompt] = true
+				addPromptCard(prompt)
 			end
-			table.insert(targetGroups[key], prompt)
 		end
-	end
-	
-	-- 3. Cleanup UIs that are no longer in targetGroups
-	for key, uiInfo in pairs(activeUIs) do
-		if not targetGroups[key] then
-			local billboard = uiInfo.billboard
-			for _, conn in ipairs(uiInfo.connections) do
-				pcall(function() conn:Disconnect() end)
+	else
+		-- Hide all plant prompt cards
+		for prompt, _ in pairs(nearbyPlacePrompts) do
+			if activePromptCards[prompt] then
+				visiblePrompts[prompt] = nil
+				removePromptCard(prompt)
 			end
-			local frame = billboard:FindFirstChildWhichIsA("Frame")
-			if frame then
-				local fadeTween = TweenService:Create(frame, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Size = UDim2.new(0, 0, 0, 0),
-					BackgroundTransparency = 1
-				})
-				fadeTween:Play()
-				fadeTween.Completed:Connect(function()
-					billboard:Destroy()
-				end)
-			else
-				billboard:Destroy()
-			end
-			activeUIs[key] = nil
-		end
-	end
-	
-	-- 4. Build or update current target groups
-	for key, prompts in pairs(targetGroups) do
-		local existing = activeUIs[key]
-		local needsRebuild = false
-		
-		if existing then
-			-- Rebuild if prompts count or identities changed
-			if #existing.prompts ~= #prompts then
-				needsRebuild = true
-			else
-				for _, p in ipairs(prompts) do
-					local found = false
-					for _, ep in ipairs(existing.prompts) do
-						if ep == p then found = true break end
-					end
-					if not found then needsRebuild = true break end
-				end
-			end
-		else
-			needsRebuild = true
-		end
-		
-		if needsRebuild then
-			if existing then
-				for _, conn in ipairs(existing.connections) do
-					pcall(function() conn:Disconnect() end)
-				end
-				existing.billboard:Destroy()
-				activeUIs[key] = nil
-			end
-			
-			local pickupPrompt = nil
-			local hatchPrompt = nil
-			for _, prompt in ipairs(prompts) do
-				if prompt.Name == "EggPickupPrompt" then
-					pickupPrompt = prompt
-				elseif prompt.Name == "EggHatchPrompt" or prompt.Name == "EggHatchInteractPrompt" then
-					hatchPrompt = prompt
-				end
-			end
-			
-			local billboard = Instance.new("BillboardGui")
-			billboard.AlwaysOnTop = true
-			billboard.ResetOnSpawn = false
-			
-			local frame = Instance.new("Frame")
-			frame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
-			frame.BackgroundTransparency = 0.15
-			frame.BorderSizePixel = 0
-			frame.Parent = billboard
-			
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, 8)
-			corner.Parent = frame
-			
-			local stroke = Instance.new("UIStroke")
-			stroke.Thickness = 1.5
-			stroke.Parent = frame
-			
-			local elements = {}
-			local groupConnections = {}
-			
-			if pickupPrompt and hatchPrompt then
-				billboard.Name = "CustomPrompt_Combined"
-				billboard.Size = UDim2.new(0, 320, 0, 52)
-				billboard.Adornee = key
-				billboard.StudsOffset = Vector3.new(0, 1.5, 0)
-				stroke.Color = Color3.fromRGB(255, 215, 0)
-				
-				local separator = Instance.new("Frame")
-				separator.Position = UDim2.new(0.5, -0.5, 0.1, 0)
-				separator.Size = UDim2.new(0, 1, 0.8, 0)
-				separator.BackgroundColor3 = Color3.fromRGB(150, 150, 155)
-				separator.BackgroundTransparency = 0.6
-				separator.BorderSizePixel = 0
-				separator.Parent = frame
-				
-				local leftSec = Instance.new("Frame")
-				leftSec.Size = UDim2.new(0.5, 0, 1, 0)
-				leftSec.Position = UDim2.new(0, 0, 0, 0)
-				leftSec.BackgroundTransparency = 1
-				leftSec.Parent = frame
-				local leftUI = createSinglePromptFrame(pickupPrompt, leftSec, 160, groupConnections)
-				table.insert(elements, leftUI)
-				
-				local rightSec = Instance.new("Frame")
-				rightSec.Size = UDim2.new(0.5, 0, 1, 0)
-				rightSec.Position = UDim2.new(0.5, 0, 0, 0)
-				rightSec.BackgroundTransparency = 1
-				rightSec.Parent = frame
-				local rightUI = createSinglePromptFrame(hatchPrompt, rightSec, 160, groupConnections)
-				table.insert(elements, rightUI)
-			else
-				local prompt = prompts[1]
-				billboard.Name = "CustomPrompt_" .. prompt.Name
-				billboard.Size = UDim2.new(0, 180, 0, 52)
-				billboard.Adornee = prompt.Parent
-				
-				if prompt.Name == "EggPickupPrompt" then
-					billboard.StudsOffset = Vector3.new(0, 1.2, 0)
-					stroke.Color = Color3.fromRGB(255, 215, 0)
-				elseif prompt.Name == "EggHatchPrompt" or prompt.Name == "EggHatchInteractPrompt" then
-					billboard.StudsOffset = Vector3.new(0, 1.5, 0)
-					stroke.Color = Color3.fromRGB(255, 140, 0)
-				else
-					billboard.StudsOffset = Vector3.new(0, 1.5, 0)
-					stroke.Color = Color3.fromRGB(255, 215, 0)
-				end
-				
-				local ui = createSinglePromptFrame(prompt, frame, 180, groupConnections)
-				table.insert(elements, ui)
-			end
-			
-			frame.Size = UDim2.new(0, 0, 0, 0)
-			frame.BackgroundTransparency = 1
-			stroke.Transparency = 1
-			
-			for _, el in ipairs(elements) do
-				el.keyBadge.BackgroundTransparency = 1
-				el.keyText.TextTransparency = 1
-				el.actionLabel.TextTransparency = 1
-				el.objectLabel.TextTransparency = 1
-				el.keyStroke.Transparency = 1
-				el.progressBackground.BackgroundTransparency = 1
-				el.progressBar.BackgroundTransparency = 1
-			end
-			
-			TweenService:Create(frame, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-				Size = UDim2.new(1, 0, 1, 0),
-				BackgroundTransparency = 0.15
-			}):Play()
-			TweenService:Create(stroke, TweenInfo.new(0.2), { Transparency = 0 }):Play()
-			
-			for _, el in ipairs(elements) do
-				TweenService:Create(el.keyBadge, TweenInfo.new(0.2), { BackgroundTransparency = 0 }):Play()
-				TweenService:Create(el.keyText, TweenInfo.new(0.2), { TextTransparency = 0 }):Play()
-				TweenService:Create(el.actionLabel, TweenInfo.new(0.2), { TextTransparency = 0 }):Play()
-				TweenService:Create(el.objectLabel, TweenInfo.new(0.2), { TextTransparency = 0 }):Play()
-				TweenService:Create(el.keyStroke, TweenInfo.new(0.2), { Transparency = 0 }):Play()
-				TweenService:Create(el.progressBackground, TweenInfo.new(0.2), { BackgroundTransparency = 0 }):Play()
-				TweenService:Create(el.progressBar, TweenInfo.new(0.2), { BackgroundTransparency = 0 }):Play()
-			end
-			
-			print("[Client] Rebuilding BillboardGui local UI for key: " .. tostring(key.Name) .. " parented directly to key.")
-			billboard.Parent = key
-			activeUIs[key] = {
-				billboard = billboard,
-				prompts = prompts,
-				connections = groupConnections
-			}
 		end
 	end
 end
 
-ProximityPromptService.PromptShown:Connect(function(prompt, inputType)
-	print("[Client] ProximityPrompt shown: " .. tostring(prompt.Name) .. ", Style: " .. tostring(prompt.Style.Name))
-	if prompt.Style ~= Enum.ProximityPromptStyle.Custom then return end
-	-- Only handle non-plant prompts via PromptShown (pickup, hatch, etc.)
-	-- EggPlacePrompt is handled by the polling loop below
-	if prompt.Name ~= "EggPlacePrompt" then
-		visiblePrompts[prompt] = true
-		refreshUI()
+local function setupCharacterItemListeners(char)
+	char.ChildAdded:Connect(function(child) onCharacterChildChanged(child, true) end)
+	char.ChildRemoved:Connect(function(child) onCharacterChildChanged(child, false) end)
+	-- Also listen to backpack changes
+	local bp = player:FindFirstChild("Backpack")
+	if bp then
+		bp.ChildAdded:Connect(function(child) onCharacterChildChanged(child, true) end)
+		bp.ChildRemoved:Connect(function(child) onCharacterChildChanged(child, false) end)
 	end
+end
+
+setupCharacterItemListeners(player.Character or player.CharacterAdded:Wait())
+player.CharacterAdded:Connect(function(char)
+	nearbyPlacePrompts = {}
+	setupCharacterItemListeners(char)
 end)
 
-ProximityPromptService.PromptHidden:Connect(function(prompt)
-	print("[Client] ProximityPrompt hidden: " .. tostring(prompt.Name))
-	if visiblePrompts[prompt] then
-		visiblePrompts[prompt] = nil
-		refreshUI()
-	end
-end)
-
--- ============================================
--- ACTIVE POLLING: EggPlacePrompt proximity check
--- Runs every 0.5s to find nearby soil plot prompts.
--- Bypasses PromptShown race condition (only fires once).
--- ============================================
+-- Poll every 0.5s as a safety net: catches cases where PromptShown was missed
+-- (e.g. player spawned already inside range, or prompt enabled after player arrived)
 task.spawn(function()
 	while true do
 		task.wait(0.5)
@@ -464,40 +344,88 @@ task.spawn(function()
 		if not char then continue end
 		local root = char:FindFirstChild("HumanoidRootPart")
 		if not root then continue end
-		
 		local bp = player:FindFirstChild("Backpack")
-		local hasTool = (char:FindFirstChild("DragonEgg") ~= nil) or (bp and bp:FindFirstChild("DragonEgg") ~= nil)
-		local hasDragon = (char:FindFirstChild("TinyDragon") ~= nil) or (bp and bp:FindFirstChild("TinyDragon") ~= nil)
-		
-		-- Scan workspace for EggPlacePrompts
-		local function scanForPlacePrompts(parent)
-			for _, obj in ipairs(parent:GetChildren()) do
-				if obj:IsA("BasePart") then
-					for _, child in ipairs(obj:GetChildren()) do
-						if child:IsA("ProximityPrompt") and child.Name == "EggPlacePrompt" then
-							local dist = (root.Position - obj.Position).Magnitude
-							local inRange = dist <= child.MaxActivationDistance
-							local shouldShow = inRange and (hasTool or hasDragon) and child.Enabled
-							if shouldShow then
-								if not visiblePrompts[child] then
-									print("[Client][Poll] Found nearby EggPlacePrompt on " .. obj.Name .. " dist=" .. math.floor(dist))
-									visiblePrompts[child] = true
-									refreshUI()
-								end
-							else
-								if visiblePrompts[child] then
-									visiblePrompts[child] = nil
-									refreshUI()
-								end
-							end
+		local hasItem = hasPlantItem()
+
+		local gardenArea = workspace:FindFirstChild("GardenArea")
+		if not gardenArea then continue end
+
+		for _, obj in ipairs(gardenArea:GetDescendants()) do
+			if obj:IsA("ProximityPrompt") and obj.Name == "EggPlacePrompt" and obj.Enabled then
+				local parent = obj.Parent
+				if parent and parent:IsA("BasePart") then
+					local dist = (root.Position - parent.Position).Magnitude
+					local inRange = dist <= obj.MaxActivationDistance
+
+					if inRange then
+						nearbyPlacePrompts[obj] = true
+						if hasItem and not activePromptCards[obj] then
+							visiblePrompts[obj] = true
+							addPromptCard(obj)
+						elseif not hasItem and activePromptCards[obj] then
+							visiblePrompts[obj] = nil
+							removePromptCard(obj)
+						end
+					else
+						nearbyPlacePrompts[obj] = nil
+						if activePromptCards[obj] then
+							visiblePrompts[obj] = nil
+							removePromptCard(obj)
 						end
 					end
-				elseif obj:IsA("Folder") or obj:IsA("Model") then
-					scanForPlacePrompts(obj)
 				end
 			end
 		end
-		scanForPlacePrompts(workspace)
+	end
+end)
+
+-- ============================================
+-- BILLBOARD DISTANCE SCALING SYSTEM
+-- ============================================
+-- Scale down billboards based on distance to player
+task.spawn(function()
+	while true do
+		task.wait(0.1) -- Update 10 times per second for smooth scaling
+		
+		local char = player.Character
+		if not char then continue end
+		local root = char:FindFirstChild("HumanoidRootPart")
+		if not root then continue end
+		
+		local gardenArea = workspace:FindFirstChild("GardenArea")
+		if not gardenArea then continue end
+		
+		-- Loop through all pet blocks in gardens
+		for _, petBlock in ipairs(gardenArea:GetDescendants()) do
+			if petBlock:IsA("Part") and petBlock.Name == "PetBlock" then
+				local head = petBlock:FindFirstChild("Head")
+				if head then
+					local billboard = head:FindFirstChild("PetNameBillboard")
+					if billboard and billboard:IsA("BillboardGui") then
+						-- Calculate distance from player to pet
+						local distance = (root.Position - petBlock.Position).Magnitude
+						
+						-- Distance-based scaling
+						-- 0-15 studs: full size (1.0)
+						-- 15-30 studs: scale to 0.7
+						-- 30-40 studs: scale to 0.4
+						-- 40+ studs: MaxDistance handles auto-fade
+						local scale = 1.0
+						if distance > 15 and distance <= 30 then
+							-- Linear interpolation from 1.0 to 0.7
+							scale = 1.0 - ((distance - 15) / 15) * 0.3
+						elseif distance > 30 then
+							-- Linear interpolation from 0.7 to 0.4
+							scale = 0.7 - ((distance - 30) / 10) * 0.3
+							scale = math.max(scale, 0.4)
+						end
+						
+						-- Apply scale to billboard size
+						billboard.Size = UDim2.new(0, 150 * scale, 0, 65 * scale)
+					end
+				end
+			end
+		end
 	end
 end)
 
@@ -1430,7 +1358,7 @@ local function setupInventoryAndHotbarUI()
 	scroll.ScrollBarThickness = 4
 	scroll.ScrollBarImageColor3 = Color3.fromRGB(255, 215, 0)
 	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	scroll.ScrollingDirection = Enum.ScrollingDirection.Vertical
+	scroll.ScrollingDirection = Enum.ScrollingDirection.Y
 	scroll.Parent = listContainer
 	
 	local grid = Instance.new("UIGridLayout")
@@ -1735,14 +1663,19 @@ local function setupInventoryAndHotbarUI()
 				end
 			end
 		elseif tool.Name == "TinyDragon" then
+			local petType = tool:GetAttribute("PetType") or "Tiny Dragon"
 			local rarityName = tool:GetAttribute("Rarity") or "Common"
 			local templateName = "TinyDragonTemplate"
-			if rarityName == "Meowl" then
+			
+			-- Use petType first, then fall back to rarity
+			if petType == "Strawberry Elephant" then
+				templateName = "StrawberryElephantTemplate"
+			elseif petType == "Meowl" or rarityName == "Meowl" then
 				templateName = "MeowlTemplate"
+			elseif petType == "OG Toilet" or rarityName == "OGToilet" then
+				templateName = "OGToiletTemplate"
 			elseif rarityName == "StrawberryElephant" then
 				templateName = "StrawberryElephantTemplate"
-			elseif rarityName == "OGToilet" then
-				templateName = "OGToiletTemplate"
 			end
 			
 			local template = ReplicatedStorage:FindFirstChild(templateName)

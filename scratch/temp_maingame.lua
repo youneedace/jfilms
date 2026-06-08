@@ -1,19 +1,14 @@
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
--- Create remote events if they don't exist
 local dropRequest = ReplicatedStorage:FindFirstChild("EggDropRequest") or Instance.new("RemoteEvent")
 dropRequest.Name = "EggDropRequest"
 dropRequest.Parent = ReplicatedStorage
-
 local hatchRequest = ReplicatedStorage:FindFirstChild("EggHatchRequest") or Instance.new("RemoteEvent")
 hatchRequest.Name = "EggHatchRequest"
 hatchRequest.Parent = ReplicatedStorage
-
 local showNotification = ReplicatedStorage:FindFirstChild("ShowHatchNotification") or Instance.new("RemoteEvent")
 showNotification.Name = "ShowHatchNotification"
 showNotification.Parent = ReplicatedStorage
-
 local startTimer = ReplicatedStorage:FindFirstChild("StartHatchTimer") or Instance.new("RemoteEvent")
 startTimer.Name = "StartHatchTimer"
 startTimer.Parent = ReplicatedStorage
@@ -23,49 +18,276 @@ upgradeRequest.Parent = ReplicatedStorage
 local showRareSpawn = ReplicatedStorage:FindFirstChild("ShowRareSpawnNotification") or Instance.new("RemoteEvent")
 showRareSpawn.Name = "ShowRareSpawnNotification"
 showRareSpawn.Parent = ReplicatedStorage
-
 local weatherChanged = ReplicatedStorage:FindFirstChild("WeatherEventChanged") or Instance.new("RemoteEvent")
 weatherChanged.Name = "WeatherEventChanged"
 weatherChanged.Parent = ReplicatedStorage
-
 local rebirthRequest = ReplicatedStorage:FindFirstChild("RebirthRequest") or Instance.new("RemoteEvent")
 rebirthRequest.Name = "RebirthRequest"
 rebirthRequest.Parent = ReplicatedStorage
-
 local unlockPlotRequest = ReplicatedStorage:FindFirstChild("UnlockPlotRequest") or Instance.new("RemoteEvent")
 unlockPlotRequest.Name = "UnlockPlotRequest"
 unlockPlotRequest.Parent = ReplicatedStorage
-
 local claimGardenRequest = ReplicatedStorage:FindFirstChild("ClaimGardenRequest") or Instance.new("RemoteEvent")
 claimGardenRequest.Name = "ClaimGardenRequest"
 claimGardenRequest.Parent = ReplicatedStorage
-
 local showOfflineEarnings = ReplicatedStorage:FindFirstChild("ShowOfflineEarnings") or Instance.new("RemoteEvent")
 showOfflineEarnings.Name = "ShowOfflineEarnings"
 showOfflineEarnings.Parent = ReplicatedStorage
-
 local tradeInviteRequest = ReplicatedStorage:FindFirstChild("TradeInviteRequest") or Instance.new("RemoteEvent")
 tradeInviteRequest.Name = "TradeInviteRequest"
 tradeInviteRequest.Parent = ReplicatedStorage
-
 local tradeAction = ReplicatedStorage:FindFirstChild("TradeAction") or Instance.new("RemoteEvent")
 tradeAction.Name = "TradeAction"
 tradeAction.Parent = ReplicatedStorage
-
 local globalEventChanged = ReplicatedStorage:FindFirstChild("GlobalEventChanged") or Instance.new("RemoteEvent")
 globalEventChanged.Name = "GlobalEventChanged"
 globalEventChanged.Parent = ReplicatedStorage
-local applyMutationVisuals -- forward declaration
--- ============================================
--- ENFORCE R6 ONLY
--- ============================================
+
+
+
+-- Delete the old black carpet with yellow stripes
+do
+	print("=== CARPET DEBUG: Scanning workspace for carpets ===")
+	
+	-- First, print ALL parts to see what we're dealing with
+	for _, obj in pairs(workspace:GetChildren()) do
+		if obj:IsA("BasePart") then
+			local isLongPart = obj.Size.Z > 50 or obj.Size.X > 50
+			if isLongPart and obj.Position.Y < 20 then
+				print("[DEBUG] Found long part:", obj.Name, "| Size:", obj.Size, "| Color:", obj.Color, "| Position:", obj.Position, "| BrickColor:", obj.BrickColor.Name)
+			end
+		elseif obj:IsA("Model") then
+			-- Check if it's a model containing carpet parts
+			for _, child in pairs(obj:GetDescendants()) do
+				if child:IsA("BasePart") then
+					local isLongPart = child.Size.Z > 50 or child.Size.X > 50
+					if isLongPart and child.Position.Y < 20 then
+						print("[DEBUG] Found long part in model:", obj.Name, "-> Part:", child.Name, "| Size:", child.Size, "| Color:", child.Color, "| Position:", child.Position)
+					end
+				end
+			end
+		end
+	end
+	
+	print("=== CARPET DEBUG: Now attempting deletion ===")
+	
+	-- Remove all long black parts near ground (old carpet)
+	for _, obj in pairs(workspace:GetChildren()) do
+		if obj:IsA("BasePart") then
+			local isBlackish = obj.Color == Color3.fromRGB(0, 0, 0) or obj.Color == Color3.fromRGB(10, 10, 10) or obj.Color == Color3.fromRGB(20, 20, 20)
+			local isNearGround = obj.Position.Y < 10
+			local isLongPart = obj.Size.Z > 100 or obj.Size.X > 100
+			
+			if isBlackish and isNearGround and isLongPart then
+				print("[Carpet Cleanup] Removing old black carpet part:", obj.Name, obj.Size, obj.Position)
+				obj:Destroy()
+			end
+		elseif obj:IsA("Model") and (obj.Name:lower():find("carpet") or obj.Name:lower():find("road") or obj.Name:lower():find("path")) then
+			print("[Carpet Cleanup] Removing carpet model:", obj.Name)
+			obj:Destroy()
+		end
+	end
+	
+	-- Also remove any yellow stripe parts
+	for _, obj in pairs(workspace:GetChildren()) do
+		if obj:IsA("BasePart") then
+			local isYellowish = obj.BrickColor.Name == "Bright yellow" or obj.Color == Color3.fromRGB(255, 255, 0) or obj.Color == Color3.fromRGB(255, 230, 0) or obj.Color == Color3.fromRGB(255, 255, 127)
+			local isNearGround = obj.Position.Y < 10
+			local isLongAndThin = (obj.Size.Z > 50 or obj.Size.X > 50) and obj.Size.Y < 2
+			
+			if isYellowish and isNearGround and isLongAndThin then
+				print("[Carpet Cleanup] Removing yellow stripe:", obj.Name, obj.Size, obj.Position)
+				obj:Destroy()
+			end
+		end
+	end
+	
+	print("=== CARPET DEBUG: Deletion complete ===")
+	wait(0.5)
+	
+	-- Create new red carpet (matching the black carpet width of ~15 studs)
+	local carpet = Instance.new("Part")
+	carpet.Name = "RedCarpet"
+	carpet.Size = Vector3.new(15, 0.3, 280)  -- Length 280 to go from -140 to 140
+	carpet.CFrame = CFrame.new(0, 0.15, 0)  -- Centered at 0, goes from -140 to 140
+	carpet.Anchored = true
+	carpet.CanCollide = false
+	carpet.Material = Enum.Material.SmoothPlastic
+	carpet.Color = Color3.fromRGB(180, 30, 30)
+	carpet.TopSurface = Enum.SurfaceType.Smooth
+	carpet.BottomSurface = Enum.SurfaceType.Smooth
+	carpet.Parent = workspace
+	
+	-- Dark red borders (adjusted for 15 stud width)
+	for _, xOffset in pairs({7.5, -7.5}) do
+		local border = Instance.new("Part")
+		border.Name = "CarpetBorder"
+		border.Size = Vector3.new(0.5, 0.4, 280)
+		border.CFrame = CFrame.new(xOffset, 0.2, 0)
+		border.Anchored = true
+		border.CanCollide = false
+		border.Material = Enum.Material.SmoothPlastic
+		border.Color = Color3.fromRGB(100, 15, 15)
+		border.TopSurface = Enum.SurfaceType.Smooth
+		border.BottomSurface = Enum.SurfaceType.Smooth
+		border.Parent = workspace
+	end
+	
+	-- Add black wall at spawn end only (Z=140) to match existing wall
+	-- Main black wall - same width as carpet
+	local wallSpawn = Instance.new("Part")
+	wallSpawn.Name = "SpawnWall"
+	wallSpawn.Size = Vector3.new(15, 12, 1)  -- Same width as carpet (15 studs)
+	wallSpawn.CFrame = CFrame.new(0, 6, 140)  -- At Z=140, centered at height 6
+	wallSpawn.Anchored = true
+	wallSpawn.CanCollide = true
+	wallSpawn.Material = Enum.Material.SmoothPlastic
+	wallSpawn.Color = Color3.fromRGB(0, 0, 0)  -- Black
+	wallSpawn.TopSurface = Enum.SurfaceType.Smooth
+	wallSpawn.BottomSurface = Enum.SurfaceType.Smooth
+	wallSpawn.Parent = workspace
+	
+	-- Yellow border - top edge
+	local borderTop = Instance.new("Part")
+	borderTop.Name = "WallBorderTop"
+	borderTop.Size = Vector3.new(15.5, 0.3, 0.3)
+	borderTop.CFrame = CFrame.new(0, 12.15, 140.15)
+	borderTop.Anchored = true
+	borderTop.CanCollide = false
+	borderTop.Material = Enum.Material.Neon
+	borderTop.Color = Color3.fromRGB(255, 255, 0)
+	borderTop.Parent = workspace
+	
+	-- Yellow border - left edge
+	local borderLeft = Instance.new("Part")
+	borderLeft.Name = "WallBorderLeft"
+	borderLeft.Size = Vector3.new(0.3, 12, 0.3)
+	borderLeft.CFrame = CFrame.new(-7.65, 6, 140.15)
+	borderLeft.Anchored = true
+	borderLeft.CanCollide = false
+	borderLeft.Material = Enum.Material.Neon
+	borderLeft.Color = Color3.fromRGB(255, 255, 0)
+	borderLeft.Parent = workspace
+	
+	-- Yellow border - right edge
+	local borderRight = Instance.new("Part")
+	borderRight.Name = "WallBorderRight"
+	borderRight.Size = Vector3.new(0.3, 12, 0.3)
+	borderRight.CFrame = CFrame.new(7.65, 6, 140.15)
+	borderRight.Anchored = true
+	borderRight.CanCollide = false
+	borderRight.Material = Enum.Material.Neon
+	borderRight.Color = Color3.fromRGB(255, 255, 0)
+	borderRight.Parent = workspace
+	
+	-- Create perimeter walls around the play area
+	local wallColor = Color3.fromRGB(101, 67, 33)  -- Brown wood color
+	local wallMaterial = Enum.Material.Wood
+	local wallHeight = 16  -- Taller than black walls (which are 12 studs)
+	local wallThickness = 2
+	
+	-- Debug: Find the actual existing black wall to align with it
+	print("=== WALL DEBUG: Looking for existing black walls ===")
+	for _, obj in pairs(workspace:GetChildren()) do
+		if obj:IsA("BasePart") and obj.Name:lower():find("wall") then
+			print("[Wall Found]", obj.Name, "| Size:", obj.Size, "| Position:", obj.Position, "| Color:", obj.Color)
+		end
+	end
+	
+	-- The black walls: one at Z=140 (spawns), one existing at Z=-140 (target)
+	-- Black wall is 15 studs wide, positioned at X=0, so edges are at X=-7.5 and X=7.5
+	local blackWallEdge = 7.5
+	local wallThickness = 2
+	-- Side walls inner face at X=±99; brown filler walls span X:±99 to X:±7.5
+	local sideWallInner = 99
+	local sectionWidth = sideWallInner - blackWallEdge    -- 91.5
+	local leftCenterX  = -(sideWallInner + blackWallEdge) / 2  -- -53.25
+	local rightCenterX =  (sideWallInner + blackWallEdge) / 2  --  53.25
+
+	-- Side walls run exactly between the two black walls (Z=-140 to Z=140 = 280 studs).
+	-- They stop flush at Z=±140, and the black walls cap each end at the center opening.
+	-- Left side wall (X=-100)
+	local leftWall = Instance.new("Part")
+	leftWall.Name = "PerimeterWallLeft"
+	leftWall.Size = Vector3.new(wallThickness, wallHeight, 280)
+	leftWall.CFrame = CFrame.new(-100, wallHeight/2, 0)
+	leftWall.Anchored = true
+	leftWall.CanCollide = true
+	leftWall.Material = wallMaterial
+	leftWall.Color = wallColor
+	leftWall.Parent = workspace
+
+	-- Right side wall (X=100)
+	local rightWall = Instance.new("Part")
+	rightWall.Name = "PerimeterWallRight"
+	rightWall.Size = Vector3.new(wallThickness, wallHeight, 280)
+	rightWall.CFrame = CFrame.new(100, wallHeight/2, 0)
+	rightWall.Anchored = true
+	rightWall.CanCollide = true
+	rightWall.Material = wallMaterial
+	rightWall.Color = wallColor
+	rightWall.Parent = workspace
+
+	-- Brown filler walls sit at the SAME Z as the black walls (Z=±140),
+	-- spanning from the side wall inner face (X=±99) to the black wall edge (X=±7.5).
+	-- They are on the same plane as the black wall — no gap, no overlap.
+	-- sectionWidth = 99 - 7.5 = 91.5
+	-- leftCenterX  = -(99 + 7.5)/2 = -53.25
+	-- rightCenterX =  (99 + 7.5)/2 =  53.25
+	-- Z center = ±140 (same as black wall center — they share the same plane)
+
+	-- Back walls (Z=-140)
+	local backWallLeft = Instance.new("Part")
+	backWallLeft.Name = "PerimeterWallBackLeft"
+	backWallLeft.Size = Vector3.new(sectionWidth, wallHeight, wallThickness)
+	backWallLeft.CFrame = CFrame.new(leftCenterX, wallHeight/2, -140)
+	backWallLeft.Anchored = true
+	backWallLeft.CanCollide = true
+	backWallLeft.Material = wallMaterial
+	backWallLeft.Color = wallColor
+	backWallLeft.Parent = workspace
+
+	local backWallRight = Instance.new("Part")
+	backWallRight.Name = "PerimeterWallBackRight"
+	backWallRight.Size = Vector3.new(sectionWidth, wallHeight, wallThickness)
+	backWallRight.CFrame = CFrame.new(rightCenterX, wallHeight/2, -140)
+	backWallRight.Anchored = true
+	backWallRight.CanCollide = true
+	backWallRight.Material = wallMaterial
+	backWallRight.Color = wallColor
+	backWallRight.Parent = workspace
+
+	-- Front walls (Z=140) — same plane as SpawnWall
+	local frontWallLeft = Instance.new("Part")
+	frontWallLeft.Name = "PerimeterWallFrontLeft"
+	frontWallLeft.Size = Vector3.new(sectionWidth, wallHeight, wallThickness)
+	frontWallLeft.CFrame = CFrame.new(leftCenterX, wallHeight/2, 140)
+	frontWallLeft.Anchored = true
+	frontWallLeft.CanCollide = true
+	frontWallLeft.Material = wallMaterial
+	frontWallLeft.Color = wallColor
+	frontWallLeft.Parent = workspace
+
+	local frontWallRight = Instance.new("Part")
+	frontWallRight.Name = "PerimeterWallFrontRight"
+	frontWallRight.Size = Vector3.new(sectionWidth, wallHeight, wallThickness)
+	frontWallRight.CFrame = CFrame.new(rightCenterX, wallHeight/2, 140)
+	frontWallRight.Anchored = true
+	frontWallRight.CanCollide = true
+	frontWallRight.Material = wallMaterial
+	frontWallRight.Color = wallColor
+	frontWallRight.Parent = workspace
+	
+	print("[Red Carpet] Created red carpet, black wall, and perimeter walls!")
+end
+
+local applyMutationVisuals
 game.Players.PlayerAdded:Connect(function(player)
 	player.CharacterAdded:Connect(function(char)
 		if char:GetAttribute("ForcedR6") then return end
 		task.wait(0.2)
 		local isR15 = char:FindFirstChild("UpperTorso") ~= nil
 		if isR15 then
-			print("[Server] Forcing R6 avatar conversion for player: " .. player.Name)
 			local success, r6Model = pcall(function()
 				return game.Players:CreateHumanoidModelFromUserId(player.UserId, Enum.AvatarType.R6)
 			end)
@@ -83,10 +305,6 @@ game.Players.PlayerAdded:Connect(function(player)
 		end
 	end)
 end)
-
--- ============================================
--- GARDEN ENVIRONMENT BUILDER (1:1 Premium Garden)
--- ============================================
 local function applyLegacyStuds(part)
 	part.Material = Enum.Material.Plastic
 	part.TopSurface = Enum.SurfaceType.Studs
@@ -96,28 +314,26 @@ local function applyLegacyStuds(part)
 	part.FrontSurface = Enum.SurfaceType.Studs
 	part.BackSurface = Enum.SurfaceType.Studs
 end
-
 local function setupLighting()
 	pcall(function()
 		local Lighting = game:GetService("Lighting")
 		
 		pcall(function()
-			Lighting.Technology = Enum.Technology.ShadowMap -- Gold standard for crisp cartoony simulator visuals
+			Lighting.Technology = Enum.Technology.ShadowMap
 		end)
 		
-		pcall(function() Lighting.Brightness = 1.8 end) -- Darker, softer sunlight (down from 2.4)
-		pcall(function() Lighting.ClockTime = 14.5 end) -- Warm, clean early afternoon sunlight
+		pcall(function() Lighting.Brightness = 1.8 end)
+		pcall(function() Lighting.ClockTime = 14.5 end)
 		pcall(function() Lighting.GeographicLatitude = 45 end)
-		pcall(function() Lighting.ExposureCompensation = -0.08 end) -- Soften and slightly darken overall exposure
-		pcall(function() Lighting.ShadowSoftness = 0.65 end) -- Soft, gentle cartoon shadow borders
-		pcall(function() Lighting.EnvironmentDiffuseScale = 1.0 end) -- Even light bounce distribution
-		pcall(function() Lighting.EnvironmentSpecularScale = 0.25 end) -- Soft plastic highlights (prevents shiny or neon look)
-		pcall(function() Lighting.OutdoorAmbient = Color3.fromRGB(120, 130, 145) end) -- Deep sky-blue ambient shadow fill (darker)
-		pcall(function() Lighting.Ambient = Color3.fromRGB(75, 75, 80) end) -- Richer dark ambient base (darkens shadows for depth)
-		pcall(function() Lighting.ColorShift_Top = Color3.fromRGB(255, 246, 235) end) -- Soft golden sun rays color
-		pcall(function() Lighting.ColorShift_Bottom = Color3.fromRGB(235, 242, 235) end) -- Soft grass color bounce reflection
+		pcall(function() Lighting.ExposureCompensation = -0.08 end)
+		pcall(function() Lighting.ShadowSoftness = 0.65 end)
+		pcall(function() Lighting.EnvironmentDiffuseScale = 1.0 end)
+		pcall(function() Lighting.EnvironmentSpecularScale = 0.25 end)
+		pcall(function() Lighting.OutdoorAmbient = Color3.fromRGB(120, 130, 145) end)
+		pcall(function() Lighting.Ambient = Color3.fromRGB(75, 75, 80) end)
+		pcall(function() Lighting.ColorShift_Top = Color3.fromRGB(255, 246, 235) end)
+		pcall(function() Lighting.ColorShift_Bottom = Color3.fromRGB(235, 242, 235) end)
 		
-		-- Clear all legacy post effects
 		for _, child in ipairs(Lighting:GetChildren()) do
 			local isEffect = false
 			pcall(function()
@@ -128,20 +344,18 @@ local function setupLighting()
 			end
 		end
 		
-		-- Slight atmosphere for distance depth only (clean map visibility)
 		pcall(function()
 			local atmosphere = Instance.new("Atmosphere")
-			atmosphere.Density = 0.05 -- Very low density (provides depth at horizon only)
+			atmosphere.Density = 0.05
 			atmosphere.Offset = 0.25
 			atmosphere.Haze = 0.1
-			atmosphere.Color = Color3.fromRGB(220, 235, 255) -- Soft blue atmosphere color
+			atmosphere.Color = Color3.fromRGB(220, 235, 255)
 			atmosphere.Decay = Color3.fromRGB(200, 215, 240)
 			atmosphere.Glare = 0.0
 			atmosphere.HazeColor = Color3.fromRGB(225, 235, 245)
 			atmosphere.Parent = Lighting
 		end)
 		
-		-- Minimal bloom
 		pcall(function()
 			local bloom = Instance.new("BloomEffect")
 			bloom.Intensity = 0.08
@@ -150,16 +364,14 @@ local function setupLighting()
 			bloom.Parent = Lighting
 		end)
 		
-		-- Balanced color correction (cozy, warm, slightly saturated simulator style)
 		pcall(function()
 			local colorCorr = Instance.new("ColorCorrectionEffect")
-			colorCorr.Contrast = 0.08 -- Balanced contrast (pleasant for long playtimes)
-			colorCorr.Saturation = 0.20 -- Slightly saturated colors (vibrant but not neon/oversaturated)
+			colorCorr.Contrast = 0.08
+			colorCorr.Saturation = 0.20
 			colorCorr.Brightness = 0.0
-			colorCorr.TintColor = Color3.fromRGB(255, 254, 251) -- Soft warm cozy paper overlay tint
+			colorCorr.TintColor = Color3.fromRGB(255, 254, 251)
 			colorCorr.Parent = Lighting
 		end)
-
 		pcall(function()
 			local sky = Instance.new("Sky")
 			sky.SkyboxBk = "rbxassetid://8057279313"
@@ -175,13 +387,11 @@ local function setupLighting()
 		end)
 	end)
 end
-
 local function buildGarden()
-	-- Apply studs to the main game Baseplate if it exists in workspace
 	local baseplate = workspace:FindFirstChild("Baseplate") or workspace:FindFirstChild("BasePlate")
 	if baseplate and baseplate:IsA("BasePart") then
 		pcall(function()
-			baseplate.Color = Color3.fromRGB(82, 162, 82) -- Rich, warm natural grass green!
+			baseplate.Color = Color3.fromRGB(82, 162, 82)
 		end)
 		pcall(function()
 			applyLegacyStuds(baseplate)
@@ -192,52 +402,36 @@ local function buildGarden()
 			end
 		end
 	end
-
-	-- Create a parent Model for the garden to keep hierarchy clean
 	local gardenModel = workspace:FindFirstChild("PremiumGarden")
 	if gardenModel then gardenModel:Destroy() end
 	
 	gardenModel = Instance.new("Model")
 	gardenModel.Name = "PremiumGarden"
-
-	-- 6 Garden centers (3 on Left, 3 on Right)
 	local gardenOffsets = {
-		-- Row 1: X = -65
 		Vector3.new(-65, 0, -90),
 		Vector3.new(-65, 0, 0),
 		Vector3.new(-65, 0, 90),
 		
-		-- Row 2: X = 65
 		Vector3.new(65, 0, -90),
 		Vector3.new(65, 0, 0),
 		Vector3.new(65, 0, 90)
 	}
-
 	local plotPositions = {}
-
 	for gardenIndex, center in ipairs(gardenOffsets) do
 		local localGarden = Instance.new("Model")
 		localGarden.Name = "GardenPlot_" .. gardenIndex
 		localGarden.Parent = gardenModel
-
-		-- Garden is 50x50 studs. Left row has entrance on East (X=25), Right row has entrance on West (X=-25).
 		local isLeftRow = (center.X < 0)
-
-		-- Two Soil Beds: Top Bed (Z = 12) and Bottom Bed (Z = -12)
-		local bedWidth = 16 -- along Z
-		local bedLength = 40 -- along X
+		local bedWidth = 16
+		local bedLength = 40
 		local bedHeight = 0.4
 		
-		-- Bed border (Wood)
 		local borderThickness = 0.4
 		local borderHeight = 0.8
-		local borderColor = Color3.fromRGB(150, 100, 70) -- Warm wooden borders!
-
+		local borderColor = Color3.fromRGB(150, 100, 70)
 		local bedZOffsets = { 12, -12 }
 		for _, zOffset in ipairs(bedZOffsets) do
 			local bedCenter = center + Vector3.new(0, 0, zOffset)
-
-			-- Long sides (along X)
 			local borderTop = Instance.new("Part")
 			borderTop.Size = Vector3.new(bedLength + borderThickness * 2, borderHeight, borderThickness)
 			borderTop.Position = bedCenter + Vector3.new(0, borderHeight/2 - bedHeight/2, bedWidth/2 + borderThickness/2)
@@ -253,8 +447,6 @@ local function buildGarden()
 			borderBottom.Anchored = true
 			applyLegacyStuds(borderBottom)
 			borderBottom.Parent = localGarden
-
-			-- Short sides (along Z)
 			local borderLeft = Instance.new("Part")
 			borderLeft.Size = Vector3.new(borderThickness, borderHeight, bedWidth)
 			borderLeft.Position = bedCenter + Vector3.new(-bedLength/2 - borderThickness/2, borderHeight/2 - bedHeight/2, 0)
@@ -262,7 +454,6 @@ local function buildGarden()
 			borderLeft.Anchored = true
 			applyLegacyStuds(borderLeft)
 			borderLeft.Parent = localGarden
-
 			local borderRight = Instance.new("Part")
 			borderRight.Size = Vector3.new(borderThickness, borderHeight, bedWidth)
 			borderRight.Position = bedCenter + Vector3.new(bedLength/2 + borderThickness/2, borderHeight/2 - bedHeight/2, 0)
@@ -270,17 +461,14 @@ local function buildGarden()
 			borderRight.Anchored = true
 			applyLegacyStuds(borderRight)
 			borderRight.Parent = localGarden
-
-			-- Plots (2 plots along the X axis)
 			local numPlots = 2
-			local plotLen = bedLength / numPlots -- 20 studs each
+			local plotLen = bedLength / numPlots
 			
 			for i = 1, numPlots do
 				local offsetX = -bedLength/2 + (i - 0.5) * plotLen
 				local plotPos = bedCenter + Vector3.new(offsetX, 0, 0)
 				table.insert(plotPositions, plotPos)
 				
-				-- Bed divider (Wood) between the 2 plots
 				if i < numPlots then
 					local divider = Instance.new("Part")
 					divider.Size = Vector3.new(borderThickness, borderHeight - 0.1, bedWidth)
@@ -292,13 +480,11 @@ local function buildGarden()
 				end
 			end
 		end
-
-		-- Enclosing Wooden Fence (Spaced every 10 studs along 50x50 fence)
 		local fenceWidth = 50
 		local fenceLength = 50
 		local fenceHeight = 4.0
 		local postSize = 0.8
-		local fenceColor = Color3.fromRGB(160, 115, 80) -- Warm wooden fences!
+		local fenceColor = Color3.fromRGB(160, 115, 80)
 		
 		local spawnedPosts = {}
 		local function createFencePost(pos)
@@ -325,7 +511,6 @@ local function buildGarden()
 				local rail = Instance.new("Part")
 				rail.Size = Vector3.new(0.4, 0.4, dist)
 				rail.Position = centerPos + Vector3.new(0, h, 0)
-				-- Correct lookAt by keeping target height identical to rail height!
 				local lookTarget = pos2 + Vector3.new(0, h, 0)
 				rail.CFrame = CFrame.new(rail.Position, lookTarget)
 				rail.Color = fenceColor
@@ -343,7 +528,6 @@ local function buildGarden()
 		local frontPosts = {}
 		local backPosts = {}
 		
-		-- Along Z axis (-25 to 25)
 		for z = -borderZ, borderZ, 10 do
 			if isLeftRow then
 				table.insert(leftPosts, center + Vector3.new(-borderX, 0, z))
@@ -358,13 +542,11 @@ local function buildGarden()
 			end
 		end
 		
-		-- Along X axis (-25 to 25)
 		for x = -borderX, borderX, 10 do
 			table.insert(frontPosts, center + Vector3.new(x, 0, borderZ))
 			table.insert(backPosts, center + Vector3.new(x, 0, -borderZ))
 		end
 		
-		-- Spawn closed fences
 		local function spawnFenceLine(posts)
 			local prevPost = nil
 			for _, p in ipairs(posts) do
@@ -374,7 +556,6 @@ local function buildGarden()
 			end
 		end
  
-		-- Spawn left fence
 		if isLeftRow then
 			spawnFenceLine(leftPosts)
 		else
@@ -393,7 +574,6 @@ local function buildGarden()
 			spawnFenceLine(bottomWing)
 		end
 		
-		-- Spawn right fence
 		if not isLeftRow then
 			spawnFenceLine(rightPosts)
 		else
@@ -412,19 +592,17 @@ local function buildGarden()
 			spawnFenceLine(bottomWing)
 		end
 		
-		-- Spawn front and back fences
 		spawnFenceLine(frontPosts)
 		spawnFenceLine(backPosts)
 		
-		-- Wooden signpost next to entrance gap
 		local signPostPos
 		local signRotY
 		if isLeftRow then
 			signPostPos = center + Vector3.new(25.5, 0, -5.0)
-			signRotY = math.rad(-90) -- Face East/walkway
+			signRotY = math.rad(-90)
 		else
 			signPostPos = center + Vector3.new(-25.5, 0, -5.0)
-			signRotY = math.rad(90) -- Face West/walkway
+			signRotY = math.rad(90)
 		end
 		
 		local signPost = createFencePost(signPostPos)
@@ -433,7 +611,7 @@ local function buildGarden()
 		signBoard.Size = Vector3.new(3.5, 1.5, 0.4)
 		signBoard.Position = signPostPos + Vector3.new(0, 4.2, 0)
 		signBoard.CFrame = CFrame.new(signBoard.Position) * CFrame.Angles(0, signRotY, 0)
-		signBoard.Color = Color3.fromRGB(150, 100, 70) -- Warm wooden sign board!
+		signBoard.Color = Color3.fromRGB(150, 100, 70)
 		signBoard.Anchored = true
 		applyLegacyStuds(signBoard)
 		signBoard.Parent = localGarden
@@ -453,58 +631,53 @@ local function buildGarden()
 		txt.Font = Enum.Font.GothamBold
 		txt.Parent = sgui
 	end
-
 	gardenModel.Parent = workspace
 	return plotPositions
 end
-
--- ============================================
--- EGG RARITY CONFIGURATION & VFX HELPERS
--- ============================================
 local Rarities = {
 	Common = {
 		Name = "Common Egg",
-		Color = Color3.fromRGB(120, 200, 80), -- Light Green
+		Color = Color3.fromRGB(120, 200, 80),
 		Chance = 55,
 		Multiplier = 1.0,
 		EggColor = Color3.fromRGB(220, 240, 200),
 		Material = Enum.Material.SmoothPlastic,
 		VFXColor = Color3.fromRGB(120, 200, 80),
-		ParticleTexture = "rbxassetid://244222079" -- subtle leafy green/sparkle
+		ParticleTexture = "rbxassetid://244222079"
 	},
 	Rare = {
 		Name = "Frost Egg",
-		Color = Color3.fromRGB(0, 180, 255), -- Cyan
+		Color = Color3.fromRGB(0, 180, 255),
 		Chance = 30,
 		Multiplier = 1.8,
 		EggColor = Color3.fromRGB(150, 220, 255),
 		Material = Enum.Material.Glass,
 		VFXColor = Color3.fromRGB(0, 240, 255),
-		ParticleTexture = "rbxassetid://90656094" -- ice snowflake
+		ParticleTexture = "rbxassetid://90656094"
 	},
 	Epic = {
 		Name = "Magma Egg",
-		Color = Color3.fromRGB(255, 60, 0), -- Orange/Red
+		Color = Color3.fromRGB(255, 60, 0),
 		Chance = 12,
 		Multiplier = 3.5,
 		EggColor = Color3.fromRGB(255, 100, 50),
 		Material = Enum.Material.Slate,
 		VFXColor = Color3.fromRGB(255, 80, 0),
-		ParticleTexture = "rbxassetid://241517445" -- fire embers
+		ParticleTexture = "rbxassetid://241517445"
 	},
 	Legendary = {
 		Name = "Golden Dragon Egg",
-		Color = Color3.fromRGB(255, 215, 0), -- Gold
+		Color = Color3.fromRGB(255, 215, 0),
 		Chance = 3,
 		Multiplier = 7.0,
 		EggColor = Color3.fromRGB(255, 215, 0),
 		Material = Enum.Material.Metal,
 		VFXColor = Color3.fromRGB(255, 215, 0),
-		ParticleTexture = "rbxassetid://244222079" -- gold star sparkle
+		ParticleTexture = "rbxassetid://244222079"
 	},
 	Meowl = {
 		Name = "Meowl",
-		Color = Color3.fromRGB(150, 100, 220), -- Lavender
+		Color = Color3.fromRGB(150, 100, 220),
 		Chance = 1.8,
 		Multiplier = 12.0,
 		EggColor = Color3.fromRGB(150, 100, 220),
@@ -514,7 +687,7 @@ local Rarities = {
 	},
 	StrawberryElephant = {
 		Name = "Strawberry Elephant",
-		Color = Color3.fromRGB(255, 120, 160), -- Pink
+		Color = Color3.fromRGB(255, 120, 160),
 		Chance = 1.0,
 		Multiplier = 20.0,
 		EggColor = Color3.fromRGB(255, 120, 160),
@@ -524,7 +697,7 @@ local Rarities = {
 	},
 	OGToilet = {
 		Name = "OG Toilet",
-		Color = Color3.fromRGB(245, 245, 245), -- White
+		Color = Color3.fromRGB(245, 245, 245),
 		Chance = 0.2,
 		Multiplier = 40.0,
 		EggColor = Color3.fromRGB(245, 245, 245),
@@ -543,7 +716,6 @@ local Rarities = {
 		ParticleTexture = "rbxassetid://244222079"
 	}
 }
-
 local function selectRandomRarity()
 	local randVal = math.random(1, 100)
 	if randVal <= 3 then
@@ -556,11 +728,9 @@ local function selectRandomRarity()
 		return "Common"
 	end
 end
-
 local function applyEggRarityVisuals(eggPartOrModel, rarityName)
 	local rarityData = Rarities[rarityName] or Rarities.Common
 	
-	-- Skip coloring for custom model templates (Meowl, Elephant, Toilet, Tiny Dragon)
 	local isSpecialModel = false
 	if eggPartOrModel:IsA("Model") then
 		if eggPartOrModel.Name == "MeowlTemplate" or eggPartOrModel.Name == "StrawberryElephantTemplate" or eggPartOrModel.Name == "OGToiletTemplate" or eggPartOrModel.Name == "TinyDragonTemplate" then
@@ -579,7 +749,6 @@ local function applyEggRarityVisuals(eggPartOrModel, rarityName)
 			eggPartOrModel.Material = rarityData.Material
 		end
 		
-		-- Color all child parts (both Lego and Voxel parts!)
 		for _, child in ipairs(eggPartOrModel:GetDescendants()) do
 			if child:IsA("BasePart") and (child.Name == "LegoEggPart" or child.Name == "LegoStud" or child.Name == "VoxelEggPart" or child.Name == "Root") then
 				child.Color = rarityData.EggColor
@@ -588,11 +757,9 @@ local function applyEggRarityVisuals(eggPartOrModel, rarityName)
 		end
 	end
 	
-	-- Highlight glow setup
 	local highlight = eggPartOrModel:FindFirstChildWhichIsA("Highlight")
 	if highlight then highlight:Destroy() end
 	
-	-- Clean up existing effects recursively
 	for _, child in ipairs(eggPartOrModel:GetDescendants()) do
 		if child:IsA("ParticleEmitter") or child:IsA("PointLight") or child:IsA("Sparkles") then
 			child:Destroy()
@@ -602,14 +769,13 @@ local function applyEggRarityVisuals(eggPartOrModel, rarityName)
 	local effectParent = eggPartOrModel:IsA("Model") and (eggPartOrModel.PrimaryPart or eggPartOrModel:FindFirstChildWhichIsA("BasePart")) or eggPartOrModel
 	if not effectParent then return end
 	
-	-- EFFECT 1: Core Aura Emitter (rising theme particles - subtle and elegant)
 	local coreAura = Instance.new("ParticleEmitter")
 	coreAura.Name = "RarityAura"
 	coreAura.Texture = rarityData.ParticleTexture
 	coreAura.Color = ColorSequence.new(rarityData.VFXColor)
 	coreAura.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.15),
-		NumberSequenceKeypoint.new(0.5, 0.45), -- scaled down for subtle aura
+		NumberSequenceKeypoint.new(0.5, 0.45),
 		NumberSequenceKeypoint.new(1, 0)
 	})
 	coreAura.Lifetime = NumberRange.new(0.8, 1.4)
@@ -623,7 +789,6 @@ local function applyEggRarityVisuals(eggPartOrModel, rarityName)
 	coreAura.SpreadAngle = Vector2.new(25, 25)
 	coreAura.Parent = effectParent
 	
-	-- EFFECT 2: Twinkling Star Sparkles (subtle stars shooting outward)
 	local sparkleTexture = "rbxassetid://244222079"
 	local sparkles = Instance.new("ParticleEmitter")
 	sparkles.Name = "RaritySparkles"
@@ -635,7 +800,7 @@ local function applyEggRarityVisuals(eggPartOrModel, rarityName)
 	})
 	sparkles.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0),
-		NumberSequenceKeypoint.new(0.15, 0.35), -- subtle glints
+		NumberSequenceKeypoint.new(0.15, 0.35),
 		NumberSequenceKeypoint.new(0.6, 0.3),
 		NumberSequenceKeypoint.new(1, 0)
 	})
@@ -650,7 +815,6 @@ local function applyEggRarityVisuals(eggPartOrModel, rarityName)
 	sparkles.Rate = sparkleRate
 	sparkles.Parent = effectParent
 	
-	-- EFFECT 3: PointLight (dynamic light emission - slightly softer)
 	local light = Instance.new("PointLight")
 	light.Name = "EggGlowLight"
 	light.Color = rarityData.Color
@@ -660,34 +824,26 @@ local function applyEggRarityVisuals(eggPartOrModel, rarityName)
 	light.Enabled = true
 	light.Parent = effectParent
 	
-	-- Decals Tinting
 	for _, child in ipairs(eggPartOrModel:GetDescendants()) do
 		if child:IsA("Decal") then
 			child.Color3 = rarityData.Color
 		end
 	end
 end
-
--- Wait for the default egg model to use as a template
--- Clean up original EggModel in workspace if it exists
 local eggModel = workspace:FindFirstChild("EggModel")
 if eggModel then eggModel:Destroy() end
-
--- Helper function to programmatically construct the Voxel Egg template
 local function createVoxelEggTemplate()
 	local model = Instance.new("Model")
 	model.Name = "DragonEggTemplate"
-
 	local root = Instance.new("Part")
 	root.Name = "Root"
 	root.Size = Vector3.new(1.5, 2.2, 1.5)
-	root.Transparency = 1 -- Root is invisible, we build the voxel egg inside
+	root.Transparency = 1
 	root.Anchored = true
 	root.CanCollide = false
 	root.Parent = model
 	model.PrimaryPart = root
 	
-	-- Helper to create welded parts inside the voxel egg
 	local function createEggPart(name, size, relativeCFrame, color, material)
 		local part = Instance.new("Part")
 		part.Name = name
@@ -708,7 +864,6 @@ local function createVoxelEggTemplate()
 		return part
 	end
 	
-	-- Colors from reference image
 	local cyan = Color3.fromRGB(0, 204, 255)
 	local magenta = Color3.fromRGB(244, 60, 180)
 	local yellow = Color3.fromRGB(255, 230, 0)
@@ -716,41 +871,31 @@ local function createVoxelEggTemplate()
 	local white = Color3.fromRGB(255, 255, 255)
 	local darkBlue = Color3.fromRGB(20, 24, 75)
 	
-	-- Stacked voxel layers
-	-- Layer 1 (Bottom): size (1.0, 0.2, 1.0), Y = -0.7
 	createEggPart("VoxelEggPart", Vector3.new(1.0, 0.2, 1.0), CFrame.new(0, -0.7, 0), cyan)
 	
-	-- Layer 2: size (1.2, 0.2, 1.2), Y = -0.5
 	createEggPart("VoxelEggPart", Vector3.new(1.2, 0.2, 1.2), CFrame.new(0, -0.5, 0), cyan)
 	
-	-- Layers 3-6 (Main Body): size (1.4, 0.2, 1.4), Y = -0.3, -0.1, 0.1, 0.3
 	createEggPart("VoxelEggPart", Vector3.new(1.4, 0.2, 1.4), CFrame.new(0, -0.3, 0), cyan)
 	createEggPart("VoxelEggPart", Vector3.new(1.4, 0.2, 1.4), CFrame.new(0, -0.1, 0), cyan)
 	createEggPart("VoxelEggPart", Vector3.new(1.4, 0.2, 1.4), CFrame.new(0, 0.1, 0), cyan)
 	createEggPart("VoxelEggPart", Vector3.new(1.4, 0.2, 1.4), CFrame.new(0, 0.3, 0), cyan)
 	
-	-- Layer 7 (Yellow belt): size (1.2, 0.15, 1.2), Y = 0.475
 	createEggPart("VoxelEggPart", Vector3.new(1.2, 0.15, 1.2), CFrame.new(0, 0.475, 0), yellow)
 	
-	-- Layer 8 (Green top): size (1.0, 0.2, 1.0), Y = 0.65
 	createEggPart("VoxelEggPart", Vector3.new(1.0, 0.2, 1.0), CFrame.new(0, 0.65, 0), limeGreen)
 	
-	-- Layer 9 (Top cap): size (0.8, 0.1, 0.8), Y = 0.8
 	createEggPart("VoxelEggPart", Vector3.new(0.8, 0.1, 0.8), CFrame.new(0, 0.8, 0), limeGreen)
 	
-	-- Corner Pink/Magenta Stripes (vertical bars on the 4 corners of the cyan block body)
 	createEggPart("VoxelEggPart", Vector3.new(0.22, 0.8, 0.22), CFrame.new(0.6, 0.0, -0.6), magenta)
 	createEggPart("VoxelEggPart", Vector3.new(0.22, 0.8, 0.22), CFrame.new(-0.6, 0.0, -0.6), magenta)
 	createEggPart("VoxelEggPart", Vector3.new(0.22, 0.8, 0.22), CFrame.new(0.6, 0.0, 0.6), magenta)
 	createEggPart("VoxelEggPart", Vector3.new(0.22, 0.8, 0.22), CFrame.new(-0.6, 0.0, 0.6), magenta)
 	
-	-- Horizontal Yellow accent lines on the sides (adds details)
 	createEggPart("VoxelEggPart", Vector3.new(1.42, 0.08, 0.02), CFrame.new(0, -0.1, -0.7), yellow)
 	createEggPart("VoxelEggPart", Vector3.new(0.02, 0.08, 1.42), CFrame.new(0.7, -0.1, 0), yellow)
 	createEggPart("VoxelEggPart", Vector3.new(0.02, 0.08, 1.42), CFrame.new(-0.7, -0.1, 0), yellow)
 	createEggPart("VoxelEggPart", Vector3.new(1.42, 0.08, 0.02), CFrame.new(0, -0.1, 0.7), yellow)
 	
-	-- White and Green studs on top of Layer 8 & 9 (adds high-fidelity detail)
 	createEggPart("VoxelEggPart", Vector3.new(0.15, 0.06, 0.15), CFrame.new(0.32, 0.76, 0.32), white)
 	createEggPart("VoxelEggPart", Vector3.new(0.15, 0.06, 0.15), CFrame.new(-0.32, 0.76, -0.32), white)
 	createEggPart("VoxelEggPart", Vector3.new(0.15, 0.06, 0.15), CFrame.new(0.32, 0.76, -0.32), white)
@@ -761,21 +906,17 @@ local function createVoxelEggTemplate()
 	createEggPart("VoxelEggPart", Vector3.new(0.15, 0.06, 0.15), CFrame.new(-0.25, 0.86, 0), limeGreen)
 	createEggPart("VoxelEggPart", Vector3.new(0.15, 0.06, 0.15), CFrame.new(0, 0.86, -0.25), limeGreen)
 	
-	-- Face: Snout (Green area)
 	createEggPart("VoxelEggPart", Vector3.new(0.7, 0.35, 0.06), CFrame.new(0, -0.35, -0.71), limeGreen)
 	
-	-- Face: White Mouth (Stepped 'w' shape)
 	createEggPart("VoxelEggPart", Vector3.new(0.08, 0.18, 0.02), CFrame.new(0.18, -0.3, -0.75), white)
 	createEggPart("VoxelEggPart", Vector3.new(0.08, 0.18, 0.02), CFrame.new(-0.18, -0.3, -0.75), white)
 	createEggPart("VoxelEggPart", Vector3.new(0.08, 0.12, 0.02), CFrame.new(0, -0.33, -0.75), white)
 	createEggPart("VoxelEggPart", Vector3.new(0.15, 0.06, 0.02), CFrame.new(0.09, -0.37, -0.75), white)
 	createEggPart("VoxelEggPart", Vector3.new(0.15, 0.06, 0.02), CFrame.new(-0.09, -0.37, -0.75), white)
 	
-	-- Face: Left & Right Eye backgrounds
 	local eyeL = createEggPart("VoxelEggPart", Vector3.new(0.35, 0.35, 0.06), CFrame.new(0.26, 0.02, -0.71), darkBlue)
 	local eyeR = createEggPart("VoxelEggPart", Vector3.new(0.35, 0.35, 0.06), CFrame.new(-0.26, 0.02, -0.71), darkBlue)
 	
-	-- Add pixelated white question marks inside eyes using SurfaceGuis
 	local function addEyeText(eyePart)
 		local sgui = Instance.new("SurfaceGui")
 		sgui.Face = Enum.NormalId.Front
@@ -789,7 +930,7 @@ local function createVoxelEggTemplate()
 		label.Text = "?"
 		label.TextColor3 = white
 		label.TextSize = 32
-		label.Font = Enum.Font.Arcade -- Matches the blocky/pixelated text in the image!
+		label.Font = Enum.Font.Arcade
 		label.Parent = sgui
 	end
 	addEyeText(eyeL)
@@ -798,24 +939,20 @@ local function createVoxelEggTemplate()
 	model.Parent = ReplicatedStorage
 	return model
 end
-
--- Helper function to programmatically construct the Meowl template
 local function createMeowlTemplate()
 	local model = Instance.new("Model")
 	model.Name = "MeowlTemplate"
 	
-	-- Torso (PrimaryPart) - Lavender body
 	local torso = Instance.new("Part")
 	torso.Name = "Torso"
 	torso.Size = Vector3.new(1.0, 1.2, 1.0)
-	torso.Color = Color3.fromRGB(150, 100, 220) -- Lavender
+	torso.Color = Color3.fromRGB(150, 100, 220)
 	torso.Material = Enum.Material.SmoothPlastic
 	torso.Anchored = false
 	torso.CanCollide = false
 	torso.Parent = model
 	model.PrimaryPart = torso
 	
-	-- Helper to create welded parts
 	local function createPart(name, size, relativeCFrame, color)
 		local part = Instance.new("Part")
 		part.Name = name
@@ -836,121 +973,147 @@ local function createMeowlTemplate()
 		return part
 	end
 	
-	-- Ears (Cat ears)
 	createPart("LeftEar", Vector3.new(0.3, 0.3, 0.3), CFrame.new(0.35, 0.65, 0) * CFrame.Angles(0, 0, math.rad(-15)), Color3.fromRGB(120, 80, 190))
 	createPart("RightEar", Vector3.new(0.3, 0.3, 0.3), CFrame.new(-0.35, 0.65, 0) * CFrame.Angles(0, 0, math.rad(15)), Color3.fromRGB(120, 80, 190))
 	
-	-- Eyes (Owl eyes - big yellow circles with black pupils)
 	local eyeL = createPart("EyeL", Vector3.new(0.3, 0.3, 0.05), CFrame.new(0.22, 0.2, -0.52), Color3.fromRGB(255, 220, 50))
 	createPart("PupilL", Vector3.new(0.12, 0.12, 0.06), CFrame.new(0.22, 0.2, -0.54), Color3.fromRGB(10, 10, 10))
 	
 	local eyeR = createPart("EyeR", Vector3.new(0.3, 0.3, 0.05), CFrame.new(-0.22, 0.2, -0.52), Color3.fromRGB(255, 220, 50))
 	createPart("PupilR", Vector3.new(0.12, 0.12, 0.06), CFrame.new(-0.22, 0.2, -0.54), Color3.fromRGB(10, 10, 10))
 	
-	-- Beak (Owl beak)
 	createPart("Beak", Vector3.new(0.15, 0.2, 0.15), CFrame.new(0, 0.02, -0.54) * CFrame.Angles(math.rad(15), 0, 0), Color3.fromRGB(255, 140, 0))
 	
-	-- Whiskers (Cat whiskers)
 	createPart("WhiskerL1", Vector3.new(0.3, 0.05, 0.05), CFrame.new(0.45, -0.1, -0.52) * CFrame.Angles(0, 0, math.rad(-10)), Color3.fromRGB(255, 255, 255))
 	createPart("WhiskerL2", Vector3.new(0.3, 0.05, 0.05), CFrame.new(0.45, -0.18, -0.52) * CFrame.Angles(0, 0, math.rad(10)), Color3.fromRGB(255, 255, 255))
 	
 	createPart("WhiskerR1", Vector3.new(0.3, 0.05, 0.05), CFrame.new(-0.45, -0.1, -0.52) * CFrame.Angles(0, 0, math.rad(10)), Color3.fromRGB(255, 255, 255))
 	createPart("WhiskerR2", Vector3.new(0.3, 0.05, 0.05), CFrame.new(-0.45, -0.18, -0.52) * CFrame.Angles(0, 0, math.rad(-10)), Color3.fromRGB(255, 255, 255))
 	
-	-- Wings (Owl wings - short flat plates)
 	createPart("LeftWing", Vector3.new(0.1, 0.7, 0.6), CFrame.new(0.55, 0, 0) * CFrame.Angles(math.rotg and math.rad(10) or math.rad(10), 0, math.rad(-15)), Color3.fromRGB(180, 140, 240))
 	createPart("RightWing", Vector3.new(0.1, 0.7, 0.6), CFrame.new(-0.55, 0, 0) * CFrame.Angles(math.rad(10), 0, math.rad(15)), Color3.fromRGB(180, 140, 240))
 	
 	model.Parent = ReplicatedStorage
 	return model
 end
-
--- Helper function to programmatically construct the Strawberry Elephant template
 local function createStrawberryElephantTemplate()
 	local model = Instance.new("Model")
 	model.Name = "StrawberryElephantTemplate"
 	
-	-- Torso (PrimaryPart) - Pink body
+	local function createPart(name, size, parent, relativeCFrame, color, material, transparency)
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Size = size
+		part.Color = color or Color3.fromRGB(235, 90, 90)
+		part.Material = material or Enum.Material.SmoothPlastic
+		part.Transparency = transparency or 0
+		part.Anchored = false
+		part.CanCollide = false
+		part.Parent = parent
+		
+		if parent:IsA("BasePart") then
+			part.CFrame = parent.CFrame * (relativeCFrame or CFrame.new())
+			
+			local weld = Instance.new("Weld")
+			weld.Part0 = parent
+			weld.Part1 = part
+			weld.C0 = relativeCFrame or CFrame.new()
+			weld.Parent = part
+		end
+		return part
+	end
+	
+	local strawberryRed = Color3.fromRGB(235, 90, 90)
+	local spotColor = Color3.fromRGB(255, 255, 255)
+	local greenLeaf = Color3.fromRGB(160, 200, 80)
+	local whiteColor = Color3.fromRGB(255, 255, 255)
+	local blackColor = Color3.fromRGB(20, 20, 20)
+	
 	local torso = Instance.new("Part")
 	torso.Name = "Torso"
-	torso.Size = Vector3.new(1.1, 0.9, 1.4)
-	torso.Color = Color3.fromRGB(255, 120, 160) -- Strawberry pink
+	torso.Size = Vector3.new(1.2, 0.8, 1.6)
+	torso.Color = strawberryRed
 	torso.Material = Enum.Material.SmoothPlastic
-	torso.Anchored = false
+	torso.Anchored = true
 	torso.CanCollide = false
 	torso.Parent = model
 	model.PrimaryPart = torso
 	
-	-- Helper to create welded parts
-	local function createPart(name, size, relativeCFrame, color)
-		local part = Instance.new("Part")
-		part.Name = name
-		part.Size = size
-		part.Color = color or torso.Color
-		part.Material = Enum.Material.SmoothPlastic
-		part.Anchored = false
-		part.CanCollide = false
-		part.Parent = model
-		
-		part.CFrame = torso.CFrame * (relativeCFrame or CFrame.new())
-		
-		local weld = Instance.new("Weld")
-		weld.Part0 = torso
-		weld.Part1 = part
-		weld.C0 = relativeCFrame or CFrame.new()
-		weld.Parent = part
-		return part
-	end
+	local head = createPart("Head", Vector3.new(1.0, 0.9, 1.0), torso, CFrame.new(0, 0.5, -0.8), strawberryRed)
 	
-	-- Head (Pink)
-	local head = createPart("Head", Vector3.new(0.8, 0.8, 0.8), CFrame.new(0, 0.45, -0.7))
+	local trunk1 = createPart("Trunk1", Vector3.new(0.3, 0.3, 0.5), head, CFrame.new(0, -0.2, -0.6) * CFrame.Angles(math.rad(-20), 0, 0), strawberryRed)
+	local trunk2 = createPart("Trunk2", Vector3.new(0.28, 0.28, 0.5), trunk1, CFrame.new(0, -0.15, -0.4) * CFrame.Angles(math.rad(-30), 0, 0), strawberryRed)
+	local trunk3 = createPart("Trunk3", Vector3.new(0.25, 0.25, 0.4), trunk2, CFrame.new(0, -0.2, -0.35) * CFrame.Angles(math.rad(10), 0, 0), strawberryRed)
 	
-	-- Trunk (Pink curved elephant nose)
-	createPart("Trunk1", Vector3.new(0.25, 0.4, 0.25), CFrame.new(0, 0.1, -1.15) * CFrame.Angles(math.rad(-30), 0, 0))
-	createPart("Trunk2", Vector3.new(0.22, 0.4, 0.22), CFrame.new(0, -0.15, -1.25) * CFrame.Angles(math.rad(15), 0, 0))
+	local leftEar = createPart("LeftEar", Vector3.new(0.12, 0.9, 0.8), head, CFrame.new(0.56, 0.15, -0.1) * CFrame.Angles(0, math.rad(30), math.rad(10)), strawberryRed)
+	local rightEar = createPart("RightEar", Vector3.new(0.12, 0.9, 0.8), head, CFrame.new(-0.56, 0.15, -0.1) * CFrame.Angles(0, math.rad(-30), math.rad(-10)), strawberryRed)
 	
-	-- Large Elephant Ears (Pink flat panels)
-	createPart("LeftEar", Vector3.new(0.08, 0.7, 0.6), CFrame.new(0.5, 0.55, -0.65) * CFrame.Angles(0, math.rad(25), 0))
-	createPart("RightEar", Vector3.new(0.08, 0.7, 0.6), CFrame.new(-0.5, 0.55, -0.65) * CFrame.Angles(0, math.rad(-25), 0))
+	createPart("TuskLeft", Vector3.new(0.12, 0.5, 0.12), head, CFrame.new(0.25, -0.4, -0.5) * CFrame.Angles(math.rad(-35), 0, math.rad(15)), whiteColor)
+	createPart("TuskRight", Vector3.new(0.12, 0.5, 0.12), head, CFrame.new(-0.25, -0.4, -0.5) * CFrame.Angles(math.rad(-35), 0, math.rad(-15)), whiteColor)
 	
-	-- Eyes
-	createPart("EyeL", Vector3.new(0.12, 0.2, 0.15), CFrame.new(0.41, 0.55, -0.95), Color3.fromRGB(20, 20, 20))
-	createPart("EyeR", Vector3.new(0.12, 0.2, 0.15), CFrame.new(-0.41, 0.55, -0.95), Color3.fromRGB(20, 20, 20))
+	createPart("EyeLeft", Vector3.new(0.15, 0.2, 0.15), head, CFrame.new(0.35, 0.25, -0.48), blackColor)
+	createPart("EyeRight", Vector3.new(0.15, 0.2, 0.15), head, CFrame.new(-0.35, 0.25, -0.48), blackColor)
 	
-	-- Strawberry Green Stem on Head
-	createPart("StemBase", Vector3.new(0.2, 0.1, 0.2), CFrame.new(0, 0.88, -0.7), Color3.fromRGB(50, 220, 50))
-	createPart("StemLeaf1", Vector3.new(0.4, 0.04, 0.15), CFrame.new(0.15, 0.89, -0.7) * CFrame.Angles(0, 0, math.rad(-10)), Color3.fromRGB(50, 220, 50))
-	createPart("StemLeaf2", Vector3.new(0.4, 0.04, 0.15), CFrame.new(-0.15, 0.89, -0.7) * CFrame.Angles(0, 0, math.rad(10)), Color3.fromRGB(50, 220, 50))
+	createPart("EyeHighlightL", Vector3.new(0.08, 0.08, 0.16), head, CFrame.new(0.35, 0.28, -0.52), whiteColor)
+	createPart("EyeHighlightR", Vector3.new(0.08, 0.08, 0.16), head, CFrame.new(-0.35, 0.28, -0.52), whiteColor)
 	
-	-- Yellow Strawberry Seeds on Body (details)
-	local seedColor = Color3.fromRGB(255, 235, 100)
-	createPart("Seed1", Vector3.new(0.05, 0.1, 0.05), CFrame.new(0.58, 0.2, 0.3), seedColor)
-	createPart("Seed2", Vector3.new(0.05, 0.1, 0.05), CFrame.new(0.58, -0.2, -0.2), seedColor)
-	createPart("Seed3", Vector3.new(0.05, 0.1, 0.05), CFrame.new(-0.58, 0.2, 0.3), seedColor)
-	createPart("Seed4", Vector3.new(0.05, 0.1, 0.05), CFrame.new(-0.58, -0.2, -0.2), seedColor)
-	createPart("Seed5", Vector3.new(0.05, 0.1, 0.05), CFrame.new(0, 0.48, 0.6), seedColor)
+	local leafCrown = createPart("LeafCrown", Vector3.new(0.8, 0.15, 0.6), head, CFrame.new(0, 0.52, 0), greenLeaf)
+	createPart("LeafSpike1", Vector3.new(0.25, 0.12, 0.2), leafCrown, CFrame.new(0.35, 0.1, 0) * CFrame.Angles(0, 0, math.rad(20)), greenLeaf)
+	createPart("LeafSpike2", Vector3.new(0.25, 0.12, 0.2), leafCrown, CFrame.new(-0.35, 0.1, 0) * CFrame.Angles(0, 0, math.rad(-20)), greenLeaf)
+	createPart("LeafSpike3", Vector3.new(0.2, 0.12, 0.25), leafCrown, CFrame.new(0, 0.1, 0.25) * CFrame.Angles(math.rad(20), 0, 0), greenLeaf)
+	createPart("LeafSpike4", Vector3.new(0.2, 0.12, 0.25), leafCrown, CFrame.new(0, 0.1, -0.25) * CFrame.Angles(math.rad(-20), 0, 0), greenLeaf)
+	
+	createPart("Spot1", Vector3.new(0.08, 0.08, 0.08), torso, CFrame.new(0.5, 0.25, 0.3), spotColor)
+	createPart("Spot2", Vector3.new(0.08, 0.08, 0.08), torso, CFrame.new(-0.4, 0.15, -0.2), spotColor)
+	createPart("Spot3", Vector3.new(0.08, 0.08, 0.08), torso, CFrame.new(0.3, -0.25, 0.5), spotColor)
+	createPart("Spot4", Vector3.new(0.08, 0.08, 0.08), torso, CFrame.new(-0.5, -0.15, 0.2), spotColor)
+	createPart("Spot5", Vector3.new(0.08, 0.08, 0.08), torso, CFrame.new(0.45, 0.05, -0.4), spotColor)
+	createPart("Spot6", Vector3.new(0.08, 0.08, 0.08), torso, CFrame.new(-0.3, 0.3, 0.6), spotColor)
+	createPart("Spot7", Vector3.new(0.08, 0.08, 0.08), head, CFrame.new(0.4, 0.1, 0.3), spotColor)
+	createPart("Spot8", Vector3.new(0.08, 0.08, 0.08), head, CFrame.new(-0.35, -0.15, 0.2), spotColor)
+	createPart("Spot9", Vector3.new(0.08, 0.08, 0.08), leftEar, CFrame.new(0, 0.25, 0.15), spotColor)
+	createPart("Spot10", Vector3.new(0.08, 0.08, 0.08), rightEar, CFrame.new(0, -0.2, -0.1), spotColor)
+	
+	local tail = createPart("Tail", Vector3.new(0.2, 0.2, 0.4), torso, CFrame.new(0, 0, 0.9) * CFrame.Angles(math.rad(-20), 0, 0), strawberryRed)
+	createPart("TailTuft", Vector3.new(0.15, 0.15, 0.15), tail, CFrame.new(0, 0, 0.25), spotColor)
+	
+	local legFL = createPart("LegFL", Vector3.new(0.35, 0.7, 0.35), torso, CFrame.new(0.4, -0.5, -0.5), strawberryRed)
+	local footFL = createPart("FootFL", Vector3.new(0.4, 0.2, 0.45), legFL, CFrame.new(0, -0.4, 0), whiteColor)
+	createPart("ToenailFL1", Vector3.new(0.1, 0.05, 0.1), footFL, CFrame.new(0.12, -0.08, -0.18), whiteColor)
+	createPart("ToenailFL2", Vector3.new(0.1, 0.05, 0.1), footFL, CFrame.new(-0.12, -0.08, -0.18), whiteColor)
+	
+	local legFR = createPart("LegFR", Vector3.new(0.35, 0.7, 0.35), torso, CFrame.new(-0.4, -0.5, -0.5), strawberryRed)
+	local footFR = createPart("FootFR", Vector3.new(0.4, 0.2, 0.45), legFR, CFrame.new(0, -0.4, 0), whiteColor)
+	createPart("ToenailFR1", Vector3.new(0.1, 0.05, 0.1), footFR, CFrame.new(0.12, -0.08, -0.18), whiteColor)
+	createPart("ToenailFR2", Vector3.new(0.1, 0.05, 0.1), footFR, CFrame.new(-0.12, -0.08, -0.18), whiteColor)
+	
+	local legBL = createPart("LegBL", Vector3.new(0.4, 0.7, 0.4), torso, CFrame.new(0.4, -0.5, 0.6), strawberryRed)
+	local footBL = createPart("FootBL", Vector3.new(0.45, 0.2, 0.5), legBL, CFrame.new(0, -0.4, 0), whiteColor)
+	createPart("ToenailBL1", Vector3.new(0.1, 0.05, 0.1), footBL, CFrame.new(0.14, -0.08, -0.2), whiteColor)
+	createPart("ToenailBL2", Vector3.new(0.1, 0.05, 0.1), footBL, CFrame.new(-0.14, -0.08, -0.2), whiteColor)
+	
+	local legBR = createPart("LegBR", Vector3.new(0.4, 0.7, 0.4), torso, CFrame.new(-0.4, -0.5, 0.6), strawberryRed)
+	local footBR = createPart("FootBR", Vector3.new(0.45, 0.2, 0.5), legBR, CFrame.new(0, -0.4, 0), whiteColor)
+	createPart("ToenailBR1", Vector3.new(0.1, 0.05, 0.1), footBR, CFrame.new(0.14, -0.08, -0.2), whiteColor)
+	createPart("ToenailBR2", Vector3.new(0.1, 0.05, 0.1), footBR, CFrame.new(-0.14, -0.08, -0.2), whiteColor)
 	
 	model.Parent = ReplicatedStorage
 	return model
 end
-
--- Helper function to programmatically construct the OG Toilet template
 local function createOGToiletTemplate()
 	local model = Instance.new("Model")
 	model.Name = "OGToiletTemplate"
 	
-	-- Torso (PrimaryPart) - Toilet Bowl
 	local torso = Instance.new("Part")
 	torso.Name = "Torso"
 	torso.Size = Vector3.new(1.0, 0.8, 1.2)
-	torso.Color = Color3.fromRGB(245, 245, 245) -- White porcelain
+	torso.Color = Color3.fromRGB(245, 245, 245)
 	torso.Material = Enum.Material.SmoothPlastic
 	torso.Anchored = false
 	torso.CanCollide = false
 	torso.Parent = model
 	model.PrimaryPart = torso
 	
-	-- Helper to create welded parts
 	local function createPart(name, size, relativeCFrame, color)
 		local part = Instance.new("Part")
 		part.Name = name
@@ -971,20 +1134,14 @@ local function createOGToiletTemplate()
 		return part
 	end
 	
-	-- Toilet Tank behind bowl
 	createPart("Tank", Vector3.new(1.0, 1.1, 0.4), CFrame.new(0, 0.55, 0.5))
-	-- Tank lid
 	createPart("TankLid", Vector3.new(1.06, 0.1, 0.46), CFrame.new(0, 1.15, 0.5))
-	-- Flush button
 	createPart("FlushBtn", Vector3.new(0.15, 0.15, 0.1), CFrame.new(0.35, 0.9, 0.72), Color3.fromRGB(180, 180, 185))
 	
-	-- Toilet Seat/Rim
 	createPart("Seat", Vector3.new(0.9, 0.08, 0.9), CFrame.new(0, 0.42, -0.15), Color3.fromRGB(150, 150, 155))
 	
-	-- Base column of toilet bowl
 	createPart("BaseColumn", Vector3.new(0.6, 0.4, 0.8), CFrame.new(0, -0.4, 0))
 	
-	-- The Head sticking out of the toilet! (Yellow Roblox Head mesh!)
 	local head = createPart("Head", Vector3.new(0.55, 0.55, 0.55), CFrame.new(0, 0.4, -0.15), Color3.fromRGB(255, 204, 0))
 	local headMesh = Instance.new("SpecialMesh")
 	headMesh.MeshType = Enum.MeshType.Head
@@ -993,44 +1150,36 @@ local function createOGToiletTemplate()
 	
 	local faceDecal = Instance.new("Decal")
 	faceDecal.Name = "Face"
-	faceDecal.Texture = "rbxassetid://7068595" -- Classic Roblox smile face
+	faceDecal.Texture = "rbxassetid://7068595"
 	faceDecal.Face = Enum.NormalId.Front
 	faceDecal.Parent = head
 	
 	model.Parent = ReplicatedStorage
 	return model
 end
-
--- Wipe existing templates if they exist, and create our templates
 local oldTemplate = ReplicatedStorage:FindFirstChild("DragonEggTemplate")
 if oldTemplate then oldTemplate:Destroy() end
 createVoxelEggTemplate()
-
 local oldMeowl = ReplicatedStorage:FindFirstChild("MeowlTemplate")
 if oldMeowl then oldMeowl:Destroy() end
 createMeowlTemplate()
-
 local oldElephant = ReplicatedStorage:FindFirstChild("StrawberryElephantTemplate")
 if oldElephant then oldElephant:Destroy() end
 createStrawberryElephantTemplate()
-
 local oldToilet = ReplicatedStorage:FindFirstChild("OGToiletTemplate")
 if oldToilet then oldToilet:Destroy() end
 createOGToiletTemplate()
-
--- Helper function to add a 4-line styled billboard tag over the dragon's head
 local function addSecretTag(dragonModel)
 	local head = dragonModel:FindFirstChild("Head") or dragonModel.PrimaryPart
 	if not head then return end
 	
-	-- Clean up existing tag if any
 	local existing = head:FindFirstChild("SecretDragonTag")
 	if existing then existing:Destroy() end
 	
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "SecretDragonTag"
 	billboard.Size = UDim2.new(0, 300, 0, 130)
-	billboard.StudsOffset = Vector3.new(0, 6.5, 0) -- Elevated cleanly above the head and horns
+	billboard.StudsOffset = Vector3.new(0, 6.5, 0)
 	billboard.Adornee = head
 	billboard.AlwaysOnTop = true
 	billboard.MaxDistance = 25
@@ -1044,7 +1193,7 @@ local function addSecretTag(dragonModel)
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, -1) -- tight spacing matching the screenshot
+	layout.Padding = UDim.new(0, -1)
 	layout.Parent = container
 	
 	local function createLabel(text, size, color, order, isItalic)
@@ -1073,13 +1222,10 @@ local function addSecretTag(dragonModel)
 	
 	billboard.Parent = head
 end
-
--- Helper function to programmatically construct the 1:1 Tiny Dragon model
 local function createTinyDragonTemplate()
 	local dragon = Instance.new("Model")
 	dragon.Name = "TinyDragonTemplate"
 	
-	-- Helper to create welded parts
 	local function createPart(name, size, parent, relativeCFrame, color, material, transparency)
 		local part = Instance.new("Part")
 		part.Name = name
@@ -1103,90 +1249,70 @@ local function createTinyDragonTemplate()
 		return part
 	end
 	
-	-- Main Torso (PrimaryPart of the dragon model)
 	local torso = Instance.new("Part")
 	torso.Name = "Torso"
 	torso.Size = Vector3.new(1.2, 0.8, 1.6)
-	torso.Color = Color3.fromRGB(235, 175, 55) -- Gold/yellow
+	torso.Color = Color3.fromRGB(235, 175, 55)
 	torso.Material = Enum.Material.SmoothPlastic
 	torso.Anchored = true
 	torso.CanCollide = false
 	torso.Parent = dragon
 	dragon.PrimaryPart = torso
 	
-	-- Underbelly details / side patch (matching dark red/purple gem/marking in reference)
-	-- Left chest patch
 	createPart("ChestMarking", Vector3.new(0.1, 0.4, 0.5), torso, CFrame.new(0.56, -0.1, -0.2) * CFrame.Angles(0, 0, math.rad(5)), Color3.fromRGB(150, 20, 60))
-	-- Right chest patch
 	createPart("ChestMarkingRight", Vector3.new(0.1, 0.3, 0.3), torso, CFrame.new(-0.56, -0.1, -0.2) * CFrame.Angles(0, 0, math.rad(-5)), Color3.fromRGB(150, 20, 60))
 	
-	-- Segmented Neck
 	local neck1 = createPart("Neck1", Vector3.new(0.7, 0.7, 0.7), torso, CFrame.new(0, 0.5, -0.5) * CFrame.Angles(math.rad(25), 0, 0))
 	local neck2 = createPart("Neck2", Vector3.new(0.6, 0.6, 0.6), neck1, CFrame.new(0, 0.5, -0.2) * CFrame.Angles(math.rad(20), 0, 0))
 	local neck3 = createPart("Neck3", Vector3.new(0.5, 0.5, 0.5), neck2, CFrame.new(0, 0.4, -0.1) * CFrame.Angles(math.rad(15), 0, 0))
 	
-	-- Head
 	local head = createPart("Head", Vector3.new(0.9, 0.8, 1.0), neck3, CFrame.new(0, 0.4, -0.2) * CFrame.Angles(math.rad(-30), 0, 0))
 	
-	-- Snout and Jaw
 	local snout = createPart("Snout", Vector3.new(0.8, 0.5, 0.7), head, CFrame.new(0, 0.15, -0.65))
 	local jaw = createPart("Jaw", Vector3.new(0.8, 0.3, 0.6), head, CFrame.new(0, -0.25, -0.55))
 	
-	-- Inside Mouth & Tongue
 	local mouth = createPart("MouthInside", Vector3.new(0.7, 0.1, 0.5), jaw, CFrame.new(0, 0.11, -0.05), Color3.fromRGB(160, 40, 40))
 	
-	-- White Teeth
 	local teethColor = Color3.fromRGB(255, 255, 255)
 	local toothSize = Vector3.new(0.08, 0.15, 0.08)
-	-- Upper Teeth (4 teeth)
 	createPart("ToothU1", toothSize, snout, CFrame.new(0.35, -0.25, -0.3), teethColor)
 	createPart("ToothU2", toothSize, snout, CFrame.new(-0.35, -0.25, -0.3), teethColor)
 	createPart("ToothU3", toothSize, snout, CFrame.new(0.2, -0.25, -0.32), teethColor)
 	createPart("ToothU4", toothSize, snout, CFrame.new(-0.2, -0.25, -0.32), teethColor)
 	
-	-- Lower Teeth (4 teeth)
 	createPart("ToothL1", toothSize, jaw, CFrame.new(0.35, 0.15, -0.25), teethColor)
 	createPart("ToothL2", toothSize, jaw, CFrame.new(-0.35, 0.15, -0.25), teethColor)
 	createPart("ToothL3", toothSize, jaw, CFrame.new(0.2, 0.15, -0.27), teethColor)
 	createPart("ToothL4", toothSize, jaw, CFrame.new(-0.2, 0.15, -0.27), teethColor)
 	
-	-- Nostrils
 	createPart("NostrilL", Vector3.new(0.12, 0.12, 0.12), snout, CFrame.new(0.2, 0.2, -0.32), Color3.fromRGB(90, 50, 20))
 	createPart("NostrilR", Vector3.new(0.12, 0.12, 0.12), snout, CFrame.new(-0.2, 0.2, -0.32), Color3.fromRGB(90, 50, 20))
 	
-	-- Eyes (white sclera, blue pupil, black center)
 	local eyeWhiteSize = Vector3.new(0.12, 0.25, 0.25)
 	local eyePupilSize = Vector3.new(0.13, 0.15, 0.15)
 	
-	-- Left Eye
 	local eyeL = createPart("EyeL", eyeWhiteSize, head, CFrame.new(0.46, 0.2, -0.25), Color3.fromRGB(255, 255, 255))
 	createPart("PupilL", eyePupilSize, eyeL, CFrame.new(0.01, 0, -0.05), Color3.fromRGB(40, 120, 200))
 	createPart("PupilL_Center", Vector3.new(0.14, 0.08, 0.08), eyeL, CFrame.new(0.02, 0, -0.05), Color3.fromRGB(20, 20, 20))
 	
-	-- Right Eye
 	local eyeR = createPart("EyeR", eyeWhiteSize, head, CFrame.new(-0.46, 0.2, -0.25), Color3.fromRGB(255, 255, 255))
 	createPart("PupilR", eyePupilSize, eyeR, CFrame.new(-0.01, 0, -0.05), Color3.fromRGB(40, 120, 200))
 	createPart("PupilR_Center", Vector3.new(0.14, 0.08, 0.08), eyeR, CFrame.new(-0.02, 0, -0.05), Color3.fromRGB(20, 20, 20))
 	
-	-- Horns & Spikes on Head
 	local hornColor = Color3.fromRGB(90, 50, 20)
-	-- Large top horns (curving back)
 	createPart("HornL1", Vector3.new(0.18, 0.5, 0.18), head, CFrame.new(0.35, 0.45, 0.1) * CFrame.Angles(math.rad(-25), 0, math.rad(10)), hornColor)
 	createPart("HornL2", Vector3.new(0.15, 0.4, 0.15), head, CFrame.new(0.35, 0.65, 0.2) * CFrame.Angles(math.rad(-45), 0, math.rad(10)), hornColor)
 	createPart("HornR1", Vector3.new(0.18, 0.5, 0.18), head, CFrame.new(-0.35, 0.45, 0.1) * CFrame.Angles(math.rad(-25), 0, math.rad(-10)), hornColor)
 	createPart("HornR2", Vector3.new(0.15, 0.4, 0.15), head, CFrame.new(-0.35, 0.65, 0.2) * CFrame.Angles(math.rad(-45), 0, math.rad(-10)), hornColor)
-	-- Smaller cheek/back horns
 	createPart("CheekSpikeL", Vector3.new(0.15, 0.2, 0.15), head, CFrame.new(0.46, -0.15, 0.2) * CFrame.Angles(0, 0, math.rad(45)), hornColor)
 	createPart("CheekSpikeR", Vector3.new(0.15, 0.2, 0.15), head, CFrame.new(-0.46, -0.15, 0.2) * CFrame.Angles(0, 0, math.rad(-45)), hornColor)
 	
-	-- Spine Spikes (Brown spikes going down neck/torso back)
 	createPart("SpineSpike1", Vector3.new(0.15, 0.25, 0.15), neck2, CFrame.new(0, 0.35, 0.2) * CFrame.Angles(math.rad(-25), 0, 0), hornColor)
 	createPart("SpineSpike2", Vector3.new(0.15, 0.25, 0.15), neck3, CFrame.new(0, 0.3, 0.15) * CFrame.Angles(math.rad(-25), 0, 0), hornColor)
 	createPart("SpineSpike3", Vector3.new(0.18, 0.3, 0.18), torso, CFrame.new(0, 0.5, -0.4) * CFrame.Angles(math.rad(-15), 0, 0), hornColor)
 	createPart("SpineSpike4", Vector3.new(0.18, 0.3, 0.18), torso, CFrame.new(0, 0.5, 0.1) * CFrame.Angles(math.rad(-15), 0, 0), hornColor)
 	createPart("SpineSpike5", Vector3.new(0.18, 0.3, 0.18), torso, CFrame.new(0, 0.5, 0.6) * CFrame.Angles(math.rad(-15), 0, 0), hornColor)
 	
-	-- Voxel grids / Bump details on torso & head (to get the exact relief blocky look)
 	local function addBump(parent, size, offset, color)
 		createPart("Bump", size, parent, offset, color or parent.Color)
 	end
@@ -1198,48 +1324,39 @@ local function createTinyDragonTemplate()
 	addBump(head, Vector3.new(0.15, 0.15, 0.05), CFrame.new(0.4, 0.3, 0.3))
 	addBump(head, Vector3.new(0.15, 0.15, 0.05), CFrame.new(-0.4, 0.3, 0.3))
 	
-	-- Segmented Tail
 	local tail1 = createPart("Tail1", Vector3.new(0.6, 0.5, 0.6), torso, CFrame.new(0, -0.1, 0.9) * CFrame.Angles(math.rad(-15), 0, 0))
 	local tail2 = createPart("Tail2", Vector3.new(0.45, 0.4, 0.5), tail1, CFrame.new(0, -0.1, 0.5) * CFrame.Angles(math.rad(-10), 0, 0))
 	local tail3 = createPart("Tail3", Vector3.new(0.3, 0.3, 0.4), tail2, CFrame.new(0, -0.08, 0.4) * CFrame.Angles(math.rad(-5), 0, 0))
-	-- Tail Spike
 	createPart("TailSpike", Vector3.new(0.15, 0.2, 0.4), tail3, CFrame.new(0, 0, 0.3) * CFrame.Angles(math.rad(15), 0, 0), hornColor)
 	
-	-- Limbs: 4 legs
 	local clawColor = Color3.fromRGB(45, 45, 45)
 	
-	-- Front Left Leg
 	local legFL = createPart("LegFL", Vector3.new(0.35, 0.5, 0.35), torso, CFrame.new(0.45, -0.4, -0.5) * CFrame.Angles(math.rad(-10), 0, math.rad(5)))
 	local footFL = createPart("FootFL", Vector3.new(0.4, 0.2, 0.4), legFL, CFrame.new(0, -0.3, -0.05))
 	createPart("ClawFL1", Vector3.new(0.08, 0.08, 0.12), footFL, CFrame.new(0.12, -0.05, -0.2), clawColor)
 	createPart("ClawFL2", Vector3.new(0.08, 0.08, 0.12), footFL, CFrame.new(0, -0.05, -0.22), clawColor)
 	createPart("ClawFL3", Vector3.new(0.08, 0.08, 0.12), footFL, CFrame.new(-0.12, -0.05, -0.2), clawColor)
 	
-	-- Front Right Leg
 	local legFR = createPart("LegFR", Vector3.new(0.35, 0.5, 0.35), torso, CFrame.new(-0.45, -0.4, -0.5) * CFrame.Angles(math.rad(-10), 0, math.rad(-5)))
 	local footFR = createPart("FootFR", Vector3.new(0.4, 0.2, 0.4), legFR, CFrame.new(0, -0.3, -0.05))
 	createPart("ClawFR1", Vector3.new(0.08, 0.08, 0.12), footFR, CFrame.new(0.12, -0.05, -0.2), clawColor)
 	createPart("ClawFR2", Vector3.new(0.08, 0.08, 0.12), footFR, CFrame.new(0, -0.05, -0.22), clawColor)
 	createPart("ClawFR3", Vector3.new(0.08, 0.08, 0.12), footFR, CFrame.new(-0.12, -0.05, -0.2), clawColor)
 	
-	-- Back Left Leg
 	local legBL = createPart("LegBL", Vector3.new(0.4, 0.5, 0.4), torso, CFrame.new(0.45, -0.4, 0.5) * CFrame.Angles(math.rad(10), 0, math.rad(5)))
 	local footBL = createPart("FootBL", Vector3.new(0.45, 0.2, 0.45), legBL, CFrame.new(0, -0.3, -0.05))
 	createPart("ClawBL1", Vector3.new(0.08, 0.08, 0.12), footBL, CFrame.new(0.12, -0.05, -0.22), clawColor)
 	createPart("ClawBL2", Vector3.new(0.08, 0.08, 0.12), footBL, CFrame.new(0, -0.05, -0.24), clawColor)
 	createPart("ClawBL3", Vector3.new(0.08, 0.08, 0.12), footBL, CFrame.new(-0.12, -0.05, -0.22), clawColor)
 	
-	-- Back Right Leg
 	local legBR = createPart("LegBR", Vector3.new(0.4, 0.5, 0.4), torso, CFrame.new(-0.45, -0.4, 0.5) * CFrame.Angles(math.rad(10), 0, math.rad(-5)))
 	local footBR = createPart("FootBR", Vector3.new(0.45, 0.2, 0.45), legBR, CFrame.new(0, -0.3, -0.05))
 	createPart("ClawBR1", Vector3.new(0.08, 0.08, 0.12), footBR, CFrame.new(0.12, -0.05, -0.22), clawColor)
 	createPart("ClawBR2", Vector3.new(0.08, 0.08, 0.12), footBR, CFrame.new(0, -0.05, -0.24), clawColor)
 	createPart("ClawBR3", Vector3.new(0.08, 0.08, 0.12), footBR, CFrame.new(-0.12, -0.05, -0.22), clawColor)
 	
-	-- === WINGS ASSEMBLY ===
-	local membraneColor = Color3.fromRGB(225, 90, 35) -- Orange-red
+	local membraneColor = Color3.fromRGB(225, 90, 35)
 	
-	-- Left Wing Joint & Base
 	local leftWingJoint = Instance.new("Part")
 	leftWingJoint.Name = "LeftWingJoint"
 	leftWingJoint.Size = Vector3.new(0.1, 0.1, 0.1)
@@ -1251,25 +1368,21 @@ local function createTinyDragonTemplate()
 	leftWingWeld.Name = "LeftWingWeld"
 	leftWingWeld.Part0 = torso
 	leftWingWeld.Part1 = leftWingJoint
-	leftWingWeld.C0 = CFrame.new(0.5, 0.3, -0.1) * CFrame.Angles(math.rad(15), 0, math.rad(-30)) -- Hinge location & rest angle
+	leftWingWeld.C0 = CFrame.new(0.5, 0.3, -0.1) * CFrame.Angles(math.rad(15), 0, math.rad(-30))
 	leftWingWeld.Parent = leftWingJoint
 	
-	-- Left Wing Bones (Gold/Yellow)
 	local lBone1 = createPart("LBone1", Vector3.new(0.15, 0.9, 0.15), leftWingJoint, CFrame.new(0, 0.4, 0) * CFrame.Angles(0, 0, math.rad(-45)))
 	local lBone2 = createPart("LBone2", Vector3.new(0.12, 0.8, 0.12), lBone1, CFrame.new(0, 0.4, 0) * CFrame.Angles(0, 0, math.rad(90)))
 	local lBone3 = createPart("LBone3", Vector3.new(0.1, 0.8, 0.1), lBone2, CFrame.new(0, 0.4, 0) * CFrame.Angles(0, 0, math.rad(45)))
 	
-	-- Left Wing Ribs (Fingers/spokes extending back-downwards)
 	local lRib1 = createPart("LRib1", Vector3.new(0.08, 1.1, 0.08), lBone1, CFrame.new(0, 0.2, 0) * CFrame.Angles(math.rad(30), math.rad(-15), math.rad(-20)), torso.Color)
 	local lRib2 = createPart("LRib2", Vector3.new(0.08, 1.0, 0.08), lBone2, CFrame.new(0, 0.1, 0) * CFrame.Angles(math.rad(50), math.rad(-10), math.rad(-40)), torso.Color)
 	local lRib3 = createPart("LRib3", Vector3.new(0.08, 0.8, 0.08), lBone3, CFrame.new(0, 0.1, 0) * CFrame.Angles(math.rad(70), math.rad(-5), math.rad(-60)), torso.Color)
 	
-	-- Left Wing Membranes (Webbed semi-transparent glass/smoothplastic orange-red)
 	createPart("LMembrane1", Vector3.new(0.04, 0.8, 0.6), lBone1, CFrame.new(0, 0.1, 0.35) * CFrame.Angles(math.rad(15), math.rad(-10), math.rad(-10)), membraneColor, Enum.Material.Glass, 0.2)
 	createPart("LMembrane2", Vector3.new(0.04, 0.7, 0.5), lBone2, CFrame.new(0, 0.1, 0.28) * CFrame.Angles(math.rad(30), math.rad(-5), math.rad(-20)), membraneColor, Enum.Material.Glass, 0.2)
 	createPart("LMembrane3", Vector3.new(0.04, 0.5, 0.4), lBone3, CFrame.new(0, 0.1, 0.2) * CFrame.Angles(math.rad(45), 0, math.rad(-30)), membraneColor, Enum.Material.Glass, 0.2)
 	
-	-- Right Wing Joint & Base
 	local rightWingJoint = Instance.new("Part")
 	rightWingJoint.Name = "RightWingJoint"
 	rightWingJoint.Size = Vector3.new(0.1, 0.1, 0.1)
@@ -1281,20 +1394,17 @@ local function createTinyDragonTemplate()
 	rightWingWeld.Name = "RightWingWeld"
 	rightWingWeld.Part0 = torso
 	rightWingWeld.Part1 = rightWingJoint
-	rightWingWeld.C0 = CFrame.new(-0.5, 0.3, -0.1) * CFrame.Angles(math.rad(15), 0, math.rad(30)) -- Mirrored Rest angle
+	rightWingWeld.C0 = CFrame.new(-0.5, 0.3, -0.1) * CFrame.Angles(math.rad(15), 0, math.rad(30))
 	rightWingWeld.Parent = rightWingJoint
 	
-	-- Right Wing Bones (Gold/Yellow)
 	local rBone1 = createPart("RBone1", Vector3.new(0.15, 0.9, 0.15), rightWingJoint, CFrame.new(0, 0.4, 0) * CFrame.Angles(0, 0, math.rad(45)))
 	local rBone2 = createPart("RBone2", Vector3.new(0.12, 0.8, 0.12), rBone1, CFrame.new(0, 0.4, 0) * CFrame.Angles(0, 0, math.rad(-90)))
 	local rBone3 = createPart("RBone3", Vector3.new(0.1, 0.8, 0.1), rBone2, CFrame.new(0, 0.4, 0) * CFrame.Angles(0, 0, math.rad(-45)))
 	
-	-- Right Wing Ribs (Fingers/spokes extending back-downwards)
 	local rRib1 = createPart("RRib1", Vector3.new(0.08, 1.1, 0.08), rBone1, CFrame.new(0, 0.2, 0) * CFrame.Angles(math.rad(30), math.rad(15), math.rad(20)), torso.Color)
 	local rRib2 = createPart("RRib2", Vector3.new(0.08, 1.0, 0.08), rBone2, CFrame.new(0, 0.1, 0) * CFrame.Angles(math.rad(50), math.rad(10), math.rad(40)), torso.Color)
 	local rRib3 = createPart("RRib3", Vector3.new(0.08, 0.8, 0.08), rBone3, CFrame.new(0, 0.1, 0) * CFrame.Angles(math.rad(70), math.rad(5), math.rad(60)), torso.Color)
 	
-	-- Right Wing Membranes (Webbed semi-transparent glass/smoothplastic orange-red)
 	createPart("RMembrane1", Vector3.new(0.04, 0.8, 0.6), rBone1, CFrame.new(0, 0.1, 0.35) * CFrame.Angles(math.rad(15), math.rad(15), math.rad(10)), membraneColor, Enum.Material.Glass, 0.2)
 	createPart("RMembrane2", Vector3.new(0.04, 0.7, 0.5), rBone2, CFrame.new(0, 0.1, 0.28) * CFrame.Angles(math.rad(30), math.rad(5), math.rad(20)), membraneColor, Enum.Material.Glass, 0.2)
 	createPart("RMembrane3", Vector3.new(0.04, 0.5, 0.4), rBone3, CFrame.new(0, 0.1, 0.2) * CFrame.Angles(math.rad(45), 0, math.rad(30)), membraneColor, Enum.Material.Glass, 0.2)
@@ -1302,7 +1412,6 @@ local function createTinyDragonTemplate()
 	dragon.Parent = ReplicatedStorage
 	return dragon
 end
-
 local function animateTinyDragon(dragon)
 	local leftWeld = dragon:FindFirstChild("LeftWingWeld", true)
 	local rightWeld = dragon:FindFirstChild("RightWingWeld", true)
@@ -1323,7 +1432,6 @@ local function animateTinyDragon(dragon)
 		end)
 	end
 end
-
 local function scaleModel(model, scale)
 	for _, part in ipairs(model:GetDescendants()) do
 		if part:IsA("BasePart") then
@@ -1334,15 +1442,10 @@ local function scaleModel(model, scale)
 		end
 	end
 end
-
--- Wipe existing template if it exists
 local oldDragon = ReplicatedStorage:FindFirstChild("TinyDragonTemplate")
 if oldDragon then oldDragon:Destroy() end
 createTinyDragonTemplate()
-
-
 		
-		-- Helper function to add gold L-shaped corner brackets (matches screen reference 1:1)
 		local function addGoldBracket(parent, anchorX, anchorY)
 			local bracket = Instance.new("Frame")
 			bracket.Name = "GoldBracket_" .. anchorX .. anchorY
@@ -1355,25 +1458,20 @@ createTinyDragonTemplate()
 			bracket.Position = UDim2.new(posX, offsetX, posY, offsetY)
 			bracket.BackgroundTransparency = 1
 			bracket.Parent = parent
-
 			local hLine = Instance.new("Frame")
 			hLine.Size = UDim2.new(1, 0, 0, 3)
 			hLine.Position = UDim2.new(0, 0, (anchorY == "Top") and 0 or 1, (anchorY == "Top") and 0 or -3)
-			hLine.BackgroundColor3 = Color3.fromRGB(255, 215, 0) -- Gold
+			hLine.BackgroundColor3 = Color3.fromRGB(255, 215, 0)
 			hLine.BorderSizePixel = 0
 			hLine.Parent = bracket
-
 			local vLine = Instance.new("Frame")
 			vLine.Size = UDim2.new(0, 3, 1, 0)
 			vLine.Position = UDim2.new((anchorX == "Left") and 0 or 1, (anchorX == "Left") and 0 or -3, 0, 0)
-			vLine.BackgroundColor3 = Color3.fromRGB(255, 215, 0) -- Gold
+			vLine.BackgroundColor3 = Color3.fromRGB(255, 215, 0)
 			vLine.BorderSizePixel = 0
 			vLine.Parent = bracket
 		end
-
-		-- Helper function to generate premium Landscape Hatch GUI
 		local function createHatchGui(player, rarityName)
-			print("[Server] createHatchGui called for player: " .. tostring(player.Name) .. ", rarity: " .. tostring(rarityName))
 			rarityName = rarityName or "Common"
 			local rarityData = Rarities[rarityName] or Rarities.Common
 			
@@ -1395,19 +1493,16 @@ createTinyDragonTemplate()
 			corner.CornerRadius = UDim.new(0, 16)
 			corner.Parent = frame
 			
-			-- Neon Cyan frame outline/stroke
 			local mainStroke = Instance.new("UIStroke")
 			mainStroke.Color = Color3.fromRGB(0, 180, 255)
 			mainStroke.Thickness = 2.5
 			mainStroke.Parent = frame
 			
-			-- Gold corner brackets snug to edges
 			addGoldBracket(frame, "Left", "Top")
 			addGoldBracket(frame, "Right", "Top")
 			addGoldBracket(frame, "Left", "Bottom")
 			addGoldBracket(frame, "Right", "Bottom")
 			
-			-- Title Banner (slanted look, gradient, gold border & brackets)
 			local banner = Instance.new("Frame")
 			banner.Name = "TitleBanner"
 			banner.Size = UDim2.new(0, 200, 0, 46)
@@ -1428,7 +1523,7 @@ createTinyDragonTemplate()
 			bannerGradient.Parent = banner
 			
 			local bannerStroke = Instance.new("UIStroke")
-			bannerStroke.Color = Color3.fromRGB(255, 215, 0) -- Gold
+			bannerStroke.Color = Color3.fromRGB(255, 215, 0)
 			bannerStroke.Thickness = 2
 			bannerStroke.Parent = banner
 			
@@ -1452,7 +1547,6 @@ createTinyDragonTemplate()
 			bannerTextStroke.Thickness = 2
 			bannerTextStroke.Parent = bannerText
 			
-			-- Close Button (circular red X)
 			local closeBtn = Instance.new("TextButton")
 			closeBtn.Name = "CloseButton"
 			closeBtn.Size = UDim2.new(0, 36, 0, 36)
@@ -1474,7 +1568,6 @@ createTinyDragonTemplate()
 			closeStroke.Thickness = 2
 			closeStroke.Parent = closeBtn
 			
-			-- Inner Card Container (purple border)
 			local innerCard = Instance.new("Frame")
 			innerCard.Name = "InnerCard"
 			innerCard.Size = UDim2.new(1, -30, 1, -45)
@@ -1489,24 +1582,22 @@ createTinyDragonTemplate()
 			cardCorner.Parent = innerCard
 			
 			local cardStroke = Instance.new("UIStroke")
-			cardStroke.Color = Color3.fromRGB(220, 0, 220) -- Magenta/Purple
+			cardStroke.Color = Color3.fromRGB(220, 0, 220)
 			cardStroke.Thickness = 1.5
 			cardStroke.Parent = innerCard
 			
-			-- Title inside Inner Card
 			local packTitle = Instance.new("TextLabel")
 			packTitle.Name = "PackTitle"
 			packTitle.Size = UDim2.new(1, -40, 0, 22)
 			packTitle.Position = UDim2.new(0, 15, 0, 12)
 			packTitle.BackgroundTransparency = 1
 			packTitle.Text = rarityData.Name .. " Seed"
-			packTitle.TextColor3 = rarityData.Color -- Use Rarity Color
+			packTitle.TextColor3 = rarityData.Color
 			packTitle.TextSize = 20
 			packTitle.Font = Enum.Font.GothamBold
 			packTitle.TextXAlignment = Enum.TextXAlignment.Left
 			packTitle.Parent = innerCard
 			
-			-- Subtitle
 			local packSub = Instance.new("TextLabel")
 			packSub.Name = "PackSubtitle"
 			packSub.Size = UDim2.new(1, -40, 0, 16)
@@ -1522,7 +1613,6 @@ createTinyDragonTemplate()
 			packSub.TextXAlignment = Enum.TextXAlignment.Left
 			packSub.Parent = innerCard
 			
-			-- Slot 1: Viewport for Dragon Egg
 			local slot1 = Instance.new("Frame")
 			slot1.Name = "Slot1"
 			slot1.Size = UDim2.new(0, 84, 0, 84)
@@ -1535,7 +1625,7 @@ createTinyDragonTemplate()
 			s1Corner.Parent = slot1
 			
 			local s1Stroke = Instance.new("UIStroke")
-			s1Stroke.Color = rarityData.Color -- Gold/Orange border from rarity
+			s1Stroke.Color = rarityData.Color
 			s1Stroke.Thickness = 1.5
 			s1Stroke.Parent = slot1
 			
@@ -1562,7 +1652,6 @@ createTinyDragonTemplate()
 			label1.Font = Enum.Font.GothamBold
 			label1.Parent = slot1
 			
-			-- Slot 2: Brainrot Reward Part
 			local slot2 = Instance.new("Frame")
 			slot2.Name = "Slot2"
 			slot2.Size = UDim2.new(0, 84, 0, 84)
@@ -1575,7 +1664,7 @@ createTinyDragonTemplate()
 			s2Corner.Parent = slot2
 			
 			local s2Stroke = Instance.new("UIStroke")
-			s2Stroke.Color = Color3.fromRGB(220, 0, 220) -- Purple border
+			s2Stroke.Color = Color3.fromRGB(220, 0, 220)
 			s2Stroke.Thickness = 1.5
 			s2Stroke.Parent = slot2
 			
@@ -1607,7 +1696,6 @@ createTinyDragonTemplate()
 			label2.Font = Enum.Font.GothamBold
 			label2.Parent = slot2
 			
-			-- Slot 3: Growth Info Icon (3D neon sprout leaf!)
 			local slot3 = Instance.new("Frame")
 			slot3.Name = "Slot3"
 			slot3.Size = UDim2.new(0, 84, 0, 84)
@@ -1620,7 +1708,7 @@ createTinyDragonTemplate()
 			s3Corner.Parent = slot3
 			
 			local s3Stroke = Instance.new("UIStroke")
-			s3Stroke.Color = Color3.fromRGB(0, 180, 255) -- Cyan border
+			s3Stroke.Color = Color3.fromRGB(0, 180, 255)
 			s3Stroke.Thickness = 1.5
 			s3Stroke.Parent = slot3
 			
@@ -1647,12 +1735,11 @@ createTinyDragonTemplate()
 			label3.Font = Enum.Font.GothamBold
 			label3.Parent = slot3
 			
-			-- Grow Button
 			local hatchBtn = Instance.new("TextButton")
 			hatchBtn.Name = "HatchButton"
 			hatchBtn.Size = UDim2.new(0, 180, 0, 56)
 			hatchBtn.Position = UDim2.new(1, -195, 0, 78)
-			hatchBtn.BackgroundColor3 = Color3.fromRGB(60, 190, 40) -- Green
+			hatchBtn.BackgroundColor3 = Color3.fromRGB(60, 190, 40)
 			hatchBtn.BorderSizePixel = 0
 			hatchBtn.Text = hasSpeed and "GROW (5s)" or "GROW (10s)"
 			hatchBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -1665,7 +1752,7 @@ createTinyDragonTemplate()
 			btnCorner.Parent = hatchBtn
 			
 			local btnStroke = Instance.new("UIStroke")
-			btnStroke.Color = Color3.fromRGB(0, 255, 0) -- Bright green outline
+			btnStroke.Color = Color3.fromRGB(0, 255, 0)
 			btnStroke.Thickness = 2.5
 			btnStroke.Parent = hatchBtn
 			
@@ -1677,9 +1764,6 @@ createTinyDragonTemplate()
 			return screenGui
 		end
 		
-		-- ==============================================================
-		-- CLEAN CHARACTER WELDS AND IK
-		-- ============================================
 		local function cleanupCharacterWeldsAndIK(character)
 			local humanoid = character:FindFirstChildWhichIsA("Humanoid")
 			if humanoid then
@@ -1700,10 +1784,6 @@ createTinyDragonTemplate()
 				end
 			end
 		end
-
-		-- ============================================
-		-- TOOL PICKUP
-		-- ============================================
 		local function pickUpEgg(player, rarityName)
 			rarityName = rarityName or "Common"
 			local character = player.Character
@@ -1711,14 +1791,12 @@ createTinyDragonTemplate()
 			local humanoid = character:FindFirstChildWhichIsA("Humanoid")
 			if not humanoid then return end
 			
-			-- Build Tool
 			local tool = Instance.new("Tool")
 			tool.Name = "DragonEgg"
 			tool.CanBeDropped = false
 			tool.RequiresHandle = true
 			tool:SetAttribute("Rarity", rarityName)
 			
-			-- Clone appropriate template as Handle
 			local templateName = "DragonEggTemplate"
 			if rarityName == "Meowl" then
 				templateName = "MeowlTemplate"
@@ -1730,7 +1808,6 @@ createTinyDragonTemplate()
 			
 			local handleModel = ReplicatedStorage:WaitForChild(templateName):Clone()
 			
-			-- The Handle MUST be a Part, so if it's a Model, we need to make its PrimaryPart the Handle
 			local handle = nil
 			if handleModel:IsA("Model") then
 				handle = handleModel.PrimaryPart
@@ -1738,7 +1815,6 @@ createTinyDragonTemplate()
 				handle.Parent = tool
 				handleModel.Parent = tool
 				
-				-- Ensure everything inside the model is unanchored
 				for _, part in ipairs(handleModel:GetDescendants()) do
 					if part:IsA("BasePart") then
 						part.Anchored = false
@@ -1766,14 +1842,12 @@ createTinyDragonTemplate()
 				if not hum then return end
 				local isR15Char = char:FindFirstChild("UpperTorso") ~= nil
 				
-				-- Destroy default RightGrip weld to decouple egg from right hand rotation
 				local rightArm = char:FindFirstChild("Right Arm") or char:FindFirstChild("RightHand")
 				if rightArm then
 					local rightGrip = rightArm:WaitForChild("RightGrip", 2)
 					if rightGrip then rightGrip:Destroy() end
 				end
 				
-				-- Weld Egg Handle directly to Torso to keep it perfectly vertical and centered
 				local torsoPart = char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
 				if torsoPart and handle then
 					torsoWeld = Instance.new("Weld")
@@ -1789,7 +1863,6 @@ createTinyDragonTemplate()
 					torsoWeld.Parent = handle
 				end
 				
-				-- Setup IK Controls on server for dual-arm hold pose
 				if isR15Char then
 					local upperTorso = char:FindFirstChild("UpperTorso")
 					local leftUpperArm = char:FindFirstChild("LeftUpperArm")
@@ -1898,7 +1971,6 @@ createTinyDragonTemplate()
 			tool.Equipped:Connect(onEquipped)
 			tool.Unequipped:Connect(onUnequipped)
 			
-			-- Equip the tool
 			tool.Parent = player.Backpack
 			humanoid:EquipTool(tool)
 			
@@ -1910,18 +1982,306 @@ createTinyDragonTemplate()
 			Debris:AddItem(s, 2)
 		end
 		
-		local function giveTinyDragonTool(player, rarityName, stage, growth, mutation)
+		local function formatNumber(num)
+			if num >= 1000000000000 then
+				return string.format("%.1fT", num / 1000000000000)
+			elseif num >= 1000000000 then
+				return string.format("%.1fB", num / 1000000000)
+			elseif num >= 1000000 then
+				return string.format("%.1fM", num / 1000000)
+			elseif num >= 1000 then
+				return string.format("%.1fK", num / 1000)
+			else
+				return tostring(math.floor(num))
+			end
+		end
+		
+		local function addPetNameBillboard(petBlock, petType, rarityName)
+			local head = petBlock:FindFirstChild("Head") or petBlock.PrimaryPart
+			if not head then return end
+			
+			local existing = head:FindFirstChild("PetNameBillboard")
+			if existing then existing:Destroy() end
+			
+			local rarityData = Rarities[rarityName] or Rarities.Common
+			
+			local rarityDisplayName = rarityName
+			local useGradient = false
+			local gradientColor0, gradientColor1
+			
+			if petType == "Tiny Dragon" then
+				rarityDisplayName = "Secret"
+				useGradient = true
+				gradientColor0 = Color3.fromRGB(0, 0, 0)
+				gradientColor1 = Color3.fromRGB(255, 255, 255)
+			elseif petType == "Strawberry Elephant" then
+				rarityDisplayName = "OG"
+				useGradient = true
+				gradientColor0 = Color3.fromRGB(255, 215, 0)
+				gradientColor1 = Color3.fromRGB(0, 0, 0)
+			end
+			
+			local billboard = Instance.new("BillboardGui")
+			billboard.Name = "PetNameBillboard"
+			billboard.Size = UDim2.new(0, 150, 0, 65)
+			billboard.StudsOffset = Vector3.new(0, 2, 0)
+			billboard.Adornee = head
+			billboard.AlwaysOnTop = true
+			billboard.MaxDistance = 40
+			
+			local container = Instance.new("Frame")
+			container.Size = UDim2.new(1, 0, 1, 0)
+			container.BackgroundTransparency = 1
+			container.Parent = billboard
+			
+			local layout = Instance.new("UIListLayout")
+			layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+			layout.VerticalAlignment = Enum.VerticalAlignment.Center
+			layout.SortOrder = Enum.SortOrder.LayoutOrder
+			layout.Padding = UDim.new(0, 0)
+			layout.Parent = container
+			
+			local nameLabel = Instance.new("TextLabel")
+			nameLabel.Size = UDim2.new(1, 0, 0, 22)
+			nameLabel.BackgroundTransparency = 1
+			nameLabel.Text = petType
+			nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+			nameLabel.TextSize = 18
+			nameLabel.Font = Enum.Font.GothamBold
+			nameLabel.LayoutOrder = 1
+			
+			local nameStroke = Instance.new("UIStroke")
+			nameStroke.Thickness = 2
+			nameStroke.Color = Color3.fromRGB(0, 0, 0)
+			nameStroke.Parent = nameLabel
+			nameLabel.Parent = container
+			
+			local rarityLabel = Instance.new("TextLabel")
+			rarityLabel.Size = UDim2.new(1, 0, 0, 16)
+			rarityLabel.BackgroundTransparency = 1
+			rarityLabel.Text = rarityDisplayName
+			rarityLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+			rarityLabel.TextSize = 14
+			rarityLabel.Font = Enum.Font.GothamBold
+			rarityLabel.LayoutOrder = 2
+			
+			if useGradient then
+				local gradient = Instance.new("UIGradient")
+				gradient.Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, gradientColor0),
+					ColorSequenceKeypoint.new(1, gradientColor1)
+				})
+				gradient.Rotation = 0
+				gradient.Parent = rarityLabel
+			else
+				rarityLabel.TextColor3 = rarityData.Color
+			end
+			
+			local rarityStroke = Instance.new("UIStroke")
+			rarityStroke.Thickness = 2
+			rarityStroke.Color = Color3.fromRGB(0, 0, 0)
+			rarityStroke.Parent = rarityLabel
+			rarityLabel.Parent = container
+			
+			local bpsLabel = Instance.new("TextLabel")
+			bpsLabel.Size = UDim2.new(1, 0, 0, 14)
+			bpsLabel.BackgroundTransparency = 1
+			bpsLabel.Text = "$0/s"
+			bpsLabel.TextColor3 = Color3.fromRGB(255, 220, 0)
+			bpsLabel.TextSize = 12
+			bpsLabel.Font = Enum.Font.GothamBold
+			bpsLabel.LayoutOrder = 3
+			
+			local bpsStroke = Instance.new("UIStroke")
+			bpsStroke.Thickness = 1.5
+			bpsStroke.Color = Color3.fromRGB(0, 0, 0)
+			bpsStroke.Parent = bpsLabel
+			bpsLabel.Parent = container
+			
+			local valueLabel = Instance.new("TextLabel")
+			valueLabel.Size = UDim2.new(1, 0, 0, 14)
+			valueLabel.BackgroundTransparency = 1
+			valueLabel.Text = "$0"
+			valueLabel.TextColor3 = Color3.fromRGB(80, 220, 80)
+			valueLabel.TextSize = 12
+			valueLabel.Font = Enum.Font.GothamBold
+			valueLabel.LayoutOrder = 4
+			
+			local valueStroke = Instance.new("UIStroke")
+			valueStroke.Thickness = 1.5
+			valueStroke.Color = Color3.fromRGB(0, 0, 0)
+			valueStroke.Parent = valueLabel
+			valueLabel.Parent = container
+			
+			billboard.Parent = head
+			
+			task.spawn(function()
+				while billboard and billboard.Parent and petBlock and petBlock.Parent do
+					local stage = petBlock:GetAttribute("Stage") or 2
+					local mutation = petBlock:GetAttribute("Mutation") or "None"
+					local ownerName = petBlock:GetAttribute("Owner")
+					local currentScale = petBlock:GetAttribute("CurrentScale") or 0.5
+					
+					local scaleMultiplier = currentScale / 0.5
+					local yOffset = 2.5 + (scaleMultiplier * 1.2)
+					billboard.StudsOffset = Vector3.new(0, yOffset, 0)
+					
+					local baseBPS = {[2]=1,[3]=5,[4]=15,[5]=35,[6]=80,[7]=250}
+					local petBPS = baseBPS[stage] or 1
+					
+					local mutMultiplier = 1
+					if mutation == "Golden" then mutMultiplier = 2.0
+					elseif mutation == "Rainbow" then mutMultiplier = 3.5
+					elseif mutation == "Galaxy" then mutMultiplier = 6.0
+					elseif mutation == "Corrupted" then mutMultiplier = 10.0
+					elseif mutation == "Toxic" then mutMultiplier = 15.0
+					elseif mutation == "Divine" then mutMultiplier = 30.0
+					elseif mutation == "Brain-Melted" then mutMultiplier = 100.0
+					end
+					
+					local currentRarityData = Rarities[rarityName] or Rarities.Common
+					local finalBPS = petBPS * currentRarityData.Multiplier * mutMultiplier
+					
+					if ownerName then
+						local owner = game.Players:FindFirstChild(ownerName)
+						if owner then
+							local rebirthVal = owner.leaderstats and owner.leaderstats:FindFirstChild("Rebirths")
+							if rebirthVal then
+								local rebirthMultiplier = 1 + (rebirthVal.Value * 0.5)
+								finalBPS = finalBPS * rebirthMultiplier
+							end
+							
+							if owner:GetAttribute("DoubleRewardsUpgrade") then
+								finalBPS = finalBPS * 2
+							end
+						end
+					end
+					
+					local activeEvent = workspace:GetAttribute("ActiveEvent") or "Clear Skies"
+					if activeEvent == "Double Money Boost" then
+						finalBPS = finalBPS * 2
+					end
+					
+					finalBPS = math.floor(finalBPS)
+					
+					local stageValues = {[2]=100,[3]=500,[4]=2500,[5]=15000,[6]=80000,[7]=500000}
+					local baseValue = stageValues[stage] or 100
+					local value = math.floor(baseValue * currentRarityData.Multiplier * mutMultiplier)
+					
+					bpsLabel.Text = "$" .. formatNumber(finalBPS) .. "/s"
+					valueLabel.Text = "$" .. formatNumber(value)
+					
+					task.wait(0.3)
+				end
+			end)
+		end
+		
+		local function applyMutationVisuals(pet, mutation)
+			for _, part in ipairs(pet:GetDescendants()) do
+				if part:IsA("BasePart") and part.Name ~= "LeftWingJoint" and part.Name ~= "RightWingJoint" then
+					if mutation == "Golden" then
+						part.Color = Color3.fromRGB(255, 215, 0)
+						part.Material = Enum.Material.Glass
+					elseif mutation == "Galaxy" then
+						part.Color = Color3.fromRGB(30, 10, 60)
+						part.Material = Enum.Material.Neon
+					elseif mutation == "Corrupted" then
+						part.Color = Color3.fromRGB(15, 15, 15)
+						part.Material = Enum.Material.SmoothPlastic
+					elseif mutation == "Toxic" then
+						part.Color = Color3.fromRGB(50, 255, 50)
+						part.Material = Enum.Material.Neon
+					elseif mutation == "Divine" then
+						part.Color = Color3.fromRGB(230, 245, 255)
+						part.Material = Enum.Material.Neon
+					elseif mutation == "Brain-Melted" then
+						part.Color = Color3.fromRGB(255, 20, 147)
+						part.Material = Enum.Material.Neon
+					end
+				end
+			end
+			
+			local torso = pet:FindFirstChild("Torso") or pet.PrimaryPart
+			if not torso then return end
+			
+			if mutation == "Golden" then
+				local p = Instance.new("Sparkles")
+				p.SparkleColor = Color3.fromRGB(255, 215, 0)
+				p.Parent = torso
+			elseif mutation == "Rainbow" then
+				task.spawn(function()
+					local hue = 0
+					while pet and pet.Parent do
+						hue = (hue + 0.02) % 1.0
+						local col = Color3.fromHSV(hue, 0.8, 1)
+						for _, part in ipairs(pet:GetDescendants()) do
+							if part:IsA("BasePart") and part.Name ~= "LeftWingJoint" and part.Name ~= "RightWingJoint" then
+								part.Color = col
+							end
+						end
+						task.wait(0.1)
+					end
+				end)
+				local p = Instance.new("Sparkles")
+				p.SparkleColor = Color3.fromRGB(255, 100, 255)
+				p.Parent = torso
+			elseif mutation == "Galaxy" then
+				local p = Instance.new("ParticleEmitter")
+				p.Texture = "rbxassetid://244222079"
+				p.Color = ColorSequence.new(Color3.fromRGB(150, 50, 250))
+				p.Size = NumberSequence.new(0.2, 0.8)
+				p.Rate = 25
+				p.Lifetime = NumberRange.new(0.8, 1.5)
+				p.Speed = NumberRange.new(1, 3)
+				p.Parent = torso
+			elseif mutation == "Corrupted" then
+				local f = Instance.new("Fire")
+				f.Color = Color3.fromRGB(255, 0, 0)
+				f.SecondaryColor = Color3.fromRGB(0, 0, 0)
+				f.Size = 4
+				f.Parent = torso
+			elseif mutation == "Toxic" then
+				local p = Instance.new("ParticleEmitter")
+				p.Texture = "rbxassetid://244222079"
+				p.Color = ColorSequence.new(Color3.fromRGB(50, 255, 50))
+				p.Size = NumberSequence.new(0.3, 0.9)
+				p.Rate = 20
+				p.Speed = NumberRange.new(2, 4)
+				p.Parent = torso
+			elseif mutation == "Divine" then
+				local p = Instance.new("Sparkles")
+				p.SparkleColor = Color3.fromRGB(255, 255, 255)
+				p.Parent = torso
+				local light = Instance.new("PointLight")
+				light.Color = Color3.fromRGB(255, 255, 230)
+				light.Range = 15
+				light.Brightness = 3
+				light.Parent = torso
+			elseif mutation == "Brain-Melted" then
+				local f = Instance.new("Fire")
+				f.Color = Color3.fromRGB(255, 20, 147)
+				f.SecondaryColor = Color3.fromRGB(255, 255, 255)
+				f.Size = 3
+				f.Parent = torso
+			end
+		end
+		
+		local function giveTinyDragonTool(player, rarityName, stage, growth, mutation, savedScale, petType)
 			rarityName = rarityName or "Common"
 			stage = stage or 2
 			growth = growth or 0
 			mutation = mutation or "None"
+			petType = petType or "Tiny Dragon"
+			
+			local scales = {0.5, 0.8, 1.1, 1.4, 1.7, 2.1}
+			local baseScale = scales[stage - 1] or 0.5
+			local actualScale = savedScale or baseScale
 			
 			local character = player.Character
 			if not character then return end
 			local humanoid = character:FindFirstChildWhichIsA("Humanoid")
 			if not humanoid then return end
 			
-			-- Build Tool
 			local tool = Instance.new("Tool")
 			tool.Name = "TinyDragon"
 			tool.CanBeDropped = false
@@ -1930,8 +2290,9 @@ createTinyDragonTemplate()
 			tool:SetAttribute("Stage", stage)
 			tool:SetAttribute("Growth", growth)
 			tool:SetAttribute("Mutation", mutation)
+			tool:SetAttribute("SavedScale", actualScale)
+			tool:SetAttribute("PetType", petType)
 			
-			-- Create invisible Handle
 			local handle = Instance.new("Part")
 			handle.Name = "Handle"
 			handle.Size = Vector3.new(0.5, 0.5, 0.5)
@@ -1940,39 +2301,37 @@ createTinyDragonTemplate()
 			handle.Massless = true
 			handle.Parent = tool
 			
-			-- Clone appropriate pet template
 			local templateName = "TinyDragonTemplate"
-			if rarityName == "Meowl" then
+			if petType == "Strawberry Elephant" then
+				templateName = "StrawberryElephantTemplate"
+			elseif petType == "Meowl" or rarityName == "Meowl" then
 				templateName = "MeowlTemplate"
+			elseif petType == "OG Toilet" or rarityName == "OGToilet" then
+				templateName = "OGToiletTemplate"
 			elseif rarityName == "StrawberryElephant" then
 				templateName = "StrawberryElephantTemplate"
-			elseif rarityName == "OGToilet" then
-				templateName = "OGToiletTemplate"
 			end
 			
 			local dragonModel = ReplicatedStorage:FindFirstChild(templateName):Clone()
 			dragonModel.Name = "DragonModel"
 			
-			-- Apply mutation visuals if any
-			if mutation ~= "None" and applyMutationVisuals then
-				applyMutationVisuals(dragonModel, mutation)
-			end
+			local heldScaleMultiplier = (petType == "Strawberry Elephant") and 0.45 or 0.5
+			local heldScale = heldScaleMultiplier * (actualScale / 0.5)
+			scaleModel(dragonModel, heldScale)
 			
-			-- Scale held dragon model dynamically based on its growth stage (Baby base is 0.5)
-			local scales = {0.5, 0.8, 1.1, 1.4, 1.7, 2.1}
-			local targetScale = scales[stage - 1] or 0.5
-			scaleModel(dragonModel, 0.7 * (targetScale / 0.5))
-			
-			-- Set all parts unanchored for character physics attachment
 			for _, part in ipairs(dragonModel:GetDescendants()) do
 				if part:IsA("BasePart") then
 					part.Anchored = false
 					part.CanCollide = false
+					part.Massless = true
 				end
 			end
 			dragonModel.Parent = tool
 			
-			-- Weld torso of dragon model to the tool's Handle
+			if mutation and mutation ~= "None" and mutation ~= "" then
+				applyMutationVisuals(dragonModel, mutation)
+			end
+			
 			local torso = dragonModel:FindFirstChild("Torso")
 			if torso then
 				local handleWeld = Instance.new("Weld")
@@ -1984,7 +2343,6 @@ createTinyDragonTemplate()
 				handleWeld.Parent = handle
 			end
 			
-			-- Setup Rarity Visual VFX on the tool's dragon
 			local rarityData = Rarities[rarityName] or Rarities.Common
 			
 			local mouthFire = Instance.new("Fire")
@@ -2079,14 +2437,29 @@ createTinyDragonTemplate()
 				if not hum then return end
 				local isR15Char = char:FindFirstChild("UpperTorso") ~= nil
 				
-				-- Destroy default RightGrip weld
 				local rightArm = char:FindFirstChild("Right Arm") or char:FindFirstChild("RightHand")
 				if rightArm then
 					local rightGrip = rightArm:WaitForChild("RightGrip", 2)
 					if rightGrip then rightGrip:Destroy() end
 				end
 				
-				-- Weld Handle directly to Torso to hold in arms (offset slightly further out due to wings/neck)
+				local dragonScale = actualScale / 0.5
+				local yOffset, zOffset
+				
+				if dragonScale >= 3.0 then
+					yOffset = 2.2 + (dragonScale * 0.2)
+					zOffset = -0.5
+				elseif dragonScale >= 2.0 then
+					yOffset = 1.5 + (dragonScale * 0.15)
+					zOffset = -0.8
+				elseif dragonScale >= 1.5 then
+					yOffset = 1.0
+					zOffset = -1.0
+				else
+					yOffset = 0.4
+					zOffset = -1.2
+				end
+				
 				local torsoPart = char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
 				if torsoPart and handle then
 					torsoWeld = Instance.new("Weld")
@@ -2094,15 +2467,14 @@ createTinyDragonTemplate()
 					torsoWeld.Part0 = torsoPart
 					torsoWeld.Part1 = handle
 					if isR15Char then
-						torsoWeld.C0 = CFrame.new(0, 0.2, -1.2)
+						torsoWeld.C0 = CFrame.new(0, yOffset, zOffset)
 					else
-						torsoWeld.C0 = CFrame.new(0, 0.4, -1.2)
+						torsoWeld.C0 = CFrame.new(0, yOffset + 0.2, zOffset)
 					end
 					torsoWeld.C1 = CFrame.new(0, 0, 0)
 					torsoWeld.Parent = handle
 				end
 				
-				-- Setup dual-arm IK targets
 				if isR15Char then
 					local upperTorso = char:FindFirstChild("UpperTorso")
 					local leftUpperArm = char:FindFirstChild("LeftUpperArm")
@@ -2113,7 +2485,7 @@ createTinyDragonTemplate()
 					if upperTorso and leftUpperArm and leftHand and rightUpperArm and rightHand then
 						local leftTarget = Instance.new("Attachment")
 						leftTarget.Name = "DragonIKTargetLeft"
-						leftTarget.CFrame = CFrame.new(-0.45, 0.2, -1.2)
+						leftTarget.CFrame = CFrame.new(-0.45, yOffset, zOffset)
 						leftTarget.Parent = upperTorso
 						
 						local ikLeft = Instance.new("IKControl")
@@ -2128,7 +2500,7 @@ createTinyDragonTemplate()
 						
 						local rightTarget = Instance.new("Attachment")
 						rightTarget.Name = "DragonIKTargetRight"
-						rightTarget.CFrame = CFrame.new(0.45, 0.2, -1.2)
+						rightTarget.CFrame = CFrame.new(0.45, yOffset, zOffset)
 						rightTarget.Parent = upperTorso
 						
 						local ikRight = Instance.new("IKControl")
@@ -2149,7 +2521,7 @@ createTinyDragonTemplate()
 					if r6Torso and leftArm and rightArm then
 						local leftTarget = Instance.new("Attachment")
 						leftTarget.Name = "DragonIKTargetLeft"
-						leftTarget.CFrame = CFrame.new(-0.45, 0.4, -1.2)
+						leftTarget.CFrame = CFrame.new(-0.45, yOffset + 0.2, zOffset)
 						leftTarget.Parent = r6Torso
 						
 						local ikLeft = Instance.new("IKControl")
@@ -2164,7 +2536,7 @@ createTinyDragonTemplate()
 						
 						local rightTarget = Instance.new("Attachment")
 						rightTarget.Name = "DragonIKTargetRight"
-						rightTarget.CFrame = CFrame.new(0.45, 0.4, -1.2)
+						rightTarget.CFrame = CFrame.new(0.45, yOffset + 0.2, zOffset)
 						rightTarget.Parent = r6Torso
 						
 						local ikRight = Instance.new("IKControl")
@@ -2211,14 +2583,11 @@ createTinyDragonTemplate()
 			tool.Equipped:Connect(onEquipped)
 			tool.Unequipped:Connect(onUnequipped)
 			
-			-- Start local flapping loop
 			animateTinyDragon(dragonModel)
 			
-			-- Give to player backpack and equip
 			tool.Parent = player.Backpack
 			humanoid:EquipTool(tool)
 			
-			-- Play collect sound
 			local s = Instance.new("Sound")
 			s.SoundId = "rbxassetid://9120619176"
 			s.Volume = 0.5
@@ -2226,205 +2595,195 @@ createTinyDragonTemplate()
 			s:Play()
 			Debris:AddItem(s, 2)
 		end
-
-		-- ============================================
-		-- BRAINROT PARADE STREET (CENTER HIGHWAY)
-		-- ============================================
-		local paradeStreet = Instance.new("Part")
-		paradeStreet.Name = "BrainrotParadeStreet"
-		paradeStreet.Size = Vector3.new(14, 0.4, 280)
-		paradeStreet.Position = Vector3.new(0, 0.2, 0)
-		paradeStreet.Color = Color3.fromRGB(35, 35, 38) -- Dark asphalt
-		paradeStreet.Material = Enum.Material.Concrete
-		paradeStreet.Anchored = true
-		paradeStreet.CanCollide = true
-		paradeStreet.Parent = workspace
-		
-		-- Center dashed line (Yellow)
-		local centerLine = Instance.new("Part")
-		centerLine.Name = "StreetCenterLine"
-		centerLine.Size = Vector3.new(0.4, 0.05, 280)
-		centerLine.Position = Vector3.new(0, 0.425, 0)
-		centerLine.Color = Color3.fromRGB(255, 220, 50)
-		centerLine.Material = Enum.Material.SmoothPlastic
-		centerLine.Anchored = true
-		centerLine.CanCollide = false
-		centerLine.Parent = workspace
-		
-		-- Neon borders (Green)
-		local borderL = Instance.new("Part")
-		borderL.Name = "StreetBorderL"
-		borderL.Size = Vector3.new(0.4, 0.4, 280)
-		borderL.Position = Vector3.new(-7.2, 0.4, 0)
-		borderL.Color = Color3.fromRGB(50, 220, 50) -- Neon green
-		borderL.Material = Enum.Material.Neon
-		borderL.Anchored = true
-		borderL.CanCollide = true
-		borderL.Parent = workspace
-		
-		local borderR = Instance.new("Part")
-		borderR.Name = "StreetBorderR"
-		borderR.Size = Vector3.new(0.4, 0.4, 280)
-		borderR.Position = Vector3.new(7.2, 0.4, 0)
-		borderR.Color = Color3.fromRGB(50, 220, 50) -- Neon green
-		borderR.Material = Enum.Material.Neon
-		borderR.Anchored = true
-		borderR.CanCollide = true
-		borderR.Parent = workspace
-
-		-- ============================================
-		-- CONVEYOR SPAWNER & ACTIVE EGGS
-		-- ============================================
 		local activeEggsFolder = workspace:FindFirstChild("ActiveEggs") or Instance.new("Folder")
 		activeEggsFolder.Name = "ActiveEggs"
 		activeEggsFolder.Parent = workspace
 		activeEggsFolder:ClearAllChildren()
 		
-		-- Rarity distribution including new super rare events
 		local function selectRandomRarityWithEvents()
 			local randVal = math.random(1, 1000)
 			if randVal <= 2 then
-				return "OGToilet" -- 0.2%
+				return "OGToilet"
 			elseif randVal <= 12 then
-				return "StrawberryElephant" -- 1.0%
+				return "StrawberryElephant"
 			elseif randVal <= 30 then
-				return "Meowl" -- 1.8%
+				return "Meowl"
 			elseif randVal <= 60 then
-				return "Legendary" -- 3.0%
+				return "Legendary"
 			elseif randVal <= 180 then
-				return "Epic" -- 12.0%
+				return "Epic"
 			elseif randVal <= 480 then
-				return "Rare" -- 30.0%
+				return "Rare"
 			else
-				return "Common" -- 52.0%
+				return "Common"
 			end
 		end
-
-		-- Spawner thread
 		task.spawn(function()
 			local spawnZ = 140
 			local targetZ = -140
-			local walkSpeed = 10.0 -- studs per second
+			local walkSpeed = 10.0
+			
+			local function createCustomEgg(rarityName)
+				local template = ReplicatedStorage:WaitForChild("DragonEggTemplate"):Clone()
+				
+				if rarityName == "Common" then
+					return template
+				elseif rarityName == "Rare" then
+					local extraStud = Instance.new("Part")
+					extraStud.Name = "VoxelEggPart"
+					extraStud.Size = Vector3.new(0.3, 0.3, 0.3)
+					extraStud.Color = Color3.fromRGB(0, 204, 255)
+					extraStud.Material = Enum.Material.Neon
+					extraStud.Anchored = false
+					extraStud.CanCollide = false
+					extraStud.Shape = Enum.PartType.Ball
+					extraStud.Parent = template
+					local weld = Instance.new("Weld")
+					weld.Part0 = template.PrimaryPart or template:FindFirstChildWhichIsA("BasePart")
+					weld.Part1 = extraStud
+					weld.C0 = CFrame.new(0.8, 0.6, 0)
+					weld.Parent = extraStud
+					return template
+				elseif rarityName == "Epic" then
+					for _, part in ipairs(template:GetDescendants()) do
+						if part:IsA("BasePart") and part.Name == "VoxelEggPart" then
+							part.Size = part.Size * 1.15
+						end
+					end
+					return template
+				elseif rarityName == "Legendary" then
+					local crown = Instance.new("Part")
+					crown.Name = "Crown"
+					crown.Size = Vector3.new(0.8, 0.4, 0.8)
+					crown.Color = Color3.fromRGB(255, 215, 0)
+					crown.Material = Enum.Material.Neon
+					crown.Anchored = false
+					crown.CanCollide = false
+					crown.Parent = template
+					local weld = Instance.new("Weld")
+					weld.Part0 = template.PrimaryPart or template:FindFirstChildWhichIsA("BasePart")
+					weld.Part1 = crown
+					weld.C0 = CFrame.new(0, 1.2, 0)
+					weld.Parent = crown
+					return template
+				elseif rarityName == "Meowl" then
+					return ReplicatedStorage:WaitForChild("MeowlTemplate"):Clone()
+				elseif rarityName == "StrawberryElephant" then
+					return ReplicatedStorage:WaitForChild("StrawberryElephantTemplate"):Clone()
+				elseif rarityName == "OGToilet" then
+					return ReplicatedStorage:WaitForChild("OGToiletTemplate"):Clone()
+				elseif rarityName == "Divine" then
+					scaleModel(template, 1.6)
+					local halo = Instance.new("Part")
+					halo.Name = "Halo"
+					halo.Size = Vector3.new(2, 0.2, 2)
+					halo.Color = Color3.fromRGB(255, 255, 224)
+					halo.Material = Enum.Material.Neon
+					halo.Anchored = false
+					halo.CanCollide = false
+					halo.Shape = Enum.PartType.Cylinder
+					halo.Parent = template
+					local weld = Instance.new("Weld")
+					weld.Part0 = template.PrimaryPart or template:FindFirstChildWhichIsA("BasePart")
+					weld.Part1 = halo
+					weld.C0 = CFrame.new(0, 1.8, 0) * CFrame.Angles(0, 0, math.rad(90))
+					weld.Parent = halo
+					return template
+				end
+				
+				return template
+			end
 			
 			while true do
-				task.wait(3.0) -- Spawn a new walking brainrot/egg one by one every 3 seconds
+				task.wait(3.0)
 				
 				local rarityName = selectRandomRarityWithEvents()
-				local templateName = "DragonEggTemplate" -- Default voxel egg
+				local walkingNPC = createCustomEgg(rarityName)
+				walkingNPC.Name = "WalkingEgg"
 				
-				-- If it's a super rare event, we spawn the pet model itself walking down!
-				if rarityName == "Meowl" then
-					templateName = "MeowlTemplate"
-				elseif rarityName == "StrawberryElephant" then
-					templateName = "StrawberryElephantTemplate"
-				elseif rarityName == "OGToilet" then
-					templateName = "OGToiletTemplate"
+				local startCFrame = CFrame.new(0, 4.5, spawnZ)
+				if walkingNPC:IsA("Model") then
+					scaleModel(walkingNPC, 1.4)
+					for _, part in ipairs(walkingNPC:GetDescendants()) do
+						if part:IsA("BasePart") then
+							part.Anchored = true
+							part.CanCollide = false
+						end
+					end
+					walkingNPC:PivotTo(startCFrame)
+				else
+					walkingNPC.Position = Vector3.new(0, 4.5, spawnZ)
+					walkingNPC.Anchored = true
+					walkingNPC.CanCollide = false
 				end
 				
-				local template = ReplicatedStorage:FindFirstChild(templateName)
-				if template then
-					local walkingNPC = template:Clone()
-					walkingNPC.Name = "WalkingEgg"
-					
-					local startCFrame = CFrame.new(0, 4.5, spawnZ)
-					if walkingNPC:IsA("Model") then
-						scaleModel(walkingNPC, 1.4) -- Make them 40% bigger!
-						for _, part in ipairs(walkingNPC:GetDescendants()) do
-							if part:IsA("BasePart") then
-								part.Anchored = true
-								part.CanCollide = false
-							end
-						end
-						walkingNPC:PivotTo(startCFrame)
-					else
-						walkingNPC.Position = Vector3.new(0, 4.5, spawnZ)
-						walkingNPC.Anchored = true
-						walkingNPC.CanCollide = false
+				walkingNPC.Parent = activeEggsFolder
+				
+				walkingNPC:SetAttribute("Rarity", rarityName)
+				applyEggRarityVisuals(walkingNPC, rarityName)
+				
+				if rarityName == "Meowl" or rarityName == "StrawberryElephant" or rarityName == "OGToilet" then
+					local showRareSpawnObj = ReplicatedStorage:FindFirstChild("ShowRareSpawnNotification")
+					if showRareSpawnObj then
+						showRareSpawnObj:FireAllClients(rarityName)
 					end
-					
-					walkingNPC.Parent = activeEggsFolder
-					
-					walkingNPC:SetAttribute("Rarity", rarityName)
-					applyEggRarityVisuals(walkingNPC, rarityName)
-					
-					-- Alert all clients of a super rare event pet spawning
-					if rarityName == "Meowl" or rarityName == "StrawberryElephant" or rarityName == "OGToilet" then
-						local showRareSpawnObj = ReplicatedStorage:FindFirstChild("ShowRareSpawnNotification")
-						if showRareSpawnObj then
-							showRareSpawnObj:FireAllClients(rarityName)
-						end
-					end
-					
-					-- Custom E prompt to steal the waddling character/egg
-					local prompt = Instance.new("ProximityPrompt")
-					prompt.Name = "EggPickupPrompt"
-					if rarityName == "Meowl" or rarityName == "StrawberryElephant" or rarityName == "OGToilet" then
-						prompt.ActionText = "STEAL " .. string.upper(rarityName) .. "!"
-					else
-						prompt.ActionText = "Steal " .. rarityName .. " Seed"
-					end
-					prompt.ObjectText = "Parade Lane"
-					prompt.KeyboardKeyCode = Enum.KeyCode.E
-					prompt.HoldDuration = 0.4
-					prompt.MaxActivationDistance = 12
-					prompt.RequiresLineOfSight = false
-					prompt.Style = Enum.ProximityPromptStyle.Custom
-					prompt.Parent = walkingNPC:IsA("Model") and walkingNPC.PrimaryPart or walkingNPC
-					
-					-- Steal prompt callback
-					prompt.Triggered:Connect(function(player)
-						local char = player.Character
-						if not char then return end
-						
-						walkingNPC:Destroy()
-						pickUpEgg(player, rarityName)
-					end)
-					
-					-- Waddle/glide down the path Z-axis
-					task.spawn(function()
-						local currentZ = spawnZ
-						local elapsed = 0
-						
-						-- Calculate movement properties based on rarity (waddling speed & zig-zag trajectory)
-						local speed = walkSpeed -- All walk at the exact same speed to preserve 3s spacing!
-						local zigZagAmp = 1.0
-						local zigZagFreq = 3.5
-						
-						while walkingNPC and walkingNPC.Parent do
-							task.wait(0.03)
-							elapsed = elapsed + 0.03
-							currentZ = spawnZ - (speed * elapsed)
-							
-							if currentZ <= targetZ then
-								walkingNPC:Destroy()
-								break
-							end
-							
-							-- Side-to-side zig-zag offset calculation
-							local offsetX = 0
-							if zigZagAmp > 0 then
-								offsetX = math.sin(elapsed * zigZagFreq) * zigZagAmp
-							end
-							
-							-- Bobbing & waddling physics animation
-							local bobY = math.abs(math.sin(elapsed * 7)) * 0.15
-							local wobbleRoll = math.sin(elapsed * 8) * 8
-							local finalCFrame = CFrame.new(offsetX, 4.5 + bobY, currentZ) * CFrame.Angles(0, 0, math.rad(wobbleRoll))
-							
-							if walkingNPC:IsA("Model") then
-								walkingNPC:PivotTo(finalCFrame)
-							else
-								walkingNPC.CFrame = finalCFrame
-							end
-						end
-					end)
 				end
+				
+				local prompt = Instance.new("ProximityPrompt")
+				prompt.Name = "EggPickupPrompt"
+				if rarityName == "Meowl" or rarityName == "StrawberryElephant" or rarityName == "OGToilet" then
+					prompt.ActionText = "STEAL " .. string.upper(rarityName) .. "!"
+				else
+					prompt.ActionText = "Steal " .. rarityName .. " Seed"
+				end
+				prompt.ObjectText = "Parade Lane"
+				prompt.KeyboardKeyCode = Enum.KeyCode.E
+				prompt.HoldDuration = 0.4
+				prompt.MaxActivationDistance = 12
+				prompt.RequiresLineOfSight = false
+				prompt.Style = Enum.ProximityPromptStyle.Custom
+				prompt.Parent = walkingNPC:IsA("Model") and walkingNPC.PrimaryPart or walkingNPC
+				
+				prompt.Triggered:Connect(function(player)
+					local char = player.Character
+					if not char then return end
+					
+					walkingNPC:Destroy()
+					pickUpEgg(player, rarityName)
+				end)
+				
+				task.spawn(function()
+					local currentZ = spawnZ
+					local elapsed = 0
+					local speed = walkSpeed
+					local zigZagAmp = 1.0
+					local zigZagFreq = 3.5
+					
+					while walkingNPC and walkingNPC.Parent do
+						task.wait(0.03)
+						elapsed = elapsed + 0.03
+						currentZ = spawnZ - (speed * elapsed)
+						
+						if currentZ <= targetZ then
+							walkingNPC:Destroy()
+							break
+						end
+						
+						local offsetX = math.sin(elapsed * zigZagFreq) * zigZagAmp
+						
+						local bobY = math.abs(math.sin(elapsed * 7)) * 0.15
+						local wobbleRoll = math.sin(elapsed * 8) * 8
+						local finalCFrame = CFrame.new(offsetX, 4.5 + bobY, currentZ) * CFrame.Angles(0, 0, math.rad(wobbleRoll))
+						
+						if walkingNPC:IsA("Model") then
+							walkingNPC:PivotTo(finalCFrame)
+						else
+							walkingNPC.CFrame = finalCFrame
+						end
+					end
+				end)
 			end
 		end)
-
-		-- ============================================
-		-- GARDEN AREA & SOIL PLOTS
-		-- ============================================
 		local gardenArea = workspace:FindFirstChild("GardenArea") or Instance.new("Folder")
 		gardenArea.Name = "GardenArea"
 		gardenArea.Parent = workspace
@@ -2432,20 +2791,15 @@ createTinyDragonTemplate()
 		
 		setupLighting()
 		local plotPositions = buildGarden()
-		
-		-- Clean up old EggTestBlock pedestal from previous step
+				
 		local oldPedestal = workspace:FindFirstChild("EggTestBlock")
 		if oldPedestal then oldPedestal:Destroy() end
 		
-		-- ============================================
-		-- PHYSICAL EGG SHOP SETUP
-		-- ============================================
 		local eggShopModel = workspace:FindFirstChild("EggShop")
 		if eggShopModel then eggShopModel:Destroy() end
 		eggShopModel = Instance.new("Model")
 		eggShopModel.Name = "EggShop"
 		eggShopModel.Parent = workspace
-
 		local function createPedestal(name, pos, rarityName, cost, reqRebirth)
 			local pedestal = Instance.new("Part")
 			pedestal.Name = name .. "Pedestal"
@@ -2455,8 +2809,6 @@ createTinyDragonTemplate()
 			pedestal.Material = Enum.Material.SmoothPlastic
 			pedestal.Color = Color3.fromRGB(30, 30, 35)
 			pedestal.Parent = eggShopModel
-
-			-- Neon glow ring on top
 			local glow = Instance.new("Part")
 			glow.Name = "Glow"
 			glow.Size = Vector3.new(4.1, 0.4, 4.1)
@@ -2466,15 +2818,11 @@ createTinyDragonTemplate()
 			local rarityData = Rarities[rarityName] or Rarities.Common
 			glow.Color = rarityData.Color
 			glow.Parent = eggShopModel
-
-			-- Selection Box highlighting
 			local sb = Instance.new("SelectionBox")
 			sb.Color3 = rarityData.Color
-			sb.Thickness = 0.03
+			sb.LineThickness = 0.03
 			sb.Adornee = pedestal
 			sb.Parent = pedestal
-
-			-- Float a physical egg model on top
 			local eggModel = ReplicatedStorage:WaitForChild("DragonEggTemplate"):Clone()
 			eggModel.Name = "FloatingEgg"
 			scaleModel(eggModel, 0.8)
@@ -2486,8 +2834,6 @@ createTinyDragonTemplate()
 			end
 			eggModel.Parent = eggShopModel
 			applyEggRarityVisuals(eggModel, rarityName)
-
-			-- Animate the egg (rotate and bob up and down)
 			task.spawn(function()
 				local angle = 0
 				while true do
@@ -2500,8 +2846,6 @@ createTinyDragonTemplate()
 					task.wait(0.03)
 				end
 			end)
-
-			-- Interaction Prompt
 			local prompt = Instance.new("ProximityPrompt")
 			prompt.Name = "BuyPrompt"
 			prompt.KeyboardKeyCode = Enum.KeyCode.E
@@ -2510,7 +2854,6 @@ createTinyDragonTemplate()
 			prompt.RequiresLineOfSight = false
 			prompt.Style = Enum.ProximityPromptStyle.Custom
 			prompt.Parent = pedestal
-
 			if cost == 0 then
 				prompt.ActionText = "Get Free"
 				prompt.ObjectText = "Common Egg"
@@ -2519,40 +2862,35 @@ createTinyDragonTemplate()
 				prompt.ActionText = "Buy for " .. cost .. " 🧠" .. rebirthStr
 				prompt.ObjectText = rarityData.Name
 			end
-
 			prompt.Triggered:Connect(function(player)
 				local leaderstats = player:FindFirstChild("leaderstats")
 				if not leaderstats then return end
 				local brainrot = leaderstats:FindFirstChild("Brainrot")
 				local rebirths = leaderstats:FindFirstChild("Rebirths")
 				if not brainrot then return end
-
 				if reqRebirth > 0 and (not rebirths or rebirths.Value < reqRebirth) then
 					local s = Instance.new("Sound")
-					s.SoundId = "rbxassetid://9114225338" -- deny sound
+					s.SoundId = "rbxassetid://9114225338"
 					s.Volume = 0.8
 					s.Parent = player.Character or workspace
 					s:Play()
 					Debris:AddItem(s, 2)
 					return
 				end
-
 				if brainrot.Value >= cost then
 					if cost > 0 then
 						brainrot.Value = brainrot.Value - cost
 					end
-
 					local s = Instance.new("Sound")
-					s.SoundId = "rbxassetid://9120619176" -- buy sound
+					s.SoundId = "rbxassetid://9120619176"
 					s.Volume = 0.8
 					s.Parent = player.Character or workspace
 					s:Play()
 					Debris:AddItem(s, 2)
-
 					pickUpEgg(player, rarityName)
 				else
 					local s = Instance.new("Sound")
-					s.SoundId = "rbxassetid://9114225338" -- deny sound
+					s.SoundId = "rbxassetid://9114225338"
 					s.Volume = 0.8
 					s.Parent = player.Character or workspace
 					s:Play()
@@ -2560,14 +2898,10 @@ createTinyDragonTemplate()
 				end
 			end)
 		end
-
 		createPedestal("Common", Vector3.new(-15, 1.25, -50), "Common", 0, 0)
 		createPedestal("Rare", Vector3.new(-15, 1.25, -40), "Rare", 2000, 0)
 		createPedestal("Divine", Vector3.new(-15, 1.25, -30), "Divine", 15000, 1)
 		
-		-- ----------------------------------------------------
-		-- HELPER FUNCTIONS FOR GROWING, MUTATIONS & PLOTS
-		-- ----------------------------------------------------
 		local function spawnFloatingMoney(parentPart, amount)
 			local bb = Instance.new("BillboardGui")
 			bb.Size = UDim2.new(0, 100, 0, 30)
@@ -2579,7 +2913,7 @@ createTinyDragonTemplate()
 			label.Size = UDim2.new(1, 0, 1, 0)
 			label.BackgroundTransparency = 1
 			label.Text = "+ " .. amount .. " 🧠"
-			label.TextColor3 = Color3.fromRGB(124, 252, 0) -- Neon Lime Green
+			label.TextColor3 = Color3.fromRGB(124, 252, 0)
 			label.Font = Enum.Font.GothamBold
 			label.TextSize = 14
 			label.Parent = bb
@@ -2598,95 +2932,6 @@ createTinyDragonTemplate()
 			end)
 		end
 		
-		local function applyMutationVisuals(pet, mutation)
-			for _, part in ipairs(pet:GetDescendants()) do
-				if part:IsA("BasePart") and part.Name ~= "LeftWingJoint" and part.Name ~= "RightWingJoint" then
-					if mutation == "Golden" then
-						part.Color = Color3.fromRGB(255, 215, 0)
-						part.Material = Enum.Material.Glass
-					elseif mutation == "Galaxy" then
-						part.Color = Color3.fromRGB(30, 10, 60)
-						part.Material = Enum.Material.Neon
-					elseif mutation == "Corrupted" then
-						part.Color = Color3.fromRGB(15, 15, 15)
-						part.Material = Enum.Material.SmoothPlastic
-					elseif mutation == "Toxic" then
-						part.Color = Color3.fromRGB(50, 255, 50)
-						part.Material = Enum.Material.Neon
-					elseif mutation == "Divine" then
-						part.Color = Color3.fromRGB(230, 245, 255)
-						part.Material = Enum.Material.Neon
-					elseif mutation == "Brain-Melted" then
-						part.Color = Color3.fromRGB(255, 20, 147)
-						part.Material = Enum.Material.Neon
-					end
-				end
-			end
-			
-			local torso = pet:FindFirstChild("Torso") or pet.PrimaryPart
-			if not torso then return end
-			
-			if mutation == "Golden" then
-				local p = Instance.new("Sparkles")
-				p.SparkleColor = Color3.fromRGB(255, 215, 0)
-				p.Parent = torso
-			elseif mutation == "Rainbow" then
-				task.spawn(function()
-					local hue = 0
-					while pet and pet.Parent do
-						hue = (hue + 0.02) % 1.0
-						local col = Color3.fromHSV(hue, 0.8, 1)
-						for _, part in ipairs(pet:GetDescendants()) do
-							if part:IsA("BasePart") and part.Name ~= "LeftWingJoint" and part.Name ~= "RightWingJoint" then
-								part.Color = col
-							end
-						end
-						task.wait(0.1)
-					end
-				end)
-				local p = Instance.new("Sparkles")
-				p.SparkleColor = Color3.fromRGB(255, 100, 255)
-				p.Parent = torso
-			elseif mutation == "Galaxy" then
-				local p = Instance.new("ParticleEmitter")
-				p.Texture = "rbxassetid://244222079"
-				p.Color = ColorSequence.new(Color3.fromRGB(150, 50, 250))
-				p.Size = NumberSequence.new(0.2, 0.8)
-				p.Rate = 25
-				p.Lifetime = NumberRange.new(0.8, 1.5)
-				p.Speed = NumberRange.new(1, 3)
-				p.Parent = torso
-			elseif mutation == "Corrupted" then
-				local f = Instance.new("Fire")
-				f.Color = Color3.fromRGB(255, 0, 0)
-				f.SecondaryColor = Color3.fromRGB(0, 0, 0)
-				f.Size = 4
-				f.Parent = torso
-			elseif mutation == "Toxic" then
-				local p = Instance.new("ParticleEmitter")
-				p.Texture = "rbxassetid://244222079"
-				p.Color = ColorSequence.new(Color3.fromRGB(50, 255, 50))
-				p.Size = NumberSequence.new(0.3, 0.9)
-				p.Rate = 20
-				p.Speed = NumberRange.new(2, 4)
-				p.Parent = torso
-			elseif mutation == "Divine" then
-				local p = Instance.new("Sparkles")
-				p.SparkleColor = Color3.fromRGB(255, 255, 255)
-				p.Parent = torso
-				local light = Instance.new("PointLight")
-				light.Color = Color3.fromRGB(255, 255, 230)
-				light.Range = 15
-				light.Brightness = 3
-				light.Parent = torso
-			elseif mutation == "Brain-Melted" then
-				local f = Instance.new("Fire")
-				f.Color = Color3.fromRGB(255, 20, 147)
-				f.SecondaryColor = Color3.fromRGB(255, 255, 255)
-				f.Size = 3
-				f.Parent = torso
-			end
-		end
 		
 		local function triggerMutation(pet, owner)
 			local activeWeather = workspace:GetAttribute("ActiveWeather") or "Sunny"
@@ -2714,7 +2959,6 @@ createTinyDragonTemplate()
 			elseif activeWeather == "CosmicEvent" then
 				weights.Galaxy = weights.Galaxy * 3
 			end
-
 			local activeEvent = workspace:GetAttribute("ActiveEvent") or "Clear Skies"
 			if activeEvent == "Lucky Mutation Boost" then
 				weights.Galaxy = weights.Galaxy * 2
@@ -2723,7 +2967,6 @@ createTinyDragonTemplate()
 				weights.Divine = weights.Divine * 2.5
 				weights.BrainMelted = weights.BrainMelted * 3
 			end
-
 			local totalWeight = 0
 			for _, w in pairs(weights) do
 				totalWeight = totalWeight + w
@@ -2797,7 +3040,6 @@ createTinyDragonTemplate()
 			
 			petBlock.Parent = plot
 			
-			-- Scale based on stage
 			local scales = {0.5, 0.8, 1.1, 1.4, 1.7, 2.1}
 			local targetScale = scales[stage - 1] or 0.5
 			scaleModel(petBlock, targetScale)
@@ -2810,17 +3052,27 @@ createTinyDragonTemplate()
 			petBlock:SetAttribute("Mutation", mutation)
 			petBlock:SetAttribute("CurrentScale", targetScale)
 			
+			local petType = "Tiny Dragon"
+			if templateName == "StrawberryElephantTemplate" then
+				petType = "Strawberry Elephant"
+			elseif templateName == "MeowlTemplate" then
+				petType = "Meowl"
+			elseif templateName == "OGToiletTemplate" then
+				petType = "OG Toilet"
+			end
+			petBlock:SetAttribute("PetType", petType)
+			
 			local plantPos = plot.Position + Vector3.new(0, 2.0, 0)
 			petBlock:PivotTo(CFrame.new(plantPos))
 			
 			animateTinyDragon(petBlock)
 			
-			-- Apply mutation visuals if max stage
+			addPetNameBillboard(petBlock, petType, rarityName)
+			
 			if mutation ~= "None" then
 				applyMutationVisuals(petBlock, mutation)
 			end
 			
-			-- Float & Spin loop
 			task.spawn(function()
 				local elapsed = 0
 				local spinSpeed = 45
@@ -2837,7 +3089,6 @@ createTinyDragonTemplate()
 				end
 			end)
 			
-			-- Feed Prompt
 			local feedPrompt = Instance.new("ProximityPrompt")
 			feedPrompt.Name = "FeedPrompt"
 			local feedCost = math.floor(15 * stage * rarityData.Multiplier)
@@ -2894,11 +3145,10 @@ createTinyDragonTemplate()
 				end
 			end)
 			
-			-- Collect/Store Prompt
 			local collectPrompt = Instance.new("ProximityPrompt")
 			collectPrompt.Name = "CollectDragonPrompt"
 			collectPrompt.ActionText = "Store Pet"
-			collectPrompt.ObjectText = rarityName .. " Tiny Dragon"
+			collectPrompt.ObjectText = rarityName .. " " .. petType
 			collectPrompt.KeyboardKeyCode = Enum.KeyCode.F
 			collectPrompt.HoldDuration = 1.0
 			collectPrompt.MaxActivationDistance = 12
@@ -2908,11 +3158,13 @@ createTinyDragonTemplate()
 			
 			collectPrompt.Triggered:Connect(function(collectPlayer)
 				if collectPlayer.Name ~= player.Name then return end
-				local curStage = petBlock:GetAttribute("Stage") or 2
-				local curGrowth = petBlock:GetAttribute("Growth") or 0
-				local curMutation = petBlock:GetAttribute("Mutation") or "None"
+				local curStage = petBlock:GetAttribute("Stage") or stage
+				local curGrowth = petBlock:GetAttribute("Growth") or growth
+				local curMutation = petBlock:GetAttribute("Mutation") or mutation
+				local curScale = petBlock:GetAttribute("CurrentScale") or (scales[stage - 1] or 0.5)
+				local curPetType = petBlock:GetAttribute("PetType") or "Tiny Dragon"
 				
-				giveTinyDragonTool(collectPlayer, rarityName, curStage, curGrowth, curMutation)
+				giveTinyDragonTool(collectPlayer, rarityName, curStage, curGrowth, curMutation, curScale, curPetType)
 				if petBlock and petBlock.Parent then
 					petBlock:Destroy()
 				end
@@ -2936,189 +3188,28 @@ createTinyDragonTemplate()
 			
 			local ownerName = gardenModel and gardenModel:GetAttribute("Owner")
 			if not ownerName then
-				-- No owner yet: still enable prompt so player can plant & auto-claim
-				local hasPlanted = plot:GetAttribute("Planted") or false
-				if placePrompt then placePrompt.Enabled = not hasPlanted end
+				if placePrompt then placePrompt.Enabled = true end
 				if selectBox then selectBox.Color3 = Color3.fromRGB(100, 100, 100) end
-				local oldUnlock = plot:FindFirstChild("UnlockPlotPrompt")
-				if oldUnlock then oldUnlock:Destroy() end
 				return
 			end
 			
-			local ownerPlayer = game.Players:FindFirstChild(ownerName)
-			local isUnlocked = (p == 1) or (ownerPlayer and ownerPlayer:GetAttribute("PlotUnlocked_" .. p) == true)
-			
-			if isUnlocked then
-				if selectBox then selectBox.Color3 = Color3.fromRGB(255, 215, 0) end -- Gold
-				local oldUnlock = plot:FindFirstChild("UnlockPlotPrompt")
-				if oldUnlock then oldUnlock:Destroy() end
-				
-				local hasPlanted = plot:GetAttribute("Planted") or false
-				if placePrompt then placePrompt.Enabled = not hasPlanted end
-				return -- early out so we don't hit the unclaimed disable below
-			else
-				if selectBox then selectBox.Color3 = Color3.fromRGB(220, 50, 50) end -- Red
-				if placePrompt then placePrompt.Enabled = false end
-				
-				local oldUnlock = plot:FindFirstChild("UnlockPlotPrompt")
-				if not oldUnlock then
-					local unlockPrompt = Instance.new("ProximityPrompt")
-					unlockPrompt.Name = "UnlockPlotPrompt"
-					local price = (p == 2 and 500) or (p == 3 and 3000) or 15000
-					unlockPrompt.ActionText = "Unlock Plot"
-					unlockPrompt.ObjectText = "Plot " .. p .. " (Cost: " .. price .. " Brainrot)"
-					unlockPrompt.KeyboardKeyCode = Enum.KeyCode.E
-					unlockPrompt.HoldDuration = 1.0
-					unlockPrompt.MaxActivationDistance = 10
-					unlockPrompt.RequiresLineOfSight = false
-					unlockPrompt.Style = Enum.ProximityPromptStyle.Custom
-					unlockPrompt.Parent = plot
-					
-					unlockPrompt.Triggered:Connect(function(unlockingPlayer)
-						if unlockingPlayer.Name ~= ownerName then return end
-						local stats = unlockingPlayer:FindFirstChild("leaderstats")
-						local brainrot = stats and stats:FindFirstChild("Brainrot")
-						if brainrot and brainrot.Value >= price then
-							brainrot.Value = brainrot.Value - price
-							unlockingPlayer:SetAttribute("PlotUnlocked_" .. p, true)
-							
-							local s = Instance.new("Sound")
-							s.SoundId = "rbxassetid://9120619176"
-							s.Volume = 0.8
-							s.Parent = plot
-							s:Play()
-							Debris:AddItem(s, 2)
-							
-							for p2 = 1, 4 do
-								local pIndex = (g - 1) * 4 + p2
-								local pl = gardenArea:FindFirstChild("SoilPlot_" .. pIndex)
-								if pl then refreshPlotState(pl, unlockingPlayer) end
-							end
-						end
-					end)
-				end
-			end
-		end
-
-		-- Create Garden Claim Signs
-		local gardenOffsets = {
-			Vector3.new(-65, 0, -90),
-			Vector3.new(-65, 0, 0),
-			Vector3.new(-65, 0, 90),
-			Vector3.new(65, 0, -90),
-			Vector3.new(65, 0, 0),
-			Vector3.new(65, 0, 90)
-		}
-		
-		for g = 1, 6 do
-			local center = gardenOffsets[g]
-			local isLeftRow = (center.X < 0)
-			
-			local sign = Instance.new("Part")
-			sign.Name = "ClaimSign_" .. g
-			sign.Size = Vector3.new(1.2, 4.0, 1.2)
-			sign.Position = center + Vector3.new(isLeftRow and 22 or -22, 2.0, 0)
-			sign.Color = Color3.fromRGB(115, 80, 55)
-			sign.Material = Enum.Material.Wood
-			sign.Anchored = true
-			sign.CanCollide = true
-			sign.Parent = workspace:FindFirstChild("PremiumGarden") or workspace
-			
-			local board = Instance.new("Part")
-			board.Name = "ClaimBoard_" .. g
-			board.Size = Vector3.new(4.5, 2.0, 0.3)
-			board.Position = sign.Position + Vector3.new(0, 2.2, 0)
-			board.Color = Color3.fromRGB(150, 100, 70)
-			board.Material = Enum.Material.Wood
-			board.Anchored = true
-			board.Parent = sign
-			
-			local bb = Instance.new("BillboardGui")
-			bb.Size = UDim2.new(0, 180, 0, 45)
-			bb.AlwaysOnTop = true
-			bb.StudsOffset = Vector3.new(0, 1.5, 0)
-			bb.Parent = board
-			
-			local textLabel = Instance.new("TextLabel")
-			textLabel.Size = UDim2.new(1, 0, 1, 0)
-			textLabel.BackgroundTransparency = 1
-			textLabel.Text = "CLAIM GARDEN " .. g .. "\n(Free)"
-			textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-			textLabel.Font = Enum.Font.GothamBold
-			textLabel.TextSize = 14
-			textLabel.Parent = bb
-			
-			local claimPrompt = Instance.new("ProximityPrompt")
-			claimPrompt.Name = "ClaimGardenPrompt"
-			claimPrompt.ActionText = "Claim Garden"
-			claimPrompt.ObjectText = "Garden " .. g
-			claimPrompt.KeyboardKeyCode = Enum.KeyCode.E
-			claimPrompt.HoldDuration = 0.5
-			claimPrompt.MaxActivationDistance = 12
-			claimPrompt.RequiresLineOfSight = false
-			claimPrompt.Style = Enum.ProximityPromptStyle.Custom
-			claimPrompt.Parent = board
-			
-			claimPrompt.Triggered:Connect(function(player)
-				local ownsGarden = false
-				for otherG = 1, 6 do
-					local otherGarden = workspace:FindFirstChild("PremiumGarden") and workspace.PremiumGarden:FindFirstChild("GardenPlot_" .. otherG)
-					if otherGarden and otherGarden:GetAttribute("Owner") == player.Name then
-						ownsGarden = true
-						break
-					end
-				end
-				
-				if ownsGarden then return end
-				
-				local gardenModel = workspace:FindFirstChild("PremiumGarden") and workspace.PremiumGarden:FindFirstChild("GardenPlot_" .. g)
-				if gardenModel then
-					gardenModel:SetAttribute("Owner", player.Name)
-					claimPrompt.Enabled = false
-					textLabel.Text = player.Name .. "'s Garden"
-					
-					for p = 1, 4 do
-						local pIndex = (g - 1) * 4 + p
-						local pl = gardenArea:FindFirstChild("SoilPlot_" .. pIndex)
-						if pl then refreshPlotState(pl, player) end
-					end
-					
-					-- Restoring pets from saved data
-					task.spawn(function()
-						local rawPlaced = player:GetAttribute("SavedPlacedPetsData")
-						if rawPlaced and rawPlaced ~= "" and rawPlaced ~= "[]" then
-							local success, placedPets = pcall(function()
-								return game:GetService("HttpService"):JSONDecode(rawPlaced)
-							end)
-							if success and placedPets then
-								for _, petData in ipairs(placedPets) do
-									local pNum = petData.PlotNum
-									local plotIndex = (g - 1) * 4 + pNum
-									local pl = gardenArea:FindFirstChild("SoilPlot_" .. plotIndex)
-									if pl then
-										restorePetToPlot(pl, player, petData.Rarity, petData.Stage, petData.Growth, petData.Mutation)
-										refreshPlotState(pl, player)
-									end
-								end
-							end
-						end
-					end)
-				end
-			end)
+			if selectBox then selectBox.Color3 = Color3.fromRGB(255, 215, 0) end
+			if placePrompt then placePrompt.Enabled = true end
 		end
 		
-		-- Setup plot parts
-		for plotIndex, pos in ipairs(plotPositions) do
+						for plotIndex, pos in ipairs(plotPositions) do
 			local plot = Instance.new("Part")
 			plot.Name = "SoilPlot_" .. plotIndex
 			plot.Size = Vector3.new(19.2, 0.5, 14.8)
-			plot.Position = pos + Vector3.new(0, 0.6, 0) -- raised above baseplate
+			plot.Position = pos + Vector3.new(0, 0.6, 0)
 			plot.Anchored = true
-			plot.Color = Color3.fromRGB(115, 80, 55)
-			applyLegacyStuds(plot)
+			plot.Color = Color3.fromRGB(101, 68, 42)
+			plot.Material = Enum.Material.SmoothPlastic
+			plot.TopSurface = Enum.SurfaceType.Smooth
+			plot.BottomSurface = Enum.SurfaceType.Smooth
 			
 			local selectBox = Instance.new("SelectionBox")
-			selectBox.Color3 = Color3.fromRGB(100, 100, 100) -- Unclaimed grey
+			selectBox.Color3 = Color3.fromRGB(100, 100, 100)
 			selectBox.Adornee = plot
 			selectBox.Parent = plot
 			
@@ -3137,18 +3228,22 @@ createTinyDragonTemplate()
 			placePrompt.MaxActivationDistance = 15
 			placePrompt.RequiresLineOfSight = false
 			placePrompt.Enabled = true
-			placePrompt.Style = Enum.ProximityPromptStyle.Default -- USE DEFAULT so Roblox shows built-in UI (testing)
+			placePrompt.Style = Enum.ProximityPromptStyle.Custom
 			placePrompt.Parent = plot
 			
 			placePrompt.Triggered:Connect(function(player)
-				placePrompt.Enabled = false
 				local character = player.Character
 				if not character then 
-					placePrompt.Enabled = true
 					return 
 				end
 				
-				-- Auto-claim this garden for the player if they don't own one yet
+				local eggTool = character:FindFirstChild("DragonEgg")
+				local dragonTool = character:FindFirstChild("TinyDragon")
+				
+				if not eggTool and not dragonTool then
+					return
+				end
+				
 				local ownsGarden = false
 				for otherG = 1, 6 do
 					local otherGarden = workspace:FindFirstChild("PremiumGarden") and workspace.PremiumGarden:FindFirstChild("GardenPlot_" .. otherG)
@@ -3158,18 +3253,16 @@ createTinyDragonTemplate()
 					end
 				end
 				if not ownsGarden then
-					-- Find which garden this plot belongs to and claim it
 					local pIdx = tonumber(plot.Name:match("SoilPlot_(%d+)")) or 1
 					local gIdx = math.floor((pIdx - 1) / 4) + 1
 					local gardenModel = workspace:FindFirstChild("PremiumGarden") and workspace.PremiumGarden:FindFirstChild("GardenPlot_" .. gIdx)
 					if gardenModel then
 						gardenModel:SetAttribute("Owner", player.Name)
-						print("[Server] Auto-claimed GardenPlot_" .. gIdx .. " for " .. player.Name)
 					end
 				end
 				
-				local eggTool = character:FindFirstChild("DragonEgg") or player.Backpack:FindFirstChild("DragonEgg")
-				local dragonTool = character:FindFirstChild("TinyDragon") or player.Backpack:FindFirstChild("TinyDragon")
+				eggTool = character:FindFirstChild("DragonEgg")
+				dragonTool = character:FindFirstChild("TinyDragon")
 				
 				if eggTool then
 					local rarityName = eggTool:GetAttribute("Rarity") or "Common"
@@ -3245,7 +3338,6 @@ createTinyDragonTemplate()
 					s:Play()
 					Debris:AddItem(s, 2)
 					
-					plot:SetAttribute("Planted", true)
 					refreshPlotState(plot, player)
 					
 				elseif dragonTool then
@@ -3253,6 +3345,8 @@ createTinyDragonTemplate()
 					local stage = dragonTool:GetAttribute("Stage") or 2
 					local growth = dragonTool:GetAttribute("Growth") or 0
 					local mutation = dragonTool:GetAttribute("Mutation") or "None"
+					local savedScale = dragonTool:GetAttribute("SavedScale")
+					local petType = dragonTool:GetAttribute("PetType") or "Tiny Dragon"
 					
 					cleanupCharacterWeldsAndIK(character)
 					dragonTool:Destroy()
@@ -3269,12 +3363,14 @@ createTinyDragonTemplate()
 					end
 					
 					local templateName = "TinyDragonTemplate"
-					if rarityName == "Meowl" then
+					if petType == "Strawberry Elephant" then
+						templateName = "StrawberryElephantTemplate"
+					elseif petType == "Meowl" or rarityName == "Meowl" then
 						templateName = "MeowlTemplate"
+					elseif petType == "OG Toilet" or rarityName == "OGToilet" then
+						templateName = "OGToiletTemplate"
 					elseif rarityName == "StrawberryElephant" then
 						templateName = "StrawberryElephantTemplate"
-					elseif rarityName == "OGToilet" then
-						templateName = "OGToiletTemplate"
 					end
 					
 					local petBlock = ReplicatedStorage:FindFirstChild(templateName):Clone()
@@ -3286,9 +3382,13 @@ createTinyDragonTemplate()
 					
 					petBlock.Parent = plot
 					
-					-- Scale based on stage
-					local scales = {0.5, 0.8, 1.1, 1.4, 1.7, 2.1}
-					local targetScale = scales[stage - 1] or 0.5
+					local targetScale
+					if savedScale then
+						targetScale = savedScale
+					else
+						local scales = {0.5, 0.8, 1.1, 1.4, 1.7, 2.1}
+						targetScale = scales[stage - 1] or 0.5
+					end
 					scaleModel(petBlock, targetScale)
 					
 					petBlock:SetAttribute("IsBrainrotPet", true)
@@ -3298,6 +3398,7 @@ createTinyDragonTemplate()
 					petBlock:SetAttribute("Growth", growth)
 					petBlock:SetAttribute("Mutation", mutation)
 					petBlock:SetAttribute("CurrentScale", targetScale)
+					petBlock:SetAttribute("PetType", petType)
 					
 					petBlock:PivotTo(CFrame.new(plantPos))
 					
@@ -3311,7 +3412,8 @@ createTinyDragonTemplate()
 					
 					animateTinyDragon(petBlock)
 					
-					-- Apply mutation visuals if any
+					addPetNameBillboard(petBlock, petType, rarityName)
+					
 					if mutation ~= "None" and applyMutationVisuals then
 						applyMutationVisuals(petBlock, mutation)
 					end
@@ -3390,7 +3492,7 @@ createTinyDragonTemplate()
 					local collectPrompt = Instance.new("ProximityPrompt")
 					collectPrompt.Name = "CollectDragonPrompt"
 					collectPrompt.ActionText = "Store Pet"
-					collectPrompt.ObjectText = rarityName .. " Tiny Dragon"
+					collectPrompt.ObjectText = rarityName .. " " .. petType
 					collectPrompt.KeyboardKeyCode = Enum.KeyCode.F
 					collectPrompt.HoldDuration = 1.0
 					collectPrompt.MaxActivationDistance = 12
@@ -3403,8 +3505,11 @@ createTinyDragonTemplate()
 						local curStage = petBlock:GetAttribute("Stage") or 2
 						local curGrowth = petBlock:GetAttribute("Growth") or 0
 						local curMutation = petBlock:GetAttribute("Mutation") or "None"
+						local curScale = petBlock:GetAttribute("CurrentScale") or targetScale
+						local curPetType = petBlock:GetAttribute("PetType") or "Tiny Dragon"
 						
-						giveTinyDragonTool(collectPlayer, rarityName, curStage, curGrowth, curMutation)
+						giveTinyDragonTool(collectPlayer, rarityName, curStage, curGrowth, curMutation, curScale, curPetType)
+						
 						if petBlock and petBlock.Parent then
 							petBlock:Destroy()
 						end
@@ -3426,9 +3531,6 @@ createTinyDragonTemplate()
 			end)
 		end
 		
-		-- ============================================
-		-- UPGRADE REQUEST
-		-- ============================================
 		upgradeRequest.OnServerEvent:Connect(function(player, upgradeType)
 			local leaderstats = player:FindFirstChild("leaderstats")
 			if not leaderstats then return end
@@ -3440,23 +3542,17 @@ createTinyDragonTemplate()
 				if brainrot.Value >= 100 then
 					brainrot.Value = brainrot.Value - 100
 					player:SetAttribute("GrowthSpeedUpgrade", true)
-					print("[Server] Purchased Growth Speed upgrade for " .. player.Name)
 				end
 			elseif upgradeType == "Rewards" then
 				if player:GetAttribute("DoubleRewardsUpgrade") then return end
 				if brainrot.Value >= 200 then
 					brainrot.Value = brainrot.Value - 200
 					player:SetAttribute("DoubleRewardsUpgrade", true)
-					print("[Server] Purchased Double Rewards upgrade for " .. player.Name)
 				end
 			end
 		end)
 		
-		-- ============================================
-		-- HATCH REQUEST (GROWING PROCESS)
-		-- ============================================
 		hatchRequest.OnServerEvent:Connect(function(player, targetEggOrPlotName)
-			print("[Server] EggHatchRequest received from: " .. tostring(player.Name))
 			
 			local plantedEgg = nil
 			if typeof(targetEggOrPlotName) == "Instance" and targetEggOrPlotName:IsDescendantOf(gardenArea) then
@@ -3468,7 +3564,6 @@ createTinyDragonTemplate()
 				end
 			end
 			
-			-- Fallback: find any planted egg that is not growing and belongs to this grower
 			if not plantedEgg then
 				for _, plot in ipairs(gardenArea:GetChildren()) do
 					for _, child in ipairs(plot:GetChildren()) do
@@ -3487,16 +3582,13 @@ createTinyDragonTemplate()
 			end
 			
 			local plot = plantedEgg.Parent
-			print("[Server] Starting growth sequence for egg: " .. plantedEgg.Name .. " on plot: " .. plot.Name)
 			plantedEgg:SetAttribute("Growing", true)
 			
-			-- Disable interaction prompts on the specific plantedEgg
 			local pickupPrompt = plantedEgg:FindFirstChild("EggPickupPrompt")
 			if pickupPrompt then pickupPrompt.Enabled = false end
 			local hatchPrompt = plantedEgg:FindFirstChild("EggHatchPrompt")
 			if hatchPrompt then hatchPrompt.Enabled = false end
 			
-			-- Create 3D Billboard countdown timer above the growing seed
 			local billboard = Instance.new("BillboardGui")
 			billboard.Name = "HatchTimerBillboard"
 			billboard.Size = UDim2.new(0, 150, 0, 50)
@@ -3508,7 +3600,7 @@ createTinyDragonTemplate()
 			timerText.Size = UDim2.new(1, 0, 1, 0)
 			timerText.BackgroundTransparency = 1
 			timerText.Text = "🌱 10.0s"
-			timerText.TextColor3 = Color3.fromRGB(124, 252, 0) -- Lime green grow text
+			timerText.TextColor3 = Color3.fromRGB(124, 252, 0)
 			timerText.TextSize = 22
 			timerText.Font = Enum.Font.GothamBold
 			timerText.Parent = billboard
@@ -3520,7 +3612,6 @@ createTinyDragonTemplate()
 			
 			billboard.Parent = plantedEgg
 			
-			-- Growing timeline (dynamic speed based on speed upgrade)
 			task.spawn(function()
 				local plantedPos = plantedEgg:GetAttribute("PlantedPos") or (plot.Position + Vector3.new(0, 0.2, 0))
 				local totalDuration = player:GetAttribute("GrowthSpeedUpgrade") and 5.0 or 10.0
@@ -3540,7 +3631,6 @@ createTinyDragonTemplate()
 					timeLeft = timeLeft - 0.1
 					if timeLeft < 0 then timeLeft = 0 end
 					
-					-- Growth scaling logic
 					local progress = (totalDuration - timeLeft) / totalDuration
 					local currentScale = startScale + (targetScale - startScale) * progress
 					local currentHeight = startHeight + (targetHeight - startHeight) * progress
@@ -3552,11 +3642,9 @@ createTinyDragonTemplate()
 						
 						plantedEgg:PivotTo(CFrame.new(plantedPos.X, plot.Position.Y + currentHeight, plantedPos.Z))
 						
-						-- Update billboard offset to remain exactly on top of the seed
 						billboard.StudsOffset = Vector3.new(0, (plantedEgg.PrimaryPart.Size.Y / 2) + 0.8, 0)
 					end
 					
-					-- Rustle/Growth sound every 1s
 					tickCounter = tickCounter + 0.1
 					if tickCounter >= 1.0 then
 						tickCounter = 0
@@ -3573,9 +3661,7 @@ createTinyDragonTemplate()
 				
 				billboard:Destroy()
 				
-				-- GROW COMPLETE: FLOATS ABOVE THE PLOT & WAITS FOR F TRIGGER
 				if plantedEgg and plantedEgg.Parent then
-					-- Move egg to float 2.2 studs above the plot
 					local floatCFrame = CFrame.new(plantedPos.X, plot.Position.Y + 2.2, plantedPos.Z)
 					local scaleRatio = 1.0 / previousScale
 					scaleModel(plantedEgg, scaleRatio)
@@ -3585,11 +3671,9 @@ createTinyDragonTemplate()
 					plantedEgg:SetAttribute("Growing", false)
 					plantedEgg:SetAttribute("Grown", true)
 					
-					-- Destroy E pickup prompt on the egg when grown so only hatch F prompt shows
 					local pPrompt = plantedEgg:FindFirstChild("EggPickupPrompt")
 					if pPrompt then pPrompt:Destroy() end
 					
-					-- Create custom ProximityPrompt on the egg to HATCH it
 					local hatchInteractPrompt = Instance.new("ProximityPrompt")
 					hatchInteractPrompt.Name = "EggHatchInteractPrompt"
 					hatchInteractPrompt.ActionText = "Hatch Egg"
@@ -3601,26 +3685,21 @@ createTinyDragonTemplate()
 					hatchInteractPrompt.Style = Enum.ProximityPromptStyle.Custom
 					hatchInteractPrompt.Parent = plantedEgg.PrimaryPart or plantedEgg
 					
-					-- Setup hatch behavior
 					hatchInteractPrompt.Triggered:Connect(function(hatchPlayer)
-						-- Disable prompts immediately to prevent double trigger
 						hatchInteractPrompt.Enabled = false
 						
 						local rarityName = plantedEgg:GetAttribute("Rarity") or "Common"
-						plantedEgg:SetAttribute("Grown", false) -- Disable idle float immediately during shake
+						plantedEgg:SetAttribute("Grown", false)
 								
-								-- 1. Shake animation on the server & apply cracked texture
 								local shakeTime = 1.5
 								local elapsed = 0
 								
-								-- Visual Crack: Change all decals to cracked texture immediately when shaking starts
 								for _, child in ipairs(plantedEgg:GetDescendants()) do
 									if child:IsA("Decal") then
-										child.Texture = "http://www.roblox.com/asset/?id=1698416198" -- Cracked decal texture ID (Cracked Glass 2)
+										child.Texture = "http://www.roblox.com/asset/?id=1698416198"
 									end
 								end
 								
-								-- Play crack sound on startup of shake
 								local crackSound = Instance.new("Sound")
 								crackSound.SoundId = "rbxassetid://9084196726"
 								crackSound.Volume = 0.8
@@ -3642,11 +3721,9 @@ createTinyDragonTemplate()
 									elapsed = elapsed + 0.05
 								end
 								
-								-- 2. Egg Opens (Halves split apart) & Hatch!
 								if plantedEgg and plantedEgg.Parent then
 									local hatchPos = plantedEgg.PrimaryPart and plantedEgg.PrimaryPart.Position or plantedEgg:GetPivot().Position
 									
-									-- Clone two halves of the shell before destroying the original
 									local leftHalf = plantedEgg:Clone()
 									leftHalf.Name = "LeftShellHalf"
 									for _, child in ipairs(leftHalf:GetDescendants()) do
@@ -3661,16 +3738,13 @@ createTinyDragonTemplate()
 									end
 									rightHalf.Parent = workspace
 									
-									-- Initial positions slightly offset
 									local startLeftCFrame = floatCFrame * CFrame.new(-0.375, 0, 0)
 									local startRightCFrame = floatCFrame * CFrame.new(0.375, 0, 0)
 									leftHalf:PivotTo(startLeftCFrame)
 									rightHalf:PivotTo(startRightCFrame)
 									
-									-- Destroy original egg
 									plantedEgg:Destroy()
 									
-									-- Animate shell halves splitting open, falling, and fading away
 									task.spawn(function()
 										local animDuration = 1.0
 										local elapsedAnim = 0
@@ -3710,14 +3784,12 @@ createTinyDragonTemplate()
 										if rightHalf then rightHalf:Destroy() end
 									end)
 									
-									-- Hatch sound
 									local sound = Instance.new("Sound")
 									sound.SoundId = "rbxassetid://9084196726"
 									sound.Parent = plot
 									sound:Play()
 									Debris:AddItem(sound, 3)
 									
-									-- Hatch magic burst particles (leafy green/gold)
 									local particlePart = Instance.new("Part")
 									particlePart.Size = Vector3.new(1, 1, 1)
 									particlePart.Position = hatchPos
@@ -3745,7 +3817,6 @@ createTinyDragonTemplate()
 									particles:Emit(150)
 									Debris:AddItem(particlePart, 3)
 									
-									-- Award Brainrot to the player who did the hatching (scaled by rarity)
 									local baseReward = 50 * rarityData.Multiplier
 									local reward = hatchPlayer:GetAttribute("DoubleRewardsUpgrade") and (baseReward * 2) or baseReward
 									
@@ -3760,14 +3831,24 @@ createTinyDragonTemplate()
 										end
 									end
 									
-									-- Spawn BRAINROT block emerging from center of the opening egg (colored by rarity)
+									local hatchRoll = math.random(1, 2)
 									local templateName = "TinyDragonTemplate"
+									local petType = "Tiny Dragon"
+									
+									if hatchRoll == 1 then
+										templateName = "TinyDragonTemplate"
+										petType = "Tiny Dragon"
+									else
+										templateName = "StrawberryElephantTemplate"
+										petType = "Strawberry Elephant"
+									end
+									
 									if rarityName == "Meowl" then
 										templateName = "MeowlTemplate"
-									elseif rarityName == "StrawberryElephant" then
-										templateName = "StrawberryElephantTemplate"
+										petType = "Meowl"
 									elseif rarityName == "OGToilet" then
 										templateName = "OGToiletTemplate"
+										petType = "OG Toilet"
 									end
 									
 									local petBlock = ReplicatedStorage:FindFirstChild(templateName):Clone()
@@ -3777,7 +3858,6 @@ createTinyDragonTemplate()
 									torso.Anchored = true
 									torso.CanCollide = false
 									
-									-- Set all parts transparent initially for fade-in
 									for _, part in ipairs(petBlock:GetDescendants()) do
 										if part:IsA("BasePart") and part.Name ~= "LeftWingJoint" and part.Name ~= "RightWingJoint" then
 											part:SetAttribute("OrigTransparency", part.Transparency)
@@ -3788,14 +3868,12 @@ createTinyDragonTemplate()
 									local fire = Instance.new("Fire")
 									fire.Color = rarityData.Color
 									fire.SecondaryColor = Color3.fromRGB(255, 255, 255)
-									fire.Size = 0 -- starts small
+									fire.Size = 0
 									fire.Heat = 5
 									fire.Parent = torso
 									
-									-- Parent to plot so the plot owns the pet
 									petBlock.Parent = plot
 									
-									-- Scale down to 0.5 (Baby size)
 									scaleModel(petBlock, 0.5)
 									
 									petBlock:SetAttribute("IsBrainrotPet", true)
@@ -3805,13 +3883,14 @@ createTinyDragonTemplate()
 									petBlock:SetAttribute("Growth", 0)
 									petBlock:SetAttribute("Mutation", "None")
 									petBlock:SetAttribute("CurrentScale", 0.5)
+									petBlock:SetAttribute("PetType", petType)
 									
-									-- Set initial CFrame
 									petBlock:PivotTo(CFrame.new(hatchPos))
 									
 									animateTinyDragon(petBlock)
 									
-									-- Animate emerging over 1.0 second (to a higher float height)
+									addPetNameBillboard(petBlock, petType, rarityName)
+									
 									task.spawn(function()
 										local emergeDuration = 1.0
 										local elapsedEmerge = 0
@@ -3846,7 +3925,6 @@ createTinyDragonTemplate()
 										end
 									end)
 									
-									-- Make Brainrot block float & spin forever
 									task.spawn(function()
 										local elapsed = 0
 										local spinSpeed = 45
@@ -3854,7 +3932,7 @@ createTinyDragonTemplate()
 										local hoverSpeed = 1.5
 										local baseSpawnPos = Vector3.new(hatchPos.X, plot.Position.Y + 2.0, hatchPos.Z)
 										
-										task.wait(1.0) -- wait for emerging to finish
+										task.wait(1.0)
 										
 										while petBlock and petBlock.Parent and torso do
 											elapsed = elapsed + 0.03
@@ -3865,7 +3943,6 @@ createTinyDragonTemplate()
 										end
 									end)
 									
-									-- Add ProximityPrompt to feed
 									local feedPrompt = Instance.new("ProximityPrompt")
 									feedPrompt.Name = "FeedPrompt"
 									local feedCost = math.floor(15 * 2 * rarityData.Multiplier)
@@ -3903,11 +3980,10 @@ createTinyDragonTemplate()
 										end
 									end)
 									
-									-- Add ProximityPrompt to collect/pick up the dragon
 									local collectPrompt = Instance.new("ProximityPrompt")
 									collectPrompt.Name = "CollectDragonPrompt"
 									collectPrompt.ActionText = "Store Pet"
-									collectPrompt.ObjectText = rarityName .. " Tiny Dragon"
+									collectPrompt.ObjectText = rarityName .. " " .. petType
 									collectPrompt.KeyboardKeyCode = Enum.KeyCode.F
 									collectPrompt.HoldDuration = 1.0
 									collectPrompt.MaxActivationDistance = 12
@@ -3917,7 +3993,13 @@ createTinyDragonTemplate()
 									
 									collectPrompt.Triggered:Connect(function(collectPlayer)
 										if collectPlayer.Name ~= hatchPlayer.Name then return end
-										giveTinyDragonTool(collectPlayer, rarityName)
+										local curStage = petBlock:GetAttribute("Stage") or 2
+										local curGrowth = petBlock:GetAttribute("Growth") or 0
+										local curMutation = petBlock:GetAttribute("Mutation") or "None"
+										local curScale = petBlock:GetAttribute("CurrentScale") or 0.5
+										local curPetType = petBlock:GetAttribute("PetType") or "Tiny Dragon"
+										
+										giveTinyDragonTool(collectPlayer, rarityName, curStage, curGrowth, curMutation, curScale, curPetType)
 										if petBlock and petBlock.Parent then
 											petBlock:Destroy()
 										end
@@ -3925,7 +4007,6 @@ createTinyDragonTemplate()
 										refreshPlotState(plot, collectPlayer)
 									end)
 									
-									-- Broadcast announcement
 									showNotification:FireAllClients(hatchPlayer.Name)
 								end
 							end)
@@ -3933,7 +4014,6 @@ createTinyDragonTemplate()
 					end)
 		end)
 		
-		-- Drop Remote Event
 		dropRequest.OnServerEvent:Connect(function(player)
 			local character = player.Character
 			if not character then return end
@@ -3944,7 +4024,6 @@ createTinyDragonTemplate()
 				cleanupCharacterWeldsAndIK(character)
 				eggTool:Destroy()
 				
-				-- Spawn dropped egg at player position
 				local rootPart = character:FindFirstChild("HumanoidRootPart")
 				local dropPos = rootPart and (rootPart.Position + rootPart.CFrame.LookVector * 3 - Vector3.new(0, 1, 0)) or Vector3.new(0, 2.5, 0)
 				
@@ -3973,7 +4052,6 @@ createTinyDragonTemplate()
 				prompt.Style = Enum.ProximityPromptStyle.Custom
 				prompt.Parent = droppedEgg.PrimaryPart or droppedEgg
 				
-				-- Bind pickup behavior to the fresh dropped egg
 				prompt.Triggered:Connect(function(unplayer)
 					local unchar = unplayer.Character
 					if not unchar then return end
@@ -3988,14 +4066,23 @@ createTinyDragonTemplate()
 			local dragonTool = character:FindFirstChild("TinyDragon")
 			if dragonTool then
 				local rarityName = dragonTool:GetAttribute("Rarity") or "Common"
+				local petType = dragonTool:GetAttribute("PetType") or "Tiny Dragon"
 				cleanupCharacterWeldsAndIK(character)
 				dragonTool:Destroy()
 				
-				-- Spawn floating voxel dragon at player position
 				local rootPart = character:FindFirstChild("HumanoidRootPart")
 				local dropPos = rootPart and (rootPart.Position + rootPart.CFrame.LookVector * 4) or Vector3.new(0, 3.2, 0)
 				
-				local petBlock = ReplicatedStorage:FindFirstChild("TinyDragonTemplate"):Clone()
+				local templateName = "TinyDragonTemplate"
+				if petType == "Strawberry Elephant" then
+					templateName = "StrawberryElephantTemplate"
+				elseif petType == "Meowl" or rarityName == "Meowl" then
+					templateName = "MeowlTemplate"
+				elseif petType == "OG Toilet" or rarityName == "OGToilet" then
+					templateName = "OGToiletTemplate"
+				end
+				
+				local petBlock = ReplicatedStorage:FindFirstChild(templateName):Clone()
 				petBlock.Name = "DroppedDragon"
 				
 				local torso = petBlock.PrimaryPart or petBlock:FindFirstChild("Torso")
@@ -4006,7 +4093,8 @@ createTinyDragonTemplate()
 				scaleModel(petBlock, 1.3)
 				petBlock:PivotTo(CFrame.new(dropPos))
 				
-				-- Recreate premium VFX
+				petBlock:SetAttribute("PetType", petType)
+				
 				local rarityData = Rarities[rarityName] or Rarities.Common
 				
 				local fire = Instance.new("Fire")
@@ -4102,7 +4190,8 @@ createTinyDragonTemplate()
 				animateTinyDragon(petBlock)
 				addSecretTag(petBlock)
 				
-				-- Floating/Spinning loop
+				addPetNameBillboard(petBlock, petType, rarityName)
+				
 				task.spawn(function()
 					local elapsed = 0
 					local spinSpeed = 45
@@ -4119,11 +4208,10 @@ createTinyDragonTemplate()
 					end
 				end)
 				
-				-- Collection prompt
 				local collectPrompt = Instance.new("ProximityPrompt")
 				collectPrompt.Name = "CollectDragonPrompt"
-				collectPrompt.ActionText = "Collect Dragon"
-				collectPrompt.ObjectText = rarityName .. " Tiny Dragon"
+				collectPrompt.ActionText = "Collect Pet"
+				collectPrompt.ObjectText = rarityName .. " " .. petType
 				collectPrompt.KeyboardKeyCode = Enum.KeyCode.E
 				collectPrompt.HoldDuration = 1.0
 				collectPrompt.MaxActivationDistance = 12
@@ -4132,7 +4220,13 @@ createTinyDragonTemplate()
 				collectPrompt.Parent = torso
 				
 				collectPrompt.Triggered:Connect(function(collectPlayer)
-					giveTinyDragonTool(collectPlayer, rarityName)
+					local curStage = petBlock:GetAttribute("Stage") or 2
+					local curGrowth = petBlock:GetAttribute("Growth") or 0
+					local curMutation = petBlock:GetAttribute("Mutation") or "None"
+					local curScale = petBlock:GetAttribute("CurrentScale") or 0.5
+					local curPetType = petBlock:GetAttribute("PetType") or "Tiny Dragon"
+					
+					giveTinyDragonTool(collectPlayer, rarityName, curStage, curGrowth, curMutation, curScale, curPetType)
 					if petBlock and petBlock.Parent then
 						petBlock:Destroy()
 					end
@@ -4140,8 +4234,11 @@ createTinyDragonTemplate()
 			end
 		end)
 		
-		-- Clean up on player leave
 		game.Players.PlayerRemoving:Connect(function(player)
+			task.spawn(function()
+				savePlayerData(player)
+			end)
+			
 			local character = player.Character
 			if character then
 				local tool = character:FindFirstChild("DragonEgg")
@@ -4152,9 +4249,130 @@ createTinyDragonTemplate()
 			end
 		end)
 		
-		-- Clean up on character death and handle player join initialization
 		local function onPlayerAdded(player)
-			-- Connect death drop
+			task.spawn(function()
+				local savedData = loadPlayerData(player)
+				if savedData then
+					local leaderstats = player:WaitForChild("leaderstats", 30)
+					if leaderstats then
+						local brainrotValue = leaderstats:WaitForChild("Brainrot", 10)
+						local rebirthsValue = leaderstats:WaitForChild("Rebirths", 10)
+						
+						if brainrotValue then
+							brainrotValue.Value = savedData.Brainrot or 0
+						end
+						if rebirthsValue then
+							rebirthsValue.Value = savedData.Rebirths or 0
+						end
+						
+						if savedData.DoubleRewardsUpgrade then
+							player:SetAttribute("DoubleRewardsUpgrade", true)
+						end
+						if savedData.AutoHatchUpgrade then
+							player:SetAttribute("AutoHatchUpgrade", true)
+						end
+						
+						print("[DataStore] Restored progress for " .. player.Name .. " - Brainrot: " .. (savedData.Brainrot or 0) .. ", Rebirths: " .. (savedData.Rebirths or 0))
+						
+						-- Restore inventory items (eggs and pets)
+						-- TODO: Fix function order - giveTinyDragonTool not defined yet
+						--[[
+						if savedData.Inventory then
+							task.wait(1) -- Wait for player to fully load
+							for _, itemData in ipairs(savedData.Inventory) do
+								if itemData.Type == "Egg" then
+									pickUpEgg(player, itemData.Rarity)
+								elseif itemData.Type == "Pet" then
+									giveTinyDragonTool(player, itemData.Rarity, itemData.Stage, itemData.Growth, itemData.Mutation, itemData.SavedScale, itemData.PetType)
+								end
+							end
+							print("[DataStore] Restored " .. #savedData.Inventory .. " items to inventory for " .. player.Name)
+						end
+						
+						-- Restore placed pets on plots
+						if savedData.PlacedPets then
+							task.wait(2) -- Wait a bit longer for plots to load
+							local gardenArea = workspace:FindFirstChild("GardenArea")
+							if gardenArea then
+								for _, petData in ipairs(savedData.PlacedPets) do
+									local plot = gardenArea:FindFirstChild(petData.PlotName)
+									if plot and plot:GetAttribute("Owner") == player.Name then
+										if petData.Type == "PlantedEgg" then
+											-- Restore planted egg
+											local eggTemplate = ReplicatedStorage:WaitForChild("DragonEggTemplate"):Clone()
+											if eggTemplate then
+												eggTemplate.Name = "PlantedEgg"
+												scaleModel(eggTemplate, 0.2)
+												eggTemplate:SetAttribute("Planted", petData.Planted)
+												eggTemplate:SetAttribute("Growing", petData.Growing)
+												eggTemplate:SetAttribute("Grown", petData.Grown)
+												eggTemplate:SetAttribute("GrowthTime", petData.GrowthTime or 0)
+												eggTemplate:SetAttribute("Rarity", petData.Rarity)
+												local plotPos = plot.Position
+												eggTemplate:PivotTo(CFrame.new(plotPos.X, plotPos.Y + 2.2, plotPos.Z))
+												eggTemplate.Parent = plot
+												plot:SetAttribute("Planted", true)
+												if petData.Growing then
+													plot:SetAttribute("Growing", true)
+												end
+												if petData.Grown then
+													plot:SetAttribute("Grown", true)
+												end
+												refreshPlotState(plot, player)
+											end
+										else
+											-- Restore hatched pet
+											local petType = petData.PetType or "Tiny Dragon"
+											local petModel
+											if petType == "Strawberry Elephant" then
+												petModel = ReplicatedStorage:WaitForChild("StrawberryElephantTemplate"):Clone()
+											else
+												petModel = ReplicatedStorage:WaitForChild("TinyDragonTemplate"):Clone()
+											end
+											
+											if petModel then
+												petModel.Name = "HatchedPetBlock"
+												petModel:SetAttribute("Owner", player.Name)
+												petModel:SetAttribute("Rarity", petData.Rarity)
+												petModel:SetAttribute("Stage", petData.Stage)
+												petModel:SetAttribute("Growth", petData.Growth)
+												petModel:SetAttribute("Mutation", petData.Mutation or "None")
+												petModel:SetAttribute("CurrentScale", petData.CurrentScale or 0.5)
+												petModel:SetAttribute("PetType", petType)
+												
+												-- Apply scale
+												local scaleVal = petData.CurrentScale or 0.5
+												scaleModel(petModel, scaleVal / 0.5)
+												
+												-- Apply mutation visuals
+												if petData.Mutation and petData.Mutation ~= "None" then
+													applyMutationVisuals(petModel, petData.Mutation)
+												end
+												
+												-- Position and parent
+												local plotPos = plot.Position
+												petModel:PivotTo(CFrame.new(plotPos.X, plotPos.Y + 1, plotPos.Z))
+												petModel.Parent = plot
+												
+												-- Add billboard
+												addPetNameBillboard(petModel, petData.Rarity, petType)
+												
+												plot:SetAttribute("Planted", false)
+												plot:SetAttribute("Growing", false)
+												plot:SetAttribute("Grown", false)
+												refreshPlotState(plot, player)
+											end
+										end
+									end
+								end
+								print("[DataStore] Restored " .. #savedData.PlacedPets .. " pets/eggs to plots for " .. player.Name)
+							end
+						end
+						]]
+					end
+				end
+			end)
+			
 			player.CharacterRemoving:Connect(function()
 				local character = player.Character
 				if character then
@@ -4166,7 +4384,6 @@ createTinyDragonTemplate()
 				end
 			end)
 			
-			-- Restoring saved backpack tools
 			task.spawn(function()
 				local rawTools = player:GetAttribute("SavedToolsData")
 				if not rawTools or rawTools == "" then
@@ -4183,13 +4400,13 @@ createTinyDragonTemplate()
 						if toolData.Type == "Egg" then
 							pickUpEgg(player, toolData.Rarity)
 						elseif toolData.Type == "Pet" then
-							giveTinyDragonTool(player, toolData.Rarity, toolData.Stage, toolData.Growth, toolData.Mutation)
+							local savedScale = toolData.SavedScale or nil
+							giveTinyDragonTool(player, toolData.Rarity, toolData.Stage, toolData.Growth, toolData.Mutation, savedScale)
 						end
 					end
 				end
 			end)
 			
-			-- Process Offline Earnings
 			task.spawn(function()
 				local rawPlaced = player:GetAttribute("SavedPlacedPetsData")
 				local lastLeave = player:GetAttribute("SavedLastLeaveTime")
@@ -4266,7 +4483,6 @@ createTinyDragonTemplate()
 			onPlayerAdded(p)
 		end
 		
-		-- Global Idle Float animation for world and planted seeds
 		local floatSpinSpeed = 45
 		local floatHoverHeight = 0.3
 		local floatHoverSpeed = 1.5
@@ -4277,7 +4493,6 @@ createTinyDragonTemplate()
 				local rotation = CFrame.Angles(0, math.rad(elapsed * floatSpinSpeed), 0)
 				local hoverOffset = math.sin(elapsed * floatHoverSpeed) * floatHoverHeight
 				
-				-- Animate world eggs
 				for _, eggInst in ipairs(activeEggsFolder:GetChildren()) do
 					if eggInst:IsA("BasePart") and not eggInst:GetAttribute("IsHeld") then
 						local spawnPos = eggInst:GetAttribute("SpawnPos")
@@ -4287,25 +4502,23 @@ createTinyDragonTemplate()
 					end
 				end
 				
-				-- Animate fully grown planted eggs (Grown = true)
 				for _, plot in ipairs(gardenArea:GetChildren()) do
 					for _, child in ipairs(plot:GetChildren()) do
 						if child.Name == "PlantedEgg" and child:GetAttribute("Planted") and not child:GetAttribute("Growing") and child:GetAttribute("Grown") then
 							local plantedPos = child:GetAttribute("PlantedPos") or (child.Position)
 							local basePos = Vector3.new(plantedPos.X, plot.Position.Y + 2.2, plantedPos.Z)
-							child.CFrame = CFrame.new(basePos + Vector3.new(0, hoverOffset, 0)) * rotation
+							if child:IsA("Model") then
+								child:PivotTo(CFrame.new(basePos + Vector3.new(0, hoverOffset, 0)) * rotation)
+							else
+								child.CFrame = CFrame.new(basePos + Vector3.new(0, hoverOffset, 0)) * rotation
+							end
 						end
 					end
 				end
 				
-
 				task.wait()
 			end
 		end)
-
-		-- ============================================
-		-- SERVER PASSIVE EARNINGS, WEATHER & REBIRTHS
-		-- ============================================
 		local function releaseGardenClaim(player)
 			for g = 1, 6 do
 				local gardenModel = workspace:FindFirstChild("PremiumGarden") and workspace.PremiumGarden:FindFirstChild("GardenPlot_" .. g)
@@ -4341,7 +4554,6 @@ createTinyDragonTemplate()
 			end
 		end
 		game.Players.PlayerRemoving:Connect(releaseGardenClaim)
-
 		rebirthRequest.OnServerEvent:Connect(function(player)
 			local stats = player:FindFirstChild("leaderstats")
 			local brainrot = stats and stats:FindFirstChild("Brainrot")
@@ -4355,7 +4567,6 @@ createTinyDragonTemplate()
 				brainrot.Value = 0
 				rebirths.Value = rebirths.Value + 1
 				
-				-- Reset player's active pets on plots to force them to replant
 				for g = 1, 6 do
 					local gardenModel = workspace:FindFirstChild("PremiumGarden") and workspace.PremiumGarden:FindFirstChild("GardenPlot_" .. g)
 					if gardenModel and gardenModel:GetAttribute("Owner") == player.Name then
@@ -4376,7 +4587,6 @@ createTinyDragonTemplate()
 					end
 				end
 				
-				-- Play rebirth sound
 				local char = player.Character
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				if hrp then
@@ -4389,13 +4599,161 @@ createTinyDragonTemplate()
 				end
 			end
 		end)
-
-		-- ============================================
-		-- GLOBAL ORDERED DATA STORE LEADERBOARDS
-		-- ============================================
-		local BrainrotLeaderboardStore = DataStoreService:GetOrderedDataStore("BrainrotLeaderboard_v2")
-		local RebirthsLeaderboardStore = DataStoreService:GetOrderedDataStore("RebirthsLeaderboard_v2")
-
+		local DataStoreService = pcall(function() return game:GetService("DataStoreService") end) and game:GetService("DataStoreService") or nil
+		local BrainrotLeaderboardStore = DataStoreService and pcall(function() return DataStoreService:GetOrderedDataStore("BrainrotLeaderboard_v2") end) and DataStoreService:GetOrderedDataStore("BrainrotLeaderboard_v2") or nil
+		local RebirthsLeaderboardStore = DataStoreService and pcall(function() return DataStoreService:GetOrderedDataStore("RebirthsLeaderboard_v2") end) and DataStoreService:GetOrderedDataStore("RebirthsLeaderboard_v2") or nil
+		local PlayerDataStore = DataStoreService and pcall(function() return DataStoreService:GetDataStore("PlayerData_v3") end) and DataStoreService:GetDataStore("PlayerData_v3") or nil
+		
+		local function savePlayerData(player)
+			if not PlayerDataStore then 
+				warn("[DataStore] PlayerDataStore not available, cannot save data for " .. player.Name)
+				return false 
+			end
+			
+			local success, errorMsg = pcall(function()
+				local leaderstats = player:FindFirstChild("leaderstats")
+				if not leaderstats then return end
+				
+				local brainrotValue = leaderstats:FindFirstChild("Brainrot")
+				local rebirthsValue = leaderstats:FindFirstChild("Rebirths")
+				
+				-- Collect inventory tools (eggs and pets in backpack/hand)
+				local inventoryData = {}
+				local character = player.Character
+				local backpack = player:FindFirstChild("Backpack")
+				
+				local function saveToolData(tool)
+					if tool:IsA("Tool") then
+						if tool.Name == "DragonEgg" then
+							table.insert(inventoryData, {
+								Type = "Egg",
+								Rarity = tool:GetAttribute("Rarity") or "Common"
+							})
+						elseif tool.Name == "TinyDragon" then
+							table.insert(inventoryData, {
+								Type = "Pet",
+								Rarity = tool:GetAttribute("Rarity") or "Common",
+								Stage = tool:GetAttribute("Stage") or 2,
+								Growth = tool:GetAttribute("Growth") or 0,
+								Mutation = tool:GetAttribute("Mutation") or "None",
+								SavedScale = tool:GetAttribute("SavedScale") or nil,
+								PetType = tool:GetAttribute("PetType") or "Tiny Dragon"
+							})
+						end
+					end
+				end
+				
+				if backpack then
+					for _, tool in ipairs(backpack:GetChildren()) do
+						saveToolData(tool)
+					end
+				end
+				if character then
+					for _, tool in ipairs(character:GetChildren()) do
+						saveToolData(tool)
+					end
+				end
+				
+				-- Collect placed pets on plots
+				local placedPets = {}
+				local gardenArea = workspace:FindFirstChild("GardenArea")
+				if gardenArea then
+					for _, plot in ipairs(gardenArea:GetChildren()) do
+						if plot:GetAttribute("Owner") == player.Name then
+							for _, child in ipairs(plot:GetChildren()) do
+								if child.Name == "HatchedPetBlock" then
+									table.insert(placedPets, {
+										PlotName = plot.Name,
+										Rarity = child:GetAttribute("Rarity") or "Common",
+										Stage = child:GetAttribute("Stage") or 2,
+										Growth = child:GetAttribute("Growth") or 0,
+										Mutation = child:GetAttribute("Mutation") or "None",
+										CurrentScale = child:GetAttribute("CurrentScale") or 0.5,
+										PetType = child:GetAttribute("PetType") or "Tiny Dragon"
+									})
+								elseif child.Name == "PlantedEgg" then
+									-- Save eggs that are planted but not hatched
+									table.insert(placedPets, {
+										PlotName = plot.Name,
+										Type = "PlantedEgg",
+										Rarity = child:GetAttribute("Rarity") or "Common",
+										Planted = child:GetAttribute("Planted") or false,
+										Growing = child:GetAttribute("Growing") or false,
+										Grown = child:GetAttribute("Grown") or false,
+										GrowthTime = child:GetAttribute("GrowthTime") or 0
+									})
+								end
+							end
+						end
+					end
+				end
+				
+				local dataToSave = {
+					Brainrot = brainrotValue and brainrotValue.Value or 0,
+					Rebirths = rebirthsValue and rebirthsValue.Value or 0,
+					DoubleRewardsUpgrade = player:GetAttribute("DoubleRewardsUpgrade") or false,
+					AutoHatchUpgrade = player:GetAttribute("AutoHatchUpgrade") or false,
+					Inventory = inventoryData,
+					PlacedPets = placedPets,
+					LastSaveTime = os.time()
+				}
+				
+				PlayerDataStore:SetAsync("Player_" .. player.UserId, dataToSave)
+				print("[DataStore] Successfully saved data for " .. player.Name .. " - Inventory: " .. #inventoryData .. " items, Placed Pets: " .. #placedPets)
+			end)
+			
+			if not success then
+				warn("[DataStore] Failed to save data for " .. player.Name .. ": " .. tostring(errorMsg))
+			end
+			
+			return success
+		end
+		
+		local function loadPlayerData(player)
+			if not PlayerDataStore then 
+				warn("[DataStore] PlayerDataStore not available, cannot load data for " .. player.Name)
+				return nil
+			end
+			
+			local success, data = pcall(function()
+				return PlayerDataStore:GetAsync("Player_" .. player.UserId)
+			end)
+			
+			if success and data then
+				print("[DataStore] Successfully loaded data for " .. player.Name)
+				return data
+			elseif not success then
+				warn("[DataStore] Failed to load data for " .. player.Name .. ": " .. tostring(data))
+			else
+				print("[DataStore] No saved data found for " .. player.Name .. " (new player)")
+			end
+			
+			return nil
+		end
+		
+		task.spawn(function()
+			while true do
+				task.wait(300)
+				for _, player in ipairs(game.Players:GetPlayers()) do
+					task.spawn(function()
+						savePlayerData(player)
+					end)
+				end
+				print("[DataStore] Auto-save completed for all players")
+			end
+		end)
+		
+		game:BindToClose(function()
+			print("[DataStore] Server shutting down, saving all player data...")
+			local saveTasks = {}
+			for _, player in ipairs(game.Players:GetPlayers()) do
+				table.insert(saveTasks, task.spawn(function()
+					savePlayerData(player)
+				end))
+			end
+			task.wait(5)
+			print("[DataStore] Server shutdown save complete")
+		end)
 		local function buildPhysicalLeaderboard()
 			local board = Instance.new("Part")
 			board.Name = "GlobalLeaderboardPart"
@@ -4409,7 +4767,7 @@ createTinyDragonTemplate()
 			
 			local selectBox = Instance.new("SelectionBox")
 			selectBox.Color3 = Color3.fromRGB(255, 215, 0)
-			selectBox.Thickness = 0.04
+			selectBox.LineThickness = 0.04
 			selectBox.Adornee = board
 			selectBox.Parent = board
 			
@@ -4440,7 +4798,6 @@ createTinyDragonTemplate()
 			canvas.BackgroundTransparency = 1
 			canvas.Parent = sg
 			
-			-- Left Side: Brainrot Rank Frame
 			local bg1 = Instance.new("Frame")
 			bg1.Size = UDim2.new(0.5, -20, 1, -40)
 			bg1.Position = UDim2.new(0, 15, 0, 20)
@@ -4474,7 +4831,6 @@ createTinyDragonTemplate()
 			listLayout1.Padding = UDim.new(0, 8)
 			listLayout1.Parent = list1
 			
-			-- Right Side: Rebirths Rank Frame
 			local bg2 = bg1:Clone()
 			bg2.Position = UDim2.new(0.5, 5, 0, 20)
 			bg2.Parent = canvas
@@ -4485,9 +4841,7 @@ createTinyDragonTemplate()
 			
 			return list1, list2
 		end
-
 		local list1, list2 = buildPhysicalLeaderboard()
-
 		local function updateLeaderboards()
 			for _, player in ipairs(game.Players:GetPlayers()) do
 				local stats = player:FindFirstChild("leaderstats")
@@ -4506,7 +4860,6 @@ createTinyDragonTemplate()
 				end
 			end
 			
-			-- Fetch top 10 Brainrot
 			pcall(function()
 				local pages = BrainrotLeaderboardStore:GetSortedAsync(false, 10)
 				local currentData = pages:GetCurrentPage()
@@ -4537,7 +4890,6 @@ createTinyDragonTemplate()
 				end
 			end)
 			
-			-- Fetch top 10 Rebirths
 			pcall(function()
 				local pages = RebirthsLeaderboardStore:GetSortedAsync(false, 10)
 				local currentData = pages:GetCurrentPage()
@@ -4568,50 +4920,13 @@ createTinyDragonTemplate()
 				end
 			end)
 		end
-
 		task.spawn(function()
 			while true do
 				pcall(updateLeaderboards)
 				task.wait(60)
 			end
 		end)
-
-		-- ============================================
-		-- SERVER-SIDE TRADING MECHANICS
-		-- ============================================
 		local ActiveTrades = {}
-
-		-- ProximityPrompt on Player characters
-		local function setupPlayerTradePrompt(player)
-			player.CharacterAdded:Connect(function(char)
-				task.wait(1.5) -- wait for character to fully spawn
-				local hrp = char:WaitForChild("HumanoidRootPart", 5)
-				if hrp then
-					local prompt = hrp:FindFirstChild("TradePrompt") or Instance.new("ProximityPrompt")
-					prompt.Name = "TradePrompt"
-					prompt.ActionText = "Trade"
-					prompt.ObjectText = player.Name
-					prompt.KeyboardKeyCode = Enum.KeyCode.T
-					prompt.HoldDuration = 0.5
-					prompt.MaxActivationDistance = 15
-					prompt.RequiresLineOfSight = false
-					prompt.Style = Enum.ProximityPromptStyle.Custom
-					prompt.Parent = hrp
-
-					prompt.Triggered:Connect(function(triggeringPlayer)
-						if triggeringPlayer == player then return end
-						-- Fire invite to player from triggeringPlayer
-						tradeInviteRequest:FireClient(player, triggeringPlayer)
-					end)
-				end
-			end)
-		end
-
-		for _, player in ipairs(game.Players:GetPlayers()) do
-			setupPlayerTradePrompt(player)
-		end
-		game.Players.PlayerAdded:Connect(setupPlayerTradePrompt)
-
 		game.Players.PlayerRemoving:Connect(function(player)
 			for id, session in pairs(ActiveTrades) do
 				if session.Player1 == player or session.Player2 == player then
@@ -4621,17 +4936,13 @@ createTinyDragonTemplate()
 				end
 			end
 		end)
-
 		tradeInviteRequest.OnServerEvent:Connect(function(player, action, senderPlayer)
 			if action == "Accept" and senderPlayer and senderPlayer.Parent then
-				-- Check if either is already in trade
 				for id, session in pairs(ActiveTrades) do
 					if session.Player1 == player or session.Player2 == player or session.Player1 == senderPlayer or session.Player2 == senderPlayer then
 						return
 					end
 				end
-
-				-- Start trade session
 				local tradeId = game:GetService("HttpService"):GenerateGUID(false)
 				local session = {
 					Id = tradeId,
@@ -4647,23 +4958,18 @@ createTinyDragonTemplate()
 					P2Accepted = false,
 				}
 				ActiveTrades[tradeId] = session
-
-				-- Notify both clients
 				tradeAction:FireClient(senderPlayer, "Start", tradeId, player)
 				tradeAction:FireClient(player, "Start", tradeId, senderPlayer)
 			elseif action == "Decline" and senderPlayer and senderPlayer.Parent then
 				tradeAction:FireClient(senderPlayer, "Declined", player)
 			end
 		end)
-
 		tradeAction.OnServerEvent:Connect(function(player, action, tradeId, arg1, arg2)
 			local session = ActiveTrades[tradeId]
 			if not session then return end
-
 			local isP1 = (player == session.Player1)
 			local otherPlayer = isP1 and session.Player2 or session.Player1
 			if player ~= session.Player1 and player ~= session.Player2 then return end
-
 			if action == "OfferItem" then
 				local tool = arg1
 				if tool and (tool.Parent == player.Backpack or tool.Parent == player.Character) then
@@ -4683,7 +4989,6 @@ createTinyDragonTemplate()
 						tradeAction:FireClient(session.Player2, "Update", session)
 					end
 				end
-
 			elseif action == "RemoveItem" then
 				local tool = arg1
 				local offers = isP1 and session.P1Offers or session.P2Offers
@@ -4699,7 +5004,6 @@ createTinyDragonTemplate()
 						break
 					end
 				end
-
 			elseif action == "OfferBrainrot" then
 				local amount = tonumber(arg1) or 0
 				if amount >= 0 then
@@ -4719,7 +5023,6 @@ createTinyDragonTemplate()
 						tradeAction:FireClient(session.Player2, "Update", session)
 					end
 				end
-
 			elseif action == "Lock" then
 				if isP1 then
 					session.P1Locked = true
@@ -4728,7 +5031,6 @@ createTinyDragonTemplate()
 				end
 				tradeAction:FireClient(session.Player1, "Update", session)
 				tradeAction:FireClient(session.Player2, "Update", session)
-
 			elseif action == "Unlock" then
 				if isP1 then
 					session.P1Locked = false
@@ -4739,7 +5041,6 @@ createTinyDragonTemplate()
 				end
 				tradeAction:FireClient(session.Player1, "Update", session)
 				tradeAction:FireClient(session.Player2, "Update", session)
-
 			elseif action == "Accept" then
 				if not session.P1Locked or not session.P2Locked then return end
 				if isP1 then
@@ -4796,32 +5097,25 @@ createTinyDragonTemplate()
 					tradeAction:FireClient(session.Player1, "Update", session)
 					tradeAction:FireClient(session.Player2, "Update", session)
 				end
-
 			elseif action == "Cancel" then
 				tradeAction:FireClient(session.Player1, "Cancelled")
 				tradeAction:FireClient(session.Player2, "Cancelled")
 				ActiveTrades[tradeId] = nil
 			end
 		end)
-
-		-- ============================================
-		-- GLOBAL LIMITED-TIME EVENTS LOOP
-		-- ============================================
 		task.spawn(function()
 			local events = {"Clear Skies", "Double Money Boost", "Lucky Mutation Boost"}
 			while true do
 				local nextEvent = events[math.random(1, #events)]
 				workspace:SetAttribute("ActiveEvent", nextEvent)
 				globalEventChanged:FireAllClients(nextEvent)
-				print("[Server] Active Event changed to: " .. nextEvent)
-				task.wait(600) -- 10 minutes
+				task.wait(600)
 			end
 		end)
-
 		task.spawn(function()
 			local weathers = {"Sunny", "Storm", "MeteorShower", "BloodMoon", "RainbowRain", "CosmicEvent"}
 			while true do
-				task.wait(120) -- 2 minutes
+				task.wait(120)
 				
 				local rand = math.random(1, 100)
 				local selectedWeather = "Sunny"
@@ -4842,10 +5136,8 @@ createTinyDragonTemplate()
 				
 				workspace:SetAttribute("ActiveWeather", selectedWeather)
 				weatherChanged:FireAllClients(selectedWeather)
-				print("[Server] Weather changed to: " .. selectedWeather)
 			end
 		end)
-
 		task.spawn(function()
 			while true do
 				task.wait(1.0)
@@ -4862,23 +5154,23 @@ createTinyDragonTemplate()
 				end
 				
 				for _, plot in ipairs(gardenArea:GetChildren()) do
-					local pet = plot:FindFirstChild("HatchedPetBlock")
-					if pet then
-						local ownerName = pet:GetAttribute("Owner")
-						local owner = ownerName and game.Players:FindFirstChild(ownerName)
-						if owner then
-							local stage = pet:GetAttribute("Stage") or 2
-							local growth = pet:GetAttribute("Growth") or 0
-							local rarityName = pet:GetAttribute("Rarity") or "Common"
-							local rarityData = Rarities[rarityName] or Rarities.Common
-							local mutation = pet:GetAttribute("Mutation") or "None"
-							
-							-- Passive Growth increment
-							if stage < 7 then
-								growth = growth + (2 * growthSpeedMultiplier)
-								if growth >= 100 then
-									stage = stage + 1
-									growth = 0
+					for _, child in ipairs(plot:GetChildren()) do
+						if child.Name == "HatchedPetBlock" then
+							local pet = child
+							local ownerName = pet:GetAttribute("Owner")
+							local owner = ownerName and game.Players:FindFirstChild(ownerName)
+							if owner then
+								local stage = pet:GetAttribute("Stage") or 2
+								local growth = pet:GetAttribute("Growth") or 0
+								local rarityName = pet:GetAttribute("Rarity") or "Common"
+								local rarityData = Rarities[rarityName] or Rarities.Common
+								local mutation = pet:GetAttribute("Mutation") or "None"
+								
+								if stage < 7 then
+									growth = growth + (2 * growthSpeedMultiplier)
+									if growth >= 100 then
+										stage = stage + 1
+										growth = 0
 									pet:SetAttribute("Stage", stage)
 									pet:SetAttribute("Growth", 0)
 									
@@ -4904,7 +5196,6 @@ createTinyDragonTemplate()
 								end
 							end
 							
-							-- Update ProximityPrompt text
 							local feedPrompt = pet:FindFirstChild("FeedPrompt", true)
 							if feedPrompt then
 								local stageNames = {
@@ -4928,7 +5219,6 @@ createTinyDragonTemplate()
 								end
 							end
 							
-							-- Passive money (BPS) generation
 							local baseBPS = {
 								[2] = 1,
 								[3] = 4,
@@ -4975,6 +5265,7 @@ createTinyDragonTemplate()
 							end
 						end
 					end
+				end
 				end
 			end
 		end)
