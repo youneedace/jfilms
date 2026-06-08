@@ -110,7 +110,8 @@ do
 	local function cleanupWalls(parent)
 		for _, obj in pairs(parent:GetChildren()) do
 			local name = obj.Name
-			local isTarget = (name:find("Wall") or name:find("Perimeter")) and not name:find("Leaderboard")
+			-- Now including Leaderboard in cleanup as requested
+			local isTarget = (name:find("Wall") or name:find("Perimeter") or name:find("Leaderboard"))
 			if obj:IsA("BasePart") and isTarget then
 				print("[Wall Cleanup] Removing Part:", name)
 				obj:Destroy()
@@ -152,21 +153,23 @@ do
 		border.Parent = workspace
 	end
 	
-	-- Add black wall at spawn end only (Z=140)
-	local wallSpawn = Instance.new("Part")
-	wallSpawn.Name = "SpawnWall"
-	wallSpawn.Size = Vector3.new(15, 12, 1)
-	wallSpawn.CFrame = CFrame.new(0, 6, 140)
-	wallSpawn.Anchored = true
-	wallSpawn.CanCollide = true
-	wallSpawn.Material = Enum.Material.SmoothPlastic
-	wallSpawn.Color = Color3.fromRGB(0, 0, 0)
-	wallSpawn.TopSurface = Enum.SurfaceType.Smooth
-	wallSpawn.BottomSurface = Enum.SurfaceType.Smooth
-	wallSpawn.Parent = workspace
-	
-	-- Create yellow borders for a specific wall face
-	local function addYellowBorders(zPos, faceOffset)
+	-- Function to create a black wall with yellow borders
+	local function createEndWall(zPos, isSpawnEnd)
+		-- Main black wall
+		local wall = Instance.new("Part")
+		wall.Name = isSpawnEnd and "SpawnWall" or "TargetWall"
+		wall.Size = Vector3.new(15, 12, 1)
+		wall.CFrame = CFrame.new(0, 6, zPos)
+		wall.Anchored = true
+		wall.CanCollide = true
+		wall.Material = Enum.Material.SmoothPlastic
+		wall.Color = Color3.fromRGB(0, 0, 0)
+		wall.TopSurface = Enum.SurfaceType.Smooth
+		wall.BottomSurface = Enum.SurfaceType.Smooth
+		wall.Parent = workspace
+		
+		-- Yellow neon borders (on the inner face)
+		local faceOffset = isSpawnEnd and -0.6 or 0.6
 		local zCoord = zPos + faceOffset
 		
 		-- Top edge
@@ -203,9 +206,9 @@ do
 		borderRight.Parent = workspace
 	end
 
-	-- Add borders to both ends
-	addYellowBorders(140, -0.6) -- Front wall (spawn end)
-	addYellowBorders(-140, 0.6)  -- Back wall (target end)
+	-- Create walls at both ends
+	createEndWall(140, true)  -- Spawn end
+	createEndWall(-140, false) -- Target end (replaces leaderboard)
 	
 	-- Create perimeter walls around the play area
 	local wallColor = Color3.fromRGB(101, 67, 33)  -- Brown wood color
