@@ -105,25 +105,14 @@ do
 	print("=== CARPET DEBUG: Deletion complete ===")
 	wait(0.5)
 	
-	-- Cleanup old walls before creating new ones (Aggressive Recursive Cleanup)
-	print("=== WALL CLEANUP: Removing old walls recursively ===")
-	local function cleanupWalls(parent)
-		for _, obj in pairs(parent:GetChildren()) do
-			local name = obj.Name:lower()
-			-- Target walls, perimeters, AND anything leaderboard-related
-			local isTarget = name:find("wall") or name:find("perimeter") or name:find("leaderboard") or name:find("boardpost")
-			if obj:IsA("BasePart") and isTarget then
-				print("[Wall Cleanup] Removing Part:", obj.Name)
-				obj:Destroy()
-			elseif obj:IsA("Model") and isTarget then
-				print("[Wall Cleanup] Removing Model:", obj.Name)
-				obj:Destroy()
-			else
-				cleanupWalls(obj)
-			end
+	-- Safer wall cleanup (Top level only for now to be sure)
+	print("=== WALL CLEANUP: Removing old walls safely ===")
+	for _, obj in pairs(workspace:GetChildren()) do
+		local name = obj.Name:lower()
+		if obj:IsA("BasePart") and (name:find("perimeter") or name:find("endwall")) then
+			obj:Destroy()
 		end
 	end
-	cleanupWalls(workspace)
 
 	-- Create new red carpet (matching the black carpet width of ~15 studs)
 	local carpet = Instance.new("Part")
@@ -5143,4 +5132,3 @@ createTinyDragonTemplate()
 				end
 				end
 			end
-		end)
