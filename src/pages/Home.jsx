@@ -92,7 +92,7 @@ function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo, pag
   return (
     <section className="animate-in fade-in duration-700 content-visibility-auto">
       <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
-        <h2 className="text-2xl font-black text-white tracking-tight uppercase">{title}</h2>
+        <h2 className="text-2xl font-black text-white tracking-tight uppercase border-l-4 border-[#f5c518] pl-3.5 flex items-center gap-2 select-none">{title}</h2>
         {tabs && (
           <div className="flex items-center gap-2 p-1 rounded-full overflow-x-auto scrollbar-hide max-w-full glass-panel">
             {tabs.map(t => (
@@ -133,7 +133,7 @@ function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo, pag
             <div className="flex items-center justify-center gap-6 mt-12 animate-in fade-in duration-300">
               <button onClick={() => onPageChange(page - 1)}
                 disabled={page === 1}
-                className="w-10 h-10 rounded-full flex items-center justify-center bg-white/5 border border-white/10 text-white disabled:opacity-20 hover:bg-white/10 transition-all active:scale-95 shadow-lg">
+                className="w-10 h-10 rounded-full flex items-center justify-center glass-button text-white disabled:opacity-20 hover:bg-white/5 transition-all active:scale-95 shadow-lg">
                 <ChevronLeft size={20} />
               </button>
               <div className="flex items-center gap-2">
@@ -143,7 +143,7 @@ function TabSection({ title, tabs, activeTab, onTab, items, loading, onInfo, pag
               </div>
               <button onClick={() => onPageChange(page + 1)}
                 disabled={page === totalPages}
-                className="w-10 h-10 rounded-full flex items-center justify-center bg-white/5 border border-white/10 text-white disabled:opacity-20 hover:bg-white/10 transition-all active:scale-95 shadow-lg">
+                className="w-10 h-10 rounded-full flex items-center justify-center glass-button text-white disabled:opacity-20 hover:bg-white/5 transition-all active:scale-95 shadow-lg">
                 <ChevronRight size={20} />
               </button>
             </div>
@@ -190,7 +190,7 @@ function Home() {
   const heroRef = useRef(null);
   const [isHeroIntersecting, setIsHeroIntersecting] = useState(true);
   const [currentTime, setCurrentTime] = useState('');
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
 
   useEffect(() => {
     const el = heroRef.current;
@@ -498,9 +498,9 @@ function Home() {
 
     const timer = setInterval(() => {
       setHeroIndex((prev) => (prev + 1) % heroItems.length);
-    }, 15000);
+    }, isMobile ? 5000 : 15000);
     return () => clearInterval(timer);
-  }, [heroIndex, heroItems.length, showHeroVideo]);
+  }, [heroIndex, heroItems.length, showHeroVideo, isMobile]);
 
   // Handle Hero background trailer lookups & transitions
   useEffect(() => {
@@ -510,7 +510,7 @@ function Home() {
     setHeroTrailerKey(null);
 
     const isTV = document.body.classList.contains('tv-device');
-    if (isTV) return;
+    if (isTV || isMobile) return; // Skip trailer on TV and mobile to keep slideshow running
 
     const videoDelay = setTimeout(() => {
       fetch(`/api/info/${hero.type}/${hero.id}`)
@@ -572,9 +572,9 @@ function Home() {
             <div className="absolute inset-0 z-20">
               <div className="w-full max-w-[1600px] mx-auto px-6 lg:px-12 h-full relative">
                 {/* Content container - top-anchored on mobile with line-clamping and tight gaps to guarantee perfect fit */}
-                <div key={`content-${hero.id}`} className="absolute top-[12%] md:top-[18%] lg:top-[22%] lg:bottom-auto left-6 lg:left-12 max-w-2xl p-6 lg:p-8 rounded-[2rem] glass-panel space-y-3.5 lg:space-y-6 animate-in fade-in slide-in-from-left-8 duration-700 z-20">
+                <div key={`content-${hero.id}`} className="absolute top-[12%] md:top-[18%] lg:top-[22%] lg:bottom-auto left-4 md:left-6 lg:left-12 max-w-lg lg:max-w-2xl p-5 md:p-6 lg:p-8 rounded-[1.5rem] lg:rounded-[2rem] glass-panel space-y-3 lg:space-y-6 animate-in fade-in slide-in-from-left-8 duration-700 z-20">
                   <div className="space-y-2 lg:space-y-4">
-                    <h1 className="text-3xl md:text-5xl lg:text-7xl font-black text-white tracking-tighter uppercase leading-[0.85] line-clamp-2">{hero.title}</h1>
+                    <h1 className="text-2xl md:text-5xl lg:text-7xl font-black text-white tracking-tighter uppercase leading-[0.85] line-clamp-2">{hero.title}</h1>
                     <div className="flex items-center gap-2 text-white/75 font-bold text-[10px] lg:text-sm tracking-wider uppercase">
                       <span>{hero.type === 'movie' ? 'Movie' : 'TV Show'}</span>
                       <span>•</span>
@@ -608,7 +608,7 @@ function Home() {
                     )}
                     <button 
                       onClick={() => setSelectedMovie(hero)}
-                      className="flex items-center gap-2 bg-white/5 hover:bg-white/10 text-white px-5 lg:px-8 py-2.5 lg:py-3.5 rounded-full font-black uppercase tracking-wider text-[10px] lg:text-sm transition-all transform hover:scale-[1.03] active:scale-95 border border-white/10 backdrop-blur-md">
+                      className="flex items-center gap-2 glass-button text-white hover:bg-white/10 hover:border-white/25 px-5 lg:px-8 py-2.5 lg:py-3.5 rounded-full font-black uppercase tracking-wider text-[10px] lg:text-sm transition-all transform hover:scale-[1.03] active:scale-95">
                       <Info size={14} className="text-white" />
                       <span>Details</span>
                     </button>
@@ -631,7 +631,7 @@ function Home() {
                         <div 
                           className="absolute top-0 left-0 h-full bg-[#f5c518] rounded-full shadow-[0_0_8px_rgba(245,197,24,0.9)] animate-out"
                           style={{
-                            animation: showHeroVideo ? 'none' : 'heroProgressBar 15s linear forwards',
+                            animation: showHeroVideo ? 'none' : `heroProgressBar ${isMobile ? '5' : '15'}s linear forwards`,
                             width: showHeroVideo ? '100%' : undefined
                           }}
                         />
@@ -652,7 +652,7 @@ function Home() {
                           : 'border-white/10 opacity-40 hover:opacity-100 hover:scale-105 hover:border-white/30'
                       }`}
                     >
-                      <img src={item.poster} className="w-full h-full object-cover object-center" alt="" loading="lazy" />
+                      <img src={item.poster} className="w-full h-full object-cover object-center" alt="" loading="lazy" decoding="async" />
                       <div className={`absolute inset-0 transition-opacity duration-500 ${i === heroIndex ? 'bg-white/5' : 'bg-black/20'}`} />
                     </button>
                   ))}
@@ -661,12 +661,14 @@ function Home() {
             </div>
 
             <button onClick={() => setHeroIndex((heroIndex - 1 + heroItems.length) % heroItems.length)}
-              className="hidden lg:flex absolute left-8 top-1/2 -translate-y-1/2 bg-black/40 hover:bg-black/60 text-white/70 hover:text-white p-4 rounded-full transition-all border border-white/5 opacity-0 group-hover:opacity-100 backdrop-blur-md">
-              <ChevronLeft size={28} />
+              className="flex absolute left-3 lg:left-8 top-1/2 -translate-y-1/2 glass-button text-white/70 hover:text-white p-2.5 lg:p-4 rounded-full transition-all opacity-60 lg:opacity-0 group-hover:opacity-100 active:scale-95">
+              <ChevronLeft size={20} className="lg:hidden" />
+              <ChevronLeft size={28} className="hidden lg:block" />
             </button>
             <button onClick={() => setHeroIndex((heroIndex + 1) % heroItems.length)}
-              className="hidden lg:flex absolute right-8 top-1/2 -translate-y-1/2 bg-black/40 hover:bg-black/60 text-white/70 hover:text-white p-4 rounded-full transition-all border border-white/5 opacity-0 group-hover:opacity-100 backdrop-blur-md">
-              <ChevronRight size={28} />
+              className="flex absolute right-3 lg:right-8 top-1/2 -translate-y-1/2 glass-button text-white/70 hover:text-white p-2.5 lg:p-4 rounded-full transition-all opacity-60 lg:opacity-0 group-hover:opacity-100 active:scale-95">
+              <ChevronRight size={20} className="lg:hidden" />
+              <ChevronRight size={28} className="hidden lg:block" />
             </button>
           </>
         ) : movieLoading ? (
@@ -741,6 +743,7 @@ function Home() {
                         alt={item.title} 
                         className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 opacity-60" 
                         loading="lazy"
+                        decoding="async"
                       />
                       {/* Gradient Overlay */}
                       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
@@ -834,7 +837,7 @@ function Home() {
         {/* Anime Shows Slider Section */}
         <section className="animate-in fade-in duration-700">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
-            <h2 className="text-2xl font-black text-white uppercase tracking-tighter">
+            <h2 className="text-2xl font-black text-white uppercase tracking-tighter border-l-4 border-[#f5c518] pl-3.5 flex items-center gap-2 select-none">
               Anime Shows
             </h2>
           </div>
@@ -858,7 +861,7 @@ function Home() {
               {/* Left Arrow Button */}
               <button 
                 onClick={scrollAnimeLeft}
-                className="absolute -left-4 lg:-left-6 top-[40%] -translate-y-1/2 z-30 bg-black/60 hover:bg-black/80 text-white p-3 rounded-full border border-white/10 backdrop-blur-md opacity-0 group-hover/slider-anime:opacity-100 transition-all duration-300 shadow-lg active:scale-95 flex items-center justify-center"
+                className="hidden md:flex absolute -left-4 lg:-left-6 top-[40%] -translate-y-1/2 z-30 glass-button text-white hover:text-[#f5c518] hover:border-[#f5c518] p-3 rounded-full opacity-0 group-hover/slider-anime:opacity-100 transition-all duration-300 shadow-lg active:scale-95 items-center justify-center"
                 title="Scroll Left"
               >
                 <ChevronLeft size={20} />
@@ -867,7 +870,7 @@ function Home() {
               {/* Right Arrow Button */}
               <button 
                 onClick={scrollAnimeRight}
-                className="absolute -right-4 lg:-right-6 top-[40%] -translate-y-1/2 z-30 bg-black/60 hover:bg-black/80 text-white p-3 rounded-full border border-white/10 backdrop-blur-md opacity-0 group-hover/slider-anime:opacity-100 transition-all duration-300 shadow-lg active:scale-95 flex items-center justify-center"
+                className="hidden md:flex absolute -right-4 lg:-right-6 top-[40%] -translate-y-1/2 z-30 glass-button text-white hover:text-[#f5c518] hover:border-[#f5c518] p-3 rounded-full opacity-0 group-hover/slider-anime:opacity-100 transition-all duration-300 shadow-lg active:scale-95 items-center justify-center"
                 title="Scroll Right"
               >
                 <ChevronRight size={20} />
@@ -890,6 +893,16 @@ function Home() {
             </div>
           )}
         </section>
+        {/* Floating Changelog Spark Button */}
+        <div className="flex justify-center mt-8 mb-4">
+          <button
+            onClick={() => window.dispatchEvent(new Event('openChangelog'))}
+            className="group flex items-center gap-2 glass-button text-[#f5c518] hover:text-black hover:bg-[#f5c518] px-6 py-3 rounded-full font-black uppercase tracking-wider text-[10px] transition-all active:scale-95 shadow-md border border-[#f5c518]/30 hover:border-[#f5c518]"
+          >
+            <Star size={14} className="animate-pulse fill-[#f5c518] group-hover:fill-black" />
+            <span>View Recent Updates & Changelog</span>
+          </button>
+        </div>
       </div>
 
       {selectedMovie && <MovieModal movie={selectedMovie} onClose={() => setSelectedMovie(null)} />}

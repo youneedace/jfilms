@@ -39,11 +39,11 @@ function Navbar({ onSearchClick }) {
   ];
 
   const mobileItems = [
-    { icon: <Home size={18} />, label: 'Home', path: '/home' },
-    { icon: <Film size={18} />, label: 'Movies', path: '/movies' },
-    { icon: <Tv size={18} />, label: 'Series', path: '/tvshows' },
-    { icon: <Search size={18} />, label: 'Search', onClick: onSearchClick },
-    { icon: <Menu size={18} />, label: 'More', onClick: () => setIsDrawerOpen(true) },
+    { icon: <Home size={16} />, label: 'Home', path: '/home' },
+    { icon: <Film size={16} />, label: 'Movies', path: '/movies' },
+    { icon: <Tv size={16} />, label: 'Series', path: '/tvshows' },
+    { icon: <Search size={16} />, label: 'Search', onClick: onSearchClick },
+    { icon: <Menu size={16} />, label: 'More', onClick: () => setIsDrawerOpen(true) },
   ];
 
   const drawerItems = [
@@ -119,8 +119,8 @@ function Navbar({ onSearchClick }) {
       </div>
 
       {/* Mobile Navigation Bar */}
-      <div className="block md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] w-[94%] max-w-sm">
-        <div className="nav-capsule rounded-[2rem] px-5 py-1.5 flex items-center justify-between">
+      <div className="block md:hidden fixed bottom-3 left-1/2 -translate-x-1/2 z-[60] w-[92%] max-w-sm">
+        <div className="nav-capsule rounded-[1.5rem] px-3 py-1 flex items-center justify-between">
           {mobileItems.map((item) => {
             const isItemActive = item.path && isActive(item.path);
             return renderNavItem(item, isItemActive);
@@ -161,7 +161,7 @@ function Navbar({ onSearchClick }) {
           </div>
           <button 
             onClick={() => setIsDrawerOpen(false)}
-            className="p-2.5 rounded-xl bg-white/5 border border-white/8 text-gray-400 hover:text-white hover:bg-white/10 transition-all outline-none focus:outline-none select-none"
+            className="p-2.5 rounded-xl glass-button text-gray-400 hover:text-white transition-all outline-none focus:outline-none select-none"
           >
             <X size={16} />
           </button>
@@ -173,8 +173,8 @@ function Navbar({ onSearchClick }) {
           className="mb-4 flex items-center gap-4 p-4 rounded-2xl border border-orange-500/20 bg-gradient-to-br from-orange-500/10 to-amber-500/10 hover:from-orange-500/20 hover:to-amber-500/20 transition-all select-none cursor-pointer outline-none"
           onClick={() => setIsDrawerOpen(false)}
         >
-          <div className="p-2.5 rounded-xl bg-orange-500/20 text-orange-400">
-            <WifiOff size={22} className="text-orange-400" />
+          <div className="p-2.5 rounded-xl bg-[#f5c518]/20 text-[#f5c518]">
+            <WifiOff size={22} className="text-[#f5c518]" />
           </div>
           <div className="flex flex-col text-left">
             <span className="text-xs font-black uppercase tracking-wider text-white">Offline Cinema</span>

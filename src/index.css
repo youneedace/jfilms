@@ -806,11 +806,11 @@ video::cue {
 
 /* --- Premium Navigation System Redesign (10x Cleaner & Nicer) --- */
 .nav-capsule {
-  background: rgba(10, 10, 12, 0.65) !important;
-  backdrop-filter: blur(24px) !important;
-  -webkit-backdrop-filter: blur(24px) !important;
-  border: 0.5px solid rgba(255, 255, 255, 0.13) !important;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.8), inset 0 0.5px 0 rgba(255, 255, 255, 0.18), inset 0.5px 0 0 rgba(255, 255, 255, 0.08) !important;
+  background: rgba(10, 10, 12, 0.75) !important;
+  backdrop-filter: blur(30px) !important;
+  -webkit-backdrop-filter: blur(30px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.15) !important;
   transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -819,7 +819,7 @@ video::cue {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 5px 10px !important;
+  padding: 6px 12px !important;
   border-radius: 0.75rem !important;
   border: 0.5px solid transparent !important;
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
@@ -832,7 +832,7 @@ video::cue {
   background-color: rgba(245, 197, 24, 0.08) !important;
   border-color: rgba(245, 197, 24, 0.3) !important;
   color: #f5c518 !important;
-  box-shadow: 0 0 20px rgba(245, 197, 24, 0.15), inset 0 0.5px 0 rgba(255, 255, 255, 0.1) !important;
+  box-shadow: 0 0 25px rgba(245, 197, 24, 0.2), inset 0 0.5px 0 rgba(255, 255, 255, 0.1) !important;
 }
 
 .nav-item-btn-active::after {
@@ -844,7 +844,7 @@ video::cue {
   height: 2px !important;
   background-color: #f5c518 !important;
   border-radius: 9999px !important;
-  box-shadow: 0 0 8px var(--accent-hex) !important;
+  box-shadow: 0 0 10px var(--accent-hex) !important;
   animation: navGlowPulse 2.5s infinite ease-in-out !important;
 }
 
@@ -870,6 +870,10 @@ input:focus, select:focus, textarea:focus {
   color: var(--accent-hex) !important;
 }
 
+.nav-item-btn-active .nav-icon-wrapper svg {
+  filter: drop-shadow(0 0 6px var(--accent-hex)) !important;
+}
+
 .nav-item-btn-active .nav-label {
   color: var(--accent-hex) !important;
   font-weight: 900;
@@ -879,10 +883,17 @@ input:focus, select:focus, textarea:focus {
   color: rgba(255, 255, 255, 0.4) !important;
 }
 
-.nav-item-btn-inactive:hover {
-  color: #ffffff !important;
-  background-color: rgba(255, 255, 255, 0.05) !important;
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .nav-item-btn-inactive:hover {
+    color: #ffffff !important;
+    background-color: rgba(255, 255, 255, 0.05) !important;
+  }
+  .nav-item-btn-inactive:hover .nav-icon-wrapper svg {
+    filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.4)) !important;
+  }
+  .nav-item-btn:hover .nav-icon-wrapper svg {
+    transform: translateY(-2px) scale(1.15) !important;
+  }
 }
 
 .nav-icon-wrapper {
@@ -890,15 +901,14 @@ input:focus, select:focus, textarea:focus {
   align-items: center;
   justify-content: center;
   padding: 4px;
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.nav-item-btn:hover .nav-icon-wrapper {
-  transform: scale(1.1);
+.nav-icon-wrapper svg {
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 .nav-item-btn:active {
-  transform: scale(0.95) !important;
+  transform: scale(0.92) !important;
 }
 
 .nav-label {
@@ -908,6 +918,21 @@ input:focus, select:focus, textarea:focus {
   letter-spacing: 0.12em;
   margin-top: 4px;
   transition: color 0.3s ease;
+}
+
+@media (max-width: 767px) {
+  .nav-label {
+    font-size: 7.5px !important;
+    letter-spacing: 0.08em;
+    margin-top: 2px;
+  }
+  .nav-item-btn {
+    padding: 4px 8px !important;
+    border-radius: 0.625rem !important;
+  }
+  .nav-icon-wrapper {
+    padding: 2px;
+  }
 }
 
 /* Glassmorphic TopBar */

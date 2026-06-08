@@ -123,7 +123,7 @@ function SearchOverlay({ isOpen, onClose }) {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Search movies, TV & actors..."
-            className="w-full bg-[#111111]/70 border border-white/5 text-white pl-14 pr-14 py-4 rounded-2xl text-base focus:outline-none focus:border-white/20 focus:ring-4 focus:ring-white/5 transition-all shadow-2xl font-medium placeholder-gray-600 select-text"
+            className="w-full bg-[#111111]/70 border border-white/5 text-white pl-14 pr-14 py-4 rounded-2xl text-base focus:outline-none focus:border-[#f5c518]/40 focus:ring-4 focus:ring-[#f5c518]/10 transition-all shadow-2xl font-medium placeholder-gray-600 select-text"
           />
           
           {loading && (
@@ -140,7 +140,7 @@ function SearchOverlay({ isOpen, onClose }) {
 
           {/* Floating Suggestion Preview Panel */}
           {query.trim() && !showFullGrid && results.length > 0 && (
-            <div className="absolute top-full left-0 right-0 mt-2 bg-[#121212]/95 border border-white/10 rounded-2xl p-2 shadow-2xl z-50 backdrop-blur-2xl animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="absolute top-full left-0 right-0 mt-2 glass-panel rounded-2xl p-2 shadow-2xl z-50 animate-in fade-in slide-in-from-top-2 duration-200">
               <div className="flex flex-col">
                 <div className="text-[10px] font-black uppercase tracking-[0.15em] text-gray-500 px-3 py-2 border-b border-white/5">
                   Suggestions
@@ -188,7 +188,7 @@ function SearchOverlay({ isOpen, onClose }) {
         {/* Dropdown / Grid Container */}
         {!query.trim() ? (
           /* Empty State Dropdown (Matches Screenshot exact text & layout, with 'and people' removed) */
-          <div className="bg-[#121212]/90 border border-white/5 rounded-3xl p-6 mt-4 w-full shadow-2xl animate-in fade-in slide-in-from-top-4 duration-300 max-w-xl">
+          <div className="glass-panel rounded-3xl p-6 mt-4 w-full shadow-2xl animate-in fade-in slide-in-from-top-4 duration-300 max-w-xl">
             <span className="text-[10px] font-black uppercase tracking-[0.15em] text-gray-500 block mb-2.5">Search</span>
             <h4 className="text-white font-bold text-base uppercase tracking-tight">Movies, TV series.</h4>
             <p className="text-gray-500 text-xs font-bold uppercase tracking-wide mt-1.5">Results appear after you pause typing.</p>
@@ -209,7 +209,7 @@ function SearchOverlay({ isOpen, onClose }) {
                       .finally(() => setLoading(false));
                   }
                 }}
-                className="bg-white/5 hover:bg-white/10 border border-white/10 text-gray-400 hover:text-white text-[9px] font-black uppercase tracking-widest px-4 py-2 rounded-lg transition-all active:scale-95 cursor-pointer"
+                className="glass-button text-gray-300 hover:text-white text-[9px] font-black uppercase tracking-widest px-4 py-2 rounded-lg transition-all active:scale-95 cursor-pointer"
               >
                 Return
               </button>
@@ -217,14 +217,14 @@ function SearchOverlay({ isOpen, onClose }) {
           </div>
         ) : results.length === 0 && !loading ? (
           /* No Matches State */
-          <div className="bg-[#121212]/90 border border-white/5 rounded-3xl p-8 mt-4 w-full text-center shadow-2xl animate-in fade-in slide-in-from-top-4 duration-300 flex flex-col items-center max-w-xl">
+          <div className="glass-panel rounded-3xl p-8 mt-4 w-full text-center shadow-2xl animate-in fade-in slide-in-from-top-4 duration-300 flex flex-col items-center max-w-xl">
             <Film size={32} className="text-gray-600 mb-3" />
             <h4 className="text-white font-bold text-sm uppercase tracking-wider mb-1">No matches found</h4>
             <p className="text-gray-500 text-xs font-medium">We couldn't find any results for "{query}".</p>
           </div>
         ) : results.length > 0 && showFullGrid ? (
           /* Matches Big Grid Display Area (6 each row) */
-          <div ref={resultsContainerRef} className="bg-[#121212]/90 border border-white/5 rounded-3xl p-6 lg:p-8 mt-4 w-full shadow-2xl animate-in fade-in slide-in-from-top-4 duration-300 max-h-[70vh] overflow-y-auto scrollbar-none">
+          <div ref={resultsContainerRef} className="glass-panel rounded-3xl p-6 lg:p-8 mt-4 w-full shadow-2xl animate-in fade-in slide-in-from-top-4 duration-300 max-h-[70vh] overflow-y-auto scrollbar-none">
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
               {results.map(item => (
                 <MovieCard 

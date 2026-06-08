@@ -42,6 +42,10 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
   const [showSearch, setShowSearch] = useState(false);
   const [isOffline, setIsOffline] = useState(!window.navigator.onLine);
 
+  // Global System Updates & Changelog popup state
+  const [showChangelog, setShowChangelog] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
@@ -51,6 +55,20 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
+  }, []);
+
+  // Listen for global openChangelog event dispatched from Home page button
+  useEffect(() => {
+    const openChangelogHandler = () => setShowChangelog(true);
+    window.addEventListener('openChangelog', openChangelogHandler);
+    return () => window.removeEventListener('openChangelog', openChangelogHandler);
+  }, []);
+
+  // Mobile detection for changelog layout
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
   // Temporary test trigger for account deletion notice
@@ -141,14 +159,22 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
     }
   }, [location.search]);
 
-  // Trigger popup only on "/home" and only once per session (resets on refresh)
+  // Trigger popup or changelog only on "/home"
   useEffect(() => {
     if (isTV) {
       setShowShareModal(false);
+      setShowChangelog(false);
       return;
     }
     if (location.pathname === '/home') {
-      if (!hasShownSharePopup) {
+      const changelogSeen = localStorage.getItem('jfilms_changelog_v1');
+      if (!changelogSeen) {
+        const timer = setTimeout(() => {
+          setShowChangelog(true);
+          setHasShownSharePopup(true); // suppress share popup when changelog shows
+        }, 1500);
+        return () => clearTimeout(timer);
+      } else if (!hasShownSharePopup) {
         const timer = setTimeout(() => {
           setShowShareModal(true);
           setHasShownSharePopup(true);
@@ -157,6 +183,7 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
       }
     } else {
       setShowShareModal(false);
+      setShowChangelog(false);
     }
   }, [location.pathname, hasShownSharePopup, isTV]);
 
@@ -324,6 +351,11 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
     setShowShareModal(false);
   };
 
+  const handleCloseChangelog = () => {
+    setShowChangelog(false);
+    localStorage.setItem('jfilms_changelog_v1', 'true');
+  };
+
   const showAnn = announcement?.active && announcement?.text;
 
   return (
@@ -334,14 +366,14 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
       <div className="mirror-highlight" />
       <div className={`flex-grow ${!isLanding ? (showAnn || isOffline ? "pt-24" : "pt-16") : ""}`}>
         {isOffline && (
-          <div className="bg-gradient-to-r from-orange-600 to-amber-500 text-white text-[10px] font-black text-center py-2.5 px-4 relative z-50 animate-in slide-in-from-top duration-300 uppercase tracking-widest flex items-center justify-center gap-1.5 shadow-lg border-b border-orange-500/10">
+          <div className="bg-gradient-to-r from-orange-600 to-amber-500 text-white text-[10px] font-black text-center py-2.5 px-4 relative z-30 animate-in slide-in-from-top duration-300 uppercase tracking-widest flex items-center justify-center gap-1.5 shadow-lg border-b border-orange-500/10">
             <WifiOff size={12} className="animate-pulse" />
             <span>You are currently offline. Watch downloads in</span>
             <Link to="/offline" className="underline font-black text-white hover:text-white/80 transition-colors">Offline Cinema</Link>
           </div>
         )}
         {showAnn && (
-          <div className="announcement-banner text-white text-[10px] font-black py-2.5 relative z-50 animate-in slide-in-from-top duration-300 uppercase tracking-widest overflow-hidden shadow-lg flex">
+          <div className="announcement-banner text-white text-[10px] font-black py-2.5 relative z-30 animate-in slide-in-from-top duration-300 uppercase tracking-widest overflow-hidden shadow-lg flex">
             <div className="flex whitespace-nowrap min-w-full">
               <div className="animate-marquee flex items-center justify-around min-w-full gap-4 shrink-0">
                 <span className="flex items-center gap-1.5">
@@ -458,9 +490,112 @@ function AppContent({ serverFull, slotInfo, checkStatus, announcement }) {
           </div>
         </div>
       )}
+      {showChangelog && (
+        <>
+          {/* Backdrop Blur Overlay for mobile only to keep it clean */}
+          <div 
+            className="fixed inset-0 z-[9998] bg-black/60 backdrop-blur-sm transition-opacity duration-300 animate-in fade-in md:hidden"
+            onClick={handleCloseChangelog}
+          />
+          
+          {/* Wrapper to center on mobile and bottom-left on desktop */}
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pointer-events-none md:justify-start md:items-end md:p-6">
+            <div className="pointer-events-auto w-[90%] max-w-[420px] md:w-[380px] glass-panel p-6 rounded-[2rem] text-left border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.85)] animate-in zoom-in-95 duration-300 relative max-h-[85vh] flex flex-col">
+              {/* Close Button */}
+              <button
+                onClick={handleCloseChangelog}
+                className="absolute top-4 right-4 text-gray-500 hover:text-white glass-button p-1.5 rounded-full transition-all active:scale-95 z-30"
+              >
+                <X size={14} />
+              </button>
+
+              {/* Header */}
+              <div className="flex items-center gap-3 mb-4 shrink-0">
+                <div className="p-2.5 rounded-xl glass-button text-[#f5c518] shadow-md">
+                  <Sparkles size={16} className="animate-pulse" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-black text-white tracking-tight uppercase border-l-2 border-[#f5c518] pl-2 select-none">System Updates</h4>
+                  <p className="text-[9px] text-[#f5c518] font-bold uppercase tracking-wider">Changelog v2.0</p>
+                </div>
+              </div>
+
+              {/* Scrollable Content */}
+              <div className="overflow-y-auto pr-1 scrollbar-hide flex-1 min-h-0">
+                <div className="space-y-3 text-gray-300 text-[11px] leading-relaxed">
+                  <div className="flex gap-2">
+                    <span className="text-[#f5c518] shrink-0 text-sm">🚀</span>
+                    <p>
+                      <strong className="text-white font-bold">Triple JFilms VPS Network:</strong> Upgraded core architecture to a 3-server load-balanced VPS network. Database queries, catalog servers, and video nodes now operate on dedicated hardware to guarantee zero buffering and maximum availability.
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <span className="text-[#f5c518] shrink-0 text-sm">✨</span>
+                    <p>
+                      <strong className="text-white font-bold">Premium UI Visual Revamp:</strong> Redesigned the homepage catalog rows with sleek glass-morphism panels, glowing gold category borders, custom hover buttons, and subtle scroll-reveal fade-in transitions.
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <span className="text-[#f5c518] shrink-0 text-sm">📺</span>
+                    <p>
+                      <strong className="text-white font-bold">Smart TV Remote Optimization:</strong> Added dedicated remote controller compatibility, gold active focus state rings, and customized high-performance layout modes for Smart TVs.
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <span className="text-[#f5c518] shrink-0 text-sm">⚡</span>
+                    <p>
+                      <strong className="text-white font-bold">60FPS Scroll & Autoplay:</strong> Synchronized slideshow autoplay intervals and dot loading indicators, optimized touch interactions, and eliminated graphic filters overhead.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Share section embedded on mobile */}
+              {isMobile && (
+                <div className="mt-4 pt-3 border-t border-white/8 shrink-0">
+                  <p className="text-gray-400 text-[10px] font-bold uppercase tracking-wider mb-2">Share JFilms</p>
+                  <div className="flex items-center gap-2 p-1 bg-black/40 border border-white/5 rounded-xl pl-3 pr-1">
+                    <span className="text-gray-400 font-mono text-[10px] truncate flex-1 select-all">
+                      {window.location.origin}
+                    </span>
+                    <button
+                      onClick={handleCopyLink}
+                      className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all duration-300 active:scale-95 shrink-0 ${
+                        isCopied
+                          ? 'bg-green-500 text-white shadow-lg'
+                          : 'bg-[#f5c518] text-black hover:bg-[#f5c518]/90 hover:shadow-[0_0_12px_rgba(245,197,24,0.4)] shadow-md'
+                      }`}
+                    >
+                      {isCopied ? (
+                        <>
+                          <Check size={8} />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={8} />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Footer action button */}
+              <button
+                onClick={handleCloseChangelog}
+                className="mt-5 w-full py-3 bg-[#f5c518]/10 hover:bg-[#f5c518] text-[#f5c518] hover:text-black border border-[#f5c518]/30 hover:border-[#f5c518] font-black uppercase tracking-wider rounded-xl text-[10px] active:scale-95 transition-all shadow-md shrink-0 text-center"
+              >
+                Okay, Let's Watch!
+              </button>
+            </div>
+          </div>
+        </>
+      )}
       {showDeletedPrompt && (
         <div className="fixed inset-0 z-[11000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-300">
-          <div className="bg-[#121212] border border-white/10 p-6 rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.8)] max-w-md w-full relative text-center">
+          <div className="glass-panel p-6 rounded-[2rem] shadow-[0_20px_50px_rgba(0,0,0,0.8)] max-w-md w-full relative text-center">
             {/* Header Icon */}
             <div className="w-12 h-12 rounded-full bg-white/5 border border-white/10 text-white flex items-center justify-center mx-auto mb-4">
               <Sparkles size={22} className="text-yellow-400 fill-yellow-400 animate-pulse" />

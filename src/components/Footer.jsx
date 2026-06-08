@@ -29,7 +29,7 @@ function Footer() {
   };
 
   return (
-    <footer className="w-full bg-[#0d0d0d] border-t border-white/5 pt-8 pb-28 px-4 md:px-8 mt-auto z-10">
+    <footer className="w-full bg-[#000000] border-t border-white/10 pt-8 pb-28 px-4 md:px-8 mt-auto z-10 backdrop-blur-md">
       <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-3 items-center gap-8">
         
         {/* Left Column: Navigation Links */}
@@ -58,7 +58,7 @@ function Footer() {
           <div className="flex items-center gap-2.5">
             <button 
               onClick={() => handleShare('facebook')} 
-              className="w-8 h-8 rounded-full bg-white/5 hover:bg-blue-600 text-gray-400 hover:text-white flex items-center justify-center transition-all duration-300 border border-white/5 hover:border-blue-500 hover:scale-110 active:scale-95 shadow-md" 
+              className="w-8 h-8 rounded-full glass-button text-[#f5c518] hover:bg-[#f5c518] hover:text-black flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95 shadow-md" 
               title="Share on Facebook"
             >
               <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
@@ -67,7 +67,7 @@ function Footer() {
             </button>
             <button 
               onClick={() => handleShare('twitter')} 
-              className="w-8 h-8 rounded-full bg-white/5 hover:bg-sky-500 text-gray-400 hover:text-white flex items-center justify-center transition-all duration-300 border border-white/5 hover:border-sky-400 hover:scale-110 active:scale-95 shadow-md" 
+              className="w-8 h-8 rounded-full glass-button text-[#f5c518] hover:bg-[#f5c518] hover:text-black flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95 shadow-md" 
               title="Share on Twitter"
             >
               <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
@@ -76,7 +76,7 @@ function Footer() {
             </button>
             <button 
               onClick={() => handleShare('linkedin')} 
-              className="w-8 h-8 rounded-full bg-white/5 hover:bg-blue-700 text-gray-400 hover:text-white flex items-center justify-center transition-all duration-300 border border-white/5 hover:border-blue-600 hover:scale-110 active:scale-95 shadow-md" 
+              className="w-8 h-8 rounded-full glass-button text-[#f5c518] hover:bg-[#f5c518] hover:text-black flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95 shadow-md" 
               title="Share on LinkedIn"
             >
               <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
@@ -85,14 +85,14 @@ function Footer() {
             </button>
             <button 
               onClick={() => handleShare('telegram')} 
-              className="w-8 h-8 rounded-full bg-white/5 hover:bg-sky-600 text-gray-400 hover:text-white flex items-center justify-center transition-all duration-300 border border-white/5 hover:border-sky-500 hover:scale-110 active:scale-95 shadow-md" 
+              className="w-8 h-8 rounded-full glass-button text-[#f5c518] hover:bg-[#f5c518] hover:text-black flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95 shadow-md" 
               title="Share on Telegram"
             >
               <Send size={12} />
             </button>
             <button 
               onClick={() => handleShare('email')} 
-              className="w-8 h-8 rounded-full bg-white/5 hover:bg-emerald-600 text-gray-400 hover:text-white flex items-center justify-center transition-all duration-300 border border-white/5 hover:border-emerald-500 hover:scale-110 active:scale-95 shadow-md" 
+              className="w-8 h-8 rounded-full glass-button text-[#f5c518] hover:bg-[#f5c518] hover:text-black flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95 shadow-md" 
               title="Share via Email"
             >
               <Mail size={12} />

@@ -221,7 +221,7 @@ function MovieModal({ movie, onClose }) {
     <div className="fixed inset-0 z-[11000] flex items-center justify-center p-4 md:p-8 animate-in fade-in duration-300" onClick={onClose}>
       <div className="absolute inset-0 bg-black/90 backdrop-blur-md" />
       <div
-        className="relative bg-[#0a0a0a] rounded-[2.5rem] overflow-hidden max-w-4xl w-full shadow-2xl border border-white/5 h-[85vh] max-h-[620px] flex flex-col md:flex-row animate-in zoom-in-95 duration-300"
+        className="relative glass-panel rounded-[2.5rem] overflow-hidden max-w-4xl w-full shadow-2xl h-[85vh] max-h-[620px] flex flex-col md:flex-row animate-in zoom-in-95 duration-300"
         onClick={e => e.stopPropagation()}
       >
         {/* Ambient Theater Glow Backdrop */}
@@ -234,7 +234,7 @@ function MovieModal({ movie, onClose }) {
           <div className="absolute inset-0 z-30 bg-[#0a0a0a] flex flex-col items-center justify-center p-4 md:p-8 animate-in fade-in duration-300">
             <button 
               onClick={() => setShowTrailer(false)}
-              className="absolute top-6 right-6 z-40 bg-white/5 hover:bg-white/10 text-white p-2.5 rounded-full transition-all border border-white/10 backdrop-blur-md flex items-center justify-center font-bold"
+              className="absolute top-6 right-6 z-40 glass-button text-white p-2.5 rounded-full transition-all flex items-center justify-center font-bold hover:bg-white/10"
               title="Close Trailer"
             >
               <X size={20} />
@@ -263,7 +263,7 @@ function MovieModal({ movie, onClose }) {
 
         <button 
           onClick={toggleAmbientAudio}
-          className="absolute top-6 left-6 z-20 bg-white/5 hover:bg-white/10 text-white px-3.5 py-2.5 rounded-full transition-all border border-white/10 backdrop-blur-md flex items-center justify-center gap-2 group/sound shadow-lg active:scale-95 animate-in fade-in duration-300"
+          className="absolute top-6 left-6 z-20 glass-button text-white px-3.5 py-2.5 rounded-full transition-all flex items-center justify-center gap-2 group/sound shadow-lg active:scale-95 animate-in fade-in duration-300 hover:bg-white/10"
           title={isAudioPlaying ? "Mute Ambient Soundtrack" : "Play Ambient Soundtrack"}
         >
           <div className="flex items-end gap-[3px] h-4 w-4">
@@ -277,7 +277,7 @@ function MovieModal({ movie, onClose }) {
         </button>
 
         <button onClick={onClose}
-          className="absolute top-6 right-6 z-20 bg-white/5 hover:bg-white/10 text-white p-2.5 rounded-full transition-all border border-white/10 backdrop-blur-md">
+          className="absolute top-6 right-6 z-20 glass-button text-white p-2.5 rounded-full transition-all hover:bg-white/10">
           <X size={20} />
         </button>
 
@@ -291,11 +291,11 @@ function MovieModal({ movie, onClose }) {
           <div className="space-y-6">
             <div>
               <div className="flex items-center gap-3 mb-4">
-                <span className="bg-white/5 text-white/80 text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border border-white/10">
+                <span className="glass-button text-white/80 text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full">
                    {movie.type === 'tv' ? 'TV Show' : 'Movie'}
                 </span>
                 {!isReleased && (
-                  <span className="bg-yellow-400/10 text-yellow-400 text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border border-yellow-400/20 flex items-center gap-1.5">
+                  <span className="bg-[#f5c518]/10 text-[#f5c518] text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border border-[#f5c518]/20 flex items-center gap-1.5">
                     <Calendar size={12} /> Coming Soon
                   </span>
                 )}
@@ -309,8 +309,8 @@ function MovieModal({ movie, onClose }) {
                   </div>
                 )}
                 {(info?.rating || movie.rating) && parseFloat(info?.rating || movie.rating) > 0 && (
-                  <div className="flex items-center gap-2 text-yellow-400 font-bold bg-yellow-400/5 px-3 py-1 rounded-full border border-yellow-400/10">
-                    <Star size={16} className="fill-yellow-400" />
+                  <div className="flex items-center gap-2 text-[#f5c518] font-bold bg-[#f5c518]/5 px-3 py-1 rounded-full border border-[#f5c518]/10">
+                    <Star size={16} className="fill-[#f5c518]" />
                     <span>{info?.rating || movie.rating}</span>
                   </div>
                 )}
@@ -371,13 +371,13 @@ function MovieModal({ movie, onClose }) {
             {info?.trailerKey ? (
               <button 
                 onClick={() => setShowTrailer(true)}
-                className="flex items-center justify-center gap-3 bg-white/5 hover:bg-white/10 text-white font-black uppercase tracking-widest px-8 py-4 rounded-full transition-all border border-white/10 backdrop-blur-md active:scale-95"
+                className="flex items-center justify-center gap-3 glass-button hover:bg-white/10 text-white font-black uppercase tracking-widest px-8 py-4 rounded-full transition-all active:scale-95"
               >
                 <Video size={20} /> Trailer
               </button>
             ) : (
               <a href={trailerUrl} target="_blank" rel="noopener noreferrer"
-                className="flex items-center justify-center gap-3 bg-white/5 hover:bg-white/10 text-white font-black uppercase tracking-widest px-8 py-4 rounded-full transition-all border border-white/10 backdrop-blur-md active:scale-95">
+                className="flex items-center justify-center gap-3 glass-button hover:bg-white/10 text-white font-black uppercase tracking-widest px-8 py-4 rounded-full transition-all active:scale-95">
                 <Video size={20} /> Trailer
               </a>
             )}
@@ -385,10 +385,10 @@ function MovieModal({ movie, onClose }) {
             {user && (
               <button 
                 onClick={handleWatchlistToggle}
-                className={`flex items-center justify-center gap-3 font-black uppercase tracking-widest px-8 py-4 rounded-full transition-all border backdrop-blur-md active:scale-95 ${
+                className={`flex items-center justify-center gap-3 font-black uppercase tracking-widest px-8 py-4 rounded-full transition-all active:scale-95 ${
                   inWatchlist 
-                    ? 'bg-red-500/10 text-red-500 border-red-500/30 hover:bg-red-500/20' 
-                    : 'bg-white/5 hover:bg-white/10 text-white border-white/10'
+                    ? 'bg-red-500/10 text-red-500 border border-red-500/30 hover:bg-red-500/20' 
+                    : 'glass-button text-white hover:bg-white/10'
                 }`}
                 title={inWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
               >
@@ -402,8 +402,8 @@ function MovieModal({ movie, onClose }) {
         {/* Coming Soon / Unreleased Content Alert Prompt */}
         {showComingSoonPrompt && (
           <div className="absolute inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-300 animate-duration-300">
-            <div className="bg-[#121212]/95 border border-white/10 rounded-[2.5rem] p-8 max-w-md w-full text-center shadow-2xl relative animate-in zoom-in-95 duration-300">
-              <Calendar className="text-yellow-400 mx-auto mb-6 animate-pulse" size={56} style={{ filter: 'drop-shadow(0 0 10px rgba(250,204,21,0.2))' }} />
+            <div className="glass-panel rounded-[2.5rem] p-8 max-w-md w-full text-center shadow-2xl relative animate-in zoom-in-95 duration-300">
+              <Calendar className="text-[#f5c518] mx-auto mb-6 animate-pulse" size={56} style={{ filter: 'drop-shadow(0 0 10px rgba(245,197,24,0.2))' }} />
               <h3 className="text-white text-2xl font-black uppercase tracking-tighter mb-3">Movie Not Available</h3>
               <p className="text-gray-400 text-xs font-semibold leading-relaxed mb-8 max-w-xs mx-auto">
                 There is no release version of this movie yet. Once there is, we will update it.

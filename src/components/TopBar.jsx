@@ -101,16 +101,16 @@ function TopBar() {
   };
 
   return (
-    <div className="topbar-glass fixed top-0 left-0 right-0 h-16 z-40 px-5 lg:px-10 flex items-center justify-between">
+    <div className="topbar-glass fixed top-0 left-0 right-0 h-16 z-50 px-5 lg:px-10 flex items-center justify-between">
       {/* Left Actions */}
       <div className="flex items-center gap-2 z-10">
         {/* Offline Cinema Link */}
         <Link 
           to="/offline" 
-          className="flex items-center justify-center text-white hover:text-white hover:border-orange-500/30 hover:bg-orange-500/10 rounded-xl border border-white/8 bg-white/5 active:scale-95 transition-all select-none p-2.5 md:px-4 md:py-2 gap-1.5 text-[10px] lg:text-xs font-black uppercase tracking-widest"
+          className="flex items-center justify-center text-white hover:text-white rounded-xl active:scale-95 transition-all select-none p-2.5 md:px-4 md:py-2 gap-1.5 text-[10px] lg:text-xs font-black uppercase tracking-widest glass-button"
           title="Offline Cinema / Camping Mode"
         >
-          <WifiOff size={14} className="text-orange-400" />
+          <WifiOff size={14} className="text-[#f5c518]" />
           <span className="hidden md:inline">Offline Cinema</span>
         </Link>
 
@@ -118,9 +118,9 @@ function TopBar() {
         <div className="flex items-center sm:hidden relative" ref={vipMenuMobileRef}>
           <button 
             onClick={() => setShowVipMenuMobile(!showVipMenuMobile)}
-            className="flex items-center gap-1.5 text-white text-[10px] font-black uppercase tracking-widest px-3 py-2.5 rounded-xl border border-white/8 bg-white/5 hover:bg-white/8 hover:border-white/12 active:scale-95 transition-all select-none"
+            className="flex items-center gap-1.5 text-white text-[10px] font-black uppercase tracking-widest px-3 py-2.5 rounded-xl active:scale-95 transition-all select-none glass-button"
           >
-            <User size={12} className="text-yellow-400 fill-yellow-400/20" />
+            <User size={12} className="text-[#f5c518] fill-[#f5c518]/20" />
             <span>VIP</span>
           </button>
 
@@ -129,7 +129,7 @@ function TopBar() {
               <Link 
                 to="/login" 
                 onClick={() => setShowVipMenuMobile(false)}
-                className="flex items-center px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-gray-300 hover:text-yellow-400 hover:bg-white/5 transition"
+                className="flex items-center px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-gray-300 hover:text-[#f5c518] hover:bg-white/5 transition"
               >
                 VIP Login
               </Link>
@@ -144,7 +144,7 @@ function TopBar() {
               <Link 
                 to="/vip" 
                 onClick={() => setShowVipMenuMobile(false)}
-                className="flex items-center px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-yellow-400 hover:text-yellow-300 hover:bg-white/5 transition"
+                className="flex items-center px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-[#f5c518] hover:text-[#f5c518] hover:bg-white/5 transition"
               >
                 Become a VIP User
               </Link>
@@ -166,9 +166,9 @@ function TopBar() {
         <div className="hidden sm:block relative" ref={vipMenuRef}>
           <button 
             onClick={() => setShowVipMenu(!showVipMenu)}
-            className="flex items-center gap-1.5 text-white text-[10px] lg:text-xs font-black uppercase tracking-widest px-3.5 lg:px-4 py-2 lg:py-2.5 rounded-xl border border-white/8 bg-white/5 hover:bg-white/8 hover:border-white/12 active:scale-95 transition-all select-none"
+            className="flex items-center gap-1.5 text-white text-[10px] lg:text-xs font-black uppercase tracking-widest px-3.5 lg:px-4 py-2 lg:py-2.5 rounded-xl active:scale-95 transition-all select-none glass-button"
           >
-            <User size={12} className="text-yellow-400 fill-yellow-400/20" />
+            <User size={12} className="text-[#f5c518] fill-[#f5c518]/20" />
             <span>VIP Menu</span>
           </button>
 
@@ -177,7 +177,7 @@ function TopBar() {
               <Link 
                 to="/login" 
                 onClick={() => setShowVipMenu(false)}
-                className="flex items-center px-4 py-3 text-xs font-bold text-gray-300 hover:text-yellow-400 hover:bg-white/5 transition"
+                className="flex items-center px-4 py-3 text-xs font-bold text-gray-300 hover:text-[#f5c518] hover:bg-white/5 transition"
               >
                 VIP Login
               </Link>
@@ -192,7 +192,7 @@ function TopBar() {
               <Link 
                 to="/vip" 
                 onClick={() => setShowVipMenu(false)}
-                className="flex items-center px-4 py-3 text-xs font-bold text-yellow-400 hover:text-yellow-300 hover:bg-white/5 transition"
+                className="flex items-center px-4 py-3 text-xs font-bold text-[#f5c518] hover:text-[#f5c518] hover:bg-white/5 transition"
               >
                 Become a VIP User
               </Link>
@@ -201,7 +201,7 @@ function TopBar() {
         </div>
 
         {user && isVip() && (
-          <Link to="/account" className="w-9 h-9 rounded-xl bg-white/5 border border-white/8 overflow-hidden flex items-center justify-center hover:scale-105 hover:bg-white/8 transition-all" title="My Account">
+          <Link to="/account" className="w-9 h-9 rounded-xl overflow-hidden flex items-center justify-center hover:scale-105 active:scale-95 transition-all glass-button" title="My Account">
             <span className="text-white font-bold text-sm uppercase">{user.email[0]}</span>
           </Link>
         )}
@@ -209,7 +209,7 @@ function TopBar() {
         {user && (
           <button 
             onClick={() => { logout(); navigate('/home'); }} 
-            className="w-9 h-9 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center hover:bg-red-500/10 hover:border-red-500/30 text-gray-400 hover:text-red-400 transition-all active:scale-95" 
+            className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-red-500/10 hover:border-red-500/30 text-gray-400 hover:text-red-400 active:scale-95 transition-all glass-button" 
             title="Sign Out"
           >
             <LogOut size={16} />

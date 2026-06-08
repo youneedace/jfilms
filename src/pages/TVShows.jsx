@@ -86,20 +86,20 @@ function TVShows() {
         {/* Header */}
         <div className="flex flex-col gap-6 mb-6 lg:mb-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <h1 className="text-3xl lg:text-4xl font-black text-white tracking-tighter uppercase">TV Shows</h1>
+            <h1 className="text-3xl lg:text-4xl font-black text-white tracking-tighter uppercase border-l-4 border-[#f5c518] pl-3.5">TV Shows</h1>
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-1 p-1 bg-[#121212] rounded-full border border-white/5">
+              <div className="flex items-center gap-1 p-1 glass-panel rounded-full">
                 {SORTS.map(s => (
                   <button key={s.key} onClick={() => handleSort(s.key)}
                     className={`whitespace-nowrap px-4 lg:px-5 py-1.5 rounded-full text-xs font-bold transition-all duration-300 ${
-                      sort === s.key ? 'bg-white text-black shadow-lg shadow-white/10' : 'text-gray-500 hover:text-white'
+                      sort === s.key ? 'bg-[#f5c518] text-black shadow-lg shadow-[#f5c518]/10' : 'text-gray-500 hover:text-white'
                     }`}>
                     {s.label}
                   </button>
                 ))}
               </div>
               <button onClick={() => setShowFilters(v => !v)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold transition-all border border-white/10 ${showFilters || hasFilters ? 'bg-white text-black' : 'bg-[#121212] text-gray-400 hover:text-white'}`}>
+                className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold transition-all ${showFilters || hasFilters ? 'bg-[#f5c518] text-black border border-[#f5c518]' : 'glass-button text-gray-400 hover:text-white'}`}>
                 <SlidersHorizontal size={14} /> {hasFilters ? '•' : 'More'}
               </button>
             </div>
@@ -113,8 +113,8 @@ function TVShows() {
                 onClick={() => { setGenre(g); setPage(1); }}
                 className={`flex-shrink-0 px-4 py-2 rounded-full text-xs font-black uppercase tracking-widest transition-all duration-200 border active:scale-95 ${
                   genre === g
-                    ? 'bg-white text-black border-white shadow-lg shadow-white/10'
-                    : 'bg-white/[0.04] text-gray-400 border-white/5 hover:bg-white/[0.08] hover:text-white'
+                    ? 'bg-[#f5c518] text-black border-[#f5c518] shadow-lg shadow-[#f5c518]/10'
+                    : 'glass-button text-gray-400 hover:text-white'
                 }`}
               >
                 {g}
@@ -125,7 +125,7 @@ function TVShows() {
 
         {/* Extra Filters */}
         {showFilters && (
-          <div className="bg-[#121212] border border-white/10 rounded-2xl lg:rounded-3xl p-5 lg:p-8 mb-8 flex flex-wrap gap-4 items-end animate-in slide-in-from-top-4 duration-300">
+          <div className="glass-panel rounded-2xl lg:rounded-3xl p-5 lg:p-8 mb-8 flex flex-wrap gap-4 items-end animate-in slide-in-from-top-4 duration-300">
             <div className="flex flex-col gap-2 flex-1 min-w-[140px]">
               <label className="text-gray-500 text-[10px] font-black uppercase tracking-widest pl-1">From Year</label>
               <select value={fromYear} onChange={e => { setFromYear(e.target.value); setPage(1); }} className={SELECT_CLS}>
@@ -164,7 +164,7 @@ function TVShows() {
             ))}
           </div>
         ) : items.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-40 bg-[#121212] rounded-[3rem] border border-white/5">
+          <div className="flex flex-col items-center justify-center py-40 glass-panel rounded-[3rem]">
             <span className="text-gray-500 text-lg font-medium">No results found. Try adjusting your filters.</span>
           </div>
         ) : (
@@ -186,7 +186,7 @@ function TVShows() {
           <div className="flex items-center justify-center gap-6 mt-16">
             <button onClick={() => setPage(p => Math.max(1, p - 1))}
               disabled={page === 1}
-              className="w-12 h-12 rounded-full flex items-center justify-center bg-[#121212] border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all">
+              className="w-12 h-12 rounded-full flex items-center justify-center glass-button text-white disabled:opacity-20 hover:bg-white/5 transition-all active:scale-95">
               <ChevronLeft size={24} />
             </button>
             <div className="flex items-center gap-2">
@@ -196,7 +196,7 @@ function TVShows() {
             </div>
             <button onClick={() => setPage(p => Math.min(totalPages, p + 1))}
               disabled={page === totalPages}
-              className="w-12 h-12 rounded-full flex items-center justify-center bg-[#121212] border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all">
+              className="w-12 h-12 rounded-full flex items-center justify-center glass-button text-white disabled:opacity-20 hover:bg-white/5 transition-all active:scale-95">
               <ChevronRight size={24} />
             </button>
           </div>
