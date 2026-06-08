@@ -183,8 +183,8 @@ do
 	-- Create perimeter walls around the play area
 	local wallColor = Color3.fromRGB(101, 67, 33)  -- Brown wood color
 	local wallMaterial = Enum.Material.Wood
-	local wallHeight = 16  -- Taller than black walls (which are 12 studs)
-	local wallThickness = 2
+	local wallHeight = 12  -- Same height as black walls (12 studs)
+	local wallThickness = 1 -- Same thickness as black walls
 	
 	-- Debug: Find the actual existing black wall to align with it
 	print("=== WALL DEBUG: Looking for existing black walls ===")
@@ -197,19 +197,20 @@ do
 	-- The black walls: one at Z=140 (spawns), one existing at Z=-140 (target)
 	-- Black wall is 15 studs wide, positioned at X=0, so edges are at X=-7.5 and X=7.5
 	local blackWallEdge = 7.5
-	local wallThickness = 2
-	-- Side walls inner face at X=±99; brown filler walls span X:±99 to X:±7.5
-	local sideWallInner = 99
-	local sectionWidth = sideWallInner - blackWallEdge    -- 91.5
-	local leftCenterX  = -(sideWallInner + blackWallEdge) / 2  -- -53.25
-	local rightCenterX =  (sideWallInner + blackWallEdge) / 2  --  53.25
+	-- Side walls center is at X=±100, so inner face is at 100 - wallThickness/2
+	local sideWallInner = 100 - (wallThickness / 2)
+	local sectionWidth = sideWallInner - blackWallEdge
+	local leftCenterX  = -(sideWallInner + blackWallEdge) / 2
+	local rightCenterX =  (sideWallInner + blackWallEdge) / 2
 
-	-- Side walls run exactly between the two black walls (Z=-140 to Z=140 = 280 studs).
-	-- They stop flush at Z=±140, and the black walls cap each end at the center opening.
+	-- Side walls run exactly between the outer edges of the front/back walls (Z=-140.5 to Z=140.5 = 281 studs).
+	-- Front/back walls are centered at ±140 and are 1 stud thick, so their outer edges are at ±140.5
+	local sideWallLength = 280 + wallThickness
+	
 	-- Left side wall (X=-100)
 	local leftWall = Instance.new("Part")
 	leftWall.Name = "PerimeterWallLeft"
-	leftWall.Size = Vector3.new(wallThickness, wallHeight, 280)
+	leftWall.Size = Vector3.new(wallThickness, wallHeight, sideWallLength)
 	leftWall.CFrame = CFrame.new(-100, wallHeight/2, 0)
 	leftWall.Anchored = true
 	leftWall.CanCollide = true
@@ -220,7 +221,7 @@ do
 	-- Right side wall (X=100)
 	local rightWall = Instance.new("Part")
 	rightWall.Name = "PerimeterWallRight"
-	rightWall.Size = Vector3.new(wallThickness, wallHeight, 280)
+	rightWall.Size = Vector3.new(wallThickness, wallHeight, sideWallLength)
 	rightWall.CFrame = CFrame.new(100, wallHeight/2, 0)
 	rightWall.Anchored = true
 	rightWall.CanCollide = true
@@ -229,11 +230,8 @@ do
 	rightWall.Parent = workspace
 
 	-- Brown filler walls sit at the SAME Z as the black walls (Z=±140),
-	-- spanning from the side wall inner face (X=±99) to the black wall edge (X=±7.5).
+	-- spanning from the side wall inner face to the black wall edge.
 	-- They are on the same plane as the black wall — no gap, no overlap.
-	-- sectionWidth = 99 - 7.5 = 91.5
-	-- leftCenterX  = -(99 + 7.5)/2 = -53.25
-	-- rightCenterX =  (99 + 7.5)/2 =  53.25
 	-- Z center = ±140 (same as black wall center — they share the same plane)
 
 	-- Back walls (Z=-140)
