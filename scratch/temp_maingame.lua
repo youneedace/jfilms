@@ -109,14 +109,14 @@ do
 	print("=== WALL CLEANUP: Removing old walls recursively ===")
 	local function cleanupWalls(parent)
 		for _, obj in pairs(parent:GetChildren()) do
-			local name = obj.Name
-			-- Now including Leaderboard in cleanup as requested
-			local isTarget = (name:find("Wall") or name:find("Perimeter") or name:find("Leaderboard"))
+			local name = obj.Name:lower()
+			-- Target walls, perimeters, AND anything leaderboard-related
+			local isTarget = name:find("wall") or name:find("perimeter") or name:find("leaderboard") or name:find("boardpost")
 			if obj:IsA("BasePart") and isTarget then
-				print("[Wall Cleanup] Removing Part:", name)
+				print("[Wall Cleanup] Removing Part:", obj.Name)
 				obj:Destroy()
 			elseif obj:IsA("Model") and isTarget then
-				print("[Wall Cleanup] Removing Model:", name)
+				print("[Wall Cleanup] Removing Model:", obj.Name)
 				obj:Destroy()
 			else
 				cleanupWalls(obj)
@@ -167,7 +167,7 @@ do
 		wall.TopSurface = Enum.SurfaceType.Smooth
 		wall.BottomSurface = Enum.SurfaceType.Smooth
 		wall.Parent = workspace
-		
+
 		-- Yellow neon borders (on the inner face)
 		local faceOffset = isSpawnEnd and -0.6 or 0.6
 		local zCoord = zPos + faceOffset
@@ -4764,95 +4764,8 @@ createTinyDragonTemplate()
 			task.wait(5)
 			print("[DataStore] Server shutdown save complete")
 		end)
-		local function buildPhysicalLeaderboard()
-			local board = Instance.new("Part")
-			board.Name = "GlobalLeaderboardPart"
-			board.Size = Vector3.new(16, 11, 0.4)
-			board.Position = Vector3.new(0, 5.9, -135)
-			board.Color = Color3.fromRGB(15, 15, 20)
-			board.Material = Enum.Material.SmoothPlastic
-			board.Anchored = true
-			board.CanCollide = true
-			board.Parent = workspace
-			
-			local selectBox = Instance.new("SelectionBox")
-			selectBox.Color3 = Color3.fromRGB(255, 215, 0)
-			selectBox.LineThickness = 0.04
-			selectBox.Adornee = board
-			selectBox.Parent = board
-			
-			local postL = Instance.new("Part")
-			postL.Name = "BoardPostL"
-			postL.Size = Vector3.new(0.6, 5.9, 0.6)
-			postL.Position = Vector3.new(-7.5, 2.95, -135)
-			postL.Color = Color3.fromRGB(80, 80, 85)
-			postL.Material = Enum.Material.Metal
-			postL.Anchored = true
-			postL.Parent = board
-			
-			local postR = postL:Clone()
-			postR.Name = "BoardPostR"
-			postR.Position = Vector3.new(7.5, 2.95, -135)
-			postR.Parent = board
-			
-			local sg = Instance.new("SurfaceGui")
-			sg.Name = "LeaderboardSurfaceGui"
-			sg.Face = Enum.NormalId.Front
-			sg.Adornee = board
-			sg.CanvasSize = Vector2.new(800, 550)
-			sg.AlwaysOnTop = false
-			sg.Parent = board
-			
-			local canvas = Instance.new("Frame")
-			canvas.Size = UDim2.new(1, 0, 1, 0)
-			canvas.BackgroundTransparency = 1
-			canvas.Parent = sg
-			
-			local bg1 = Instance.new("Frame")
-			bg1.Size = UDim2.new(0.5, -20, 1, -40)
-			bg1.Position = UDim2.new(0, 15, 0, 20)
-			bg1.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
-			bg1.BackgroundTransparency = 0.1
-			bg1.BorderSizePixel = 0
-			bg1.Parent = canvas
-			
-			local c1 = Instance.new("UICorner")
-			c1.CornerRadius = UDim.new(0, 12)
-			c1.Parent = bg1
-			
-			local title1 = Instance.new("TextLabel")
-			title1.Size = UDim2.new(1, 0, 0, 50)
-			title1.BackgroundTransparency = 1
-			title1.Text = "🧠 TOP BRAINROT LIST"
-			title1.TextColor3 = Color3.fromRGB(255, 215, 0)
-			title1.Font = Enum.Font.GothamBold
-			title1.TextSize = 24
-			title1.Parent = bg1
-			
-			local list1 = Instance.new("Frame")
-			list1.Name = "ListFrame"
-			list1.Size = UDim2.new(1, -30, 1, -70)
-			list1.Position = UDim2.new(0, 15, 0, 60)
-			list1.BackgroundTransparency = 1
-			list1.Parent = bg1
-			
-			local listLayout1 = Instance.new("UIListLayout")
-			listLayout1.FillDirection = Enum.FillDirection.Vertical
-			listLayout1.Padding = UDim.new(0, 8)
-			listLayout1.Parent = list1
-			
-			local bg2 = bg1:Clone()
-			bg2.Position = UDim2.new(0.5, 5, 0, 20)
-			bg2.Parent = canvas
-			bg2.TextLabel.Text = "⚡ TOP REBIRTHS LIST"
-			bg2.TextLabel.TextColor3 = Color3.fromRGB(0, 180, 255)
-			
-			local list2 = bg2:FindFirstChild("ListFrame")
-			
-			return list1, list2
-		end
-		local list1, list2 = buildPhysicalLeaderboard()
-		local function updateLeaderboards()
+		-- Data saving part of leaderboard update (Keep this for backend)
+		local function updateLeaderboardData()
 			for _, player in ipairs(game.Players:GetPlayers()) do
 				local stats = player:FindFirstChild("leaderstats")
 				local brainrot = stats and stats:FindFirstChild("Brainrot")
@@ -4869,70 +4782,11 @@ createTinyDragonTemplate()
 					end)
 				end
 			end
-			
-			pcall(function()
-				local pages = BrainrotLeaderboardStore:GetSortedAsync(false, 10)
-				local currentData = pages:GetCurrentPage()
-				
-				for _, child in ipairs(list1:GetChildren()) do
-					if child:IsA("TextLabel") then child:Destroy() end
-				end
-				
-				for rank, entry in ipairs(currentData) do
-					local uid = tonumber(entry.key)
-					local val = entry.value
-					local username = "Player_" .. tostring(uid):sub(1, 4)
-					
-					local success, name = pcall(function()
-						return game.Players:GetNameFromUserIdAsync(uid)
-					end)
-					if success then username = name end
-					
-					local item = Instance.new("TextLabel")
-					item.Size = UDim2.new(1, 0, 0, 26)
-					item.BackgroundTransparency = 1
-					item.Text = string.format("#%d  %-16s %s 🧠", rank, username, tostring(val))
-					item.TextColor3 = Color3.fromRGB(240, 240, 245)
-					item.TextSize = 16
-					item.Font = Enum.Font.GothamMedium
-					item.TextXAlignment = Enum.TextXAlignment.Left
-					item.Parent = list1
-				end
-			end)
-			
-			pcall(function()
-				local pages = RebirthsLeaderboardStore:GetSortedAsync(false, 10)
-				local currentData = pages:GetCurrentPage()
-				
-				for _, child in ipairs(list2:GetChildren()) do
-					if child:IsA("TextLabel") then child:Destroy() end
-				end
-				
-				for rank, entry in ipairs(currentData) do
-					local uid = tonumber(entry.key)
-					local val = entry.value
-					local username = "Player_" .. tostring(uid):sub(1, 4)
-					
-					local success, name = pcall(function()
-						return game.Players:GetNameFromUserIdAsync(uid)
-					end)
-					if success then username = name end
-					
-					local item = Instance.new("TextLabel")
-					item.Size = UDim2.new(1, 0, 0, 26)
-					item.BackgroundTransparency = 1
-					item.Text = string.format("#%d  %-16s %s ⚡", rank, username, tostring(val))
-					item.TextColor3 = Color3.fromRGB(240, 240, 245)
-					item.TextSize = 16
-					item.Font = Enum.Font.GothamMedium
-					item.TextXAlignment = Enum.TextXAlignment.Left
-					item.Parent = list2
-				end
-			end)
 		end
+		
 		task.spawn(function()
 			while true do
-				pcall(updateLeaderboards)
+				pcall(updateLeaderboardData)
 				task.wait(60)
 			end
 		end)
