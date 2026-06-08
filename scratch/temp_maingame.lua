@@ -153,9 +153,9 @@ do
 		border.Parent = workspace
 	end
 	
-	-- Function to create a black wall with yellow borders
+	-- Function to create a black wall with yellow borders and a brown header above it
 	local function createEndWall(zPos, isSpawnEnd)
-		-- Main black wall
+		-- Main black wall (0-12 studs high)
 		local wall = Instance.new("Part")
 		wall.Name = isSpawnEnd and "SpawnWall" or "TargetWall"
 		wall.Size = Vector3.new(15, 12, 1)
@@ -168,8 +168,20 @@ do
 		wall.BottomSurface = Enum.SurfaceType.Smooth
 		wall.Parent = workspace
 
-		-- Yellow neon borders (on the inner face)
+		-- Brown header wall above the black wall (12-24 studs high)
+		local header = Instance.new("Part")
+		header.Name = "EndWallHeader"
+		header.Size = Vector3.new(15, 12, 1)
+		header.CFrame = CFrame.new(0, 18, zPos)
+		header.Anchored = true
+		header.CanCollide = true
+		header.Material = Enum.Material.Wood
+		header.Color = Color3.fromRGB(101, 67, 33)
+		header.Parent = workspace
+
+		-- Yellow neon borders (on the inner face of the black part)
 		local faceOffset = isSpawnEnd and -0.6 or 0.6
+
 		local zCoord = zPos + faceOffset
 		
 		-- Top edge
