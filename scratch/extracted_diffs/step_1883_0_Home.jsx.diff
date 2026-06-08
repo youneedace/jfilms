@@ -1,0 +1,8 @@
+@@ -189,6 +189,7 @@
+   const heroIframeRef = useRef(null);
+   const heroRef = useRef(null);
+   const [isHeroIntersecting, setIsHeroIntersecting] = useState(true);
++  const [currentTime, setCurrentTime] = useState('');
+   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+ 
+   useEffect(() => {

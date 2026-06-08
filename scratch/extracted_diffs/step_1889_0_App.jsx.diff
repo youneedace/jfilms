@@ -1,0 +1,55 @@
+@@ -84,6 +84,22 @@
+   const [isCopied, setIsCopied] = useState(false);
+   const [hasShownSharePopup, setHasShownSharePopup] = useState(false);
+ 
++  // Global System Updates & Changelog popup state
++  const [showChangelog, setShowChangelog] = useState(false);
++  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
++
++  useEffect(() => {
++    const handleResize = () => setIsMobile(window.innerWidth < 768);
++    window.addEventListener('resize', handleResize);
++    return () => window.removeEventListener('resize', handleResize);
++  }, []);
++
++  useEffect(() => {
++    const openChangelogHandler = () => setShowChangelog(true);
++    window.addEventListener('openChangelog', openChangelogHandler);
++    return () => window.removeEventListener('openChangelog', openChangelogHandler);
++  }, []);
++
+   // Synchronous TV device detection helper
+   const checkIsTVDevice = () => {
+     // Allow forcing TV mode via query param ?device=tv or ?tv=true
+@@ -145,14 +145,22 @@
+     }
+   }, [location.search]);
+ 
+-  // Trigger popup only on "/home" and only once per session (resets on refresh)
++  // Trigger popup or changelog only on "/home"
+   useEffect(() => {
+     if (isTV) {
+       setShowShareModal(false);
++      setShowChangelog(false);
+       return;
+     }
+     if (location.pathname === '/home') {
+-      if (!hasShownSharePopup) {
++      const changelogSeen = localStorage.getItem('jfilms_changelog_v1');
++      if (!changelogSeen) {
++        const timer = setTimeout(() => {
++          setShowChangelog(true);
++          setHasShownSharePopup(true);
++        }, 1000);
++        return () => clearTimeout(timer);
++      } else if (!hasShownSharePopup) {
+         const timer = setTimeout(() => {
+           setShowShareModal(true);
+           setHasShownSharePopup(true);
+@@ -160,6 +160,7 @@
+       }
+     } else {
+       setShowShareModal(false);
++      setShowChangelog(false);
+     }
+   }, [location.pathname, hasShownSharePopup, isTV]);

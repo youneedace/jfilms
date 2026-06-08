@@ -1,0 +1,26 @@
+@@ -88,10 +88,15 @@
+   const checkIsTVDevice = () => {
+     // Allow forcing TV mode via query param ?device=tv or ?tv=true
+     const params = new URLSearchParams(window.location.search);
+-    if (params.get('device') === 'tv' || params.get('tv') === 'true') {
++    const deviceParam = params.get('device');
++    if (deviceParam === 'tv' || params.get('tv') === 'true') {
+       localStorage.setItem('jflix_device', 'tv');
+       return true;
+     }
++    if (deviceParam === 'mobile' || deviceParam === 'desktop' || deviceParam === 'phone') {
++      localStorage.removeItem('jflix_device');
++      return false;
++    }
+     if (localStorage.getItem('jflix_device') === 'tv') {
+       return true;
+     }
+@@ -411,7 +411,7 @@
+             onClick={handleCloseShare}
+           />
+           
+-          <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-[340px] z-[9999] glass-panel p-6 rounded-[2rem] border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.85)] animate-in zoom-in-95 duration-300 md:fixed md:top-auto md:bottom-6 md:right-6 md:left-auto md:translate-x-0 md:translate-y-0 md:w-[320px] text-left">
++          <div className="fixed transform top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-[340px] z-[9999] glass-panel p-6 rounded-[2rem] border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.85)] animate-in zoom-in-95 duration-300 md:fixed md:transform-none md:top-auto md:bottom-6 md:right-6 md:left-auto md:w-[320px] text-left">
+             {/* Close Button */}
+             <button
+               onClick={handleCloseShare}

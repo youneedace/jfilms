@@ -1,0 +1,12 @@
+@@ -354,6 +354,11 @@
+     setShowShareModal(false);
+   };
+ 
++  const handleCloseChangelog = () => {
++    setShowChangelog(false);
++    localStorage.setItem('jfilms_changelog_v1', 'true');
++  };
++
+   const showAnn = announcement?.active && announcement?.text;
+ 
+   return (

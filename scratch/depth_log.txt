@@ -1,0 +1,261 @@
+Line 70: local function selectRandomRarity() | Starters: 1, Ends: 0 | Depth: 1
+Line 72: if randVal <= 3 then | Starters: 1, Ends: 0 | Depth: 2
+Line 80: end | Starters: 0, Ends: 1 | Depth: 1
+Line 81: end | Starters: 0, Ends: 1 | Depth: 0
+Line 83: local function applyEggRarityVisuals(eggPart, rarityName) | Starters: 1, Ends: 0 | Depth: 1
+Line 95: for _, child in ipairs(eggPart:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 2
+Line 96: if child:IsA("ParticleEmitter") then | Starters: 1, Ends: 0 | Depth: 3
+Line 98: end | Starters: 0, Ends: 1 | Depth: 2
+Line 99: end | Starters: 0, Ends: 1 | Depth: 1
+Line 119: for _, child in ipairs(eggPart:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 2
+Line 120: if child:IsA("Decal") then | Starters: 1, Ends: 0 | Depth: 3
+Line 122: end | Starters: 0, Ends: 1 | Depth: 2
+Line 123: end | Starters: 0, Ends: 1 | Depth: 1
+Line 124: end | Starters: 0, Ends: 1 | Depth: 0
+Line 128: if eggModel then | Starters: 1, Ends: 0 | Depth: 1
+Line 133: if oldAura then oldAura:Destroy() end | Starters: 1, Ends: 1 | Depth: 1
+Line 134: if egg then | Starters: 1, Ends: 0 | Depth: 2
+Line 136: if oldClick then oldClick:Destroy() end | Starters: 1, Ends: 1 | Depth: 2
+Line 137: end | Starters: 0, Ends: 1 | Depth: 1
+Line 139: if egg then | Starters: 1, Ends: 0 | Depth: 2
+Line 164: for _, child in ipairs(egg:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 3
+Line 165: if child:IsA("Decal") then child:Destroy() end | Starters: 1, Ends: 1 | Depth: 3
+Line 166: end | Starters: 0, Ends: 1 | Depth: 2
+Line 167: for _, face in ipairs(faces) do | Starters: 1, Ends: 0 | Depth: 3
+Line 173: end | Starters: 0, Ends: 1 | Depth: 2
+Line 180: for _, child in ipairs(templateEgg:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 3
+Line 181: if child:IsA("ProximityPrompt") or child:IsA("Sound") then | Starters: 1, Ends: 0 | Depth: 4
+Line 183: end | Starters: 0, Ends: 1 | Depth: 3
+Line 184: end | Starters: 0, Ends: 1 | Depth: 2
+Line 188: if oldTemplate then oldTemplate:Destroy() end | Starters: 1, Ends: 1 | Depth: 2
+Line 190: end | Starters: 0, Ends: 1 | Depth: 1
+Line 194: end | Starters: 0, Ends: 1 | Depth: 0
+Line 197: if not ReplicatedStorage:FindFirstChild("DragonEggTemplate") then | Starters: 1, Ends: 0 | Depth: 1
+Line 224: for _, face in ipairs(faces) do | Starters: 1, Ends: 0 | Depth: 2
+Line 230: end | Starters: 0, Ends: 1 | Depth: 1
+Line 233: end | Starters: 0, Ends: 1 | Depth: 0
+Line 236: local function addGoldBracket(parent, anchorX, anchorY) | Starters: 1, Ends: 0 | Depth: 1
+Line 262: end | Starters: 0, Ends: 1 | Depth: 0
+Line 265: local function createHatchGui(player, rarityName) | Starters: 1, Ends: 0 | Depth: 1
+Line 616: end | Starters: 0, Ends: 1 | Depth: 0
+Line 621: local function cleanupCharacterWeldsAndIK(character) | Starters: 1, Ends: 0 | Depth: 1
+Line 623: if humanoid then | Starters: 1, Ends: 0 | Depth: 2
+Line 624: for _, child in ipairs(humanoid:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 3
+Line 625: if child:IsA("IKControl") and child.Name:find("EggIK") then | Starters: 1, Ends: 0 | Depth: 4
+Line 627: end | Starters: 0, Ends: 1 | Depth: 3
+Line 628: end | Starters: 0, Ends: 1 | Depth: 2
+Line 629: end | Starters: 0, Ends: 1 | Depth: 1
+Line 630: for _, partName in ipairs({"Torso", "UpperTorso", "HumanoidRootPart"}) do | Starters: 1, Ends: 0 | Depth: 2
+Line 632: if torsoPart then | Starters: 1, Ends: 0 | Depth: 3
+Line 633: for _, child in ipairs(torsoPart:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 4
+Line 634: if child:IsA("Attachment") and child.Name:find("EggIKTarget") then | Starters: 1, Ends: 0 | Depth: 5
+Line 636: end | Starters: 0, Ends: 1 | Depth: 4
+Line 637: end | Starters: 0, Ends: 1 | Depth: 3
+Line 638: end | Starters: 0, Ends: 1 | Depth: 2
+Line 639: end | Starters: 0, Ends: 1 | Depth: 1
+Line 640: end | Starters: 0, Ends: 1 | Depth: 0
+Line 645: local function pickUpEgg(player, rarityName) | Starters: 1, Ends: 0 | Depth: 1
+Line 648: if not character then return end | Starters: 1, Ends: 1 | Depth: 1
+Line 650: if not humanoid then return end | Starters: 1, Ends: 1 | Depth: 1
+Line 676: task.spawn(function() | Starters: 1, Ends: 0 | Depth: 2
+Line 678: if rightArm then | Starters: 1, Ends: 0 | Depth: 3
+Line 680: if rightGrip then rightGrip:Destroy() end | Starters: 1, Ends: 1 | Depth: 3
+Line 681: end | Starters: 0, Ends: 1 | Depth: 2
+Line 682: end) | Starters: 0, Ends: 1 | Depth: 1
+Line 686: if torso and handle then | Starters: 1, Ends: 0 | Depth: 2
+Line 691: if isR15 then | Starters: 1, Ends: 0 | Depth: 3
+Line 695: end | Starters: 0, Ends: 1 | Depth: 2
+Line 698: end | Starters: 0, Ends: 1 | Depth: 1
+Line 701: if isR15 then | Starters: 1, Ends: 0 | Depth: 2
+Line 708: if upperTorso and leftUpperArm and leftHand and rightUpperArm and rightHand then | Starters: 1, Ends: 0 | Depth: 3
+Line 738: end | Starters: 0, Ends: 1 | Depth: 2
+Line 744: if r6Torso and leftArm and rightArm then | Starters: 1, Ends: 0 | Depth: 3
+Line 774: end | Starters: 0, Ends: 1 | Depth: 2
+Line 775: end | Starters: 0, Ends: 1 | Depth: 1
+Line 783: end | Starters: 0, Ends: 1 | Depth: 0
+Line 805: spawnEggAtIndexRef = function(index, position) | Starters: 1, Ends: 0 | Depth: 1
+Line 831: prompt.Triggered:Connect(function(player) | Starters: 1, Ends: 0 | Depth: 2
+Line 832: if newEgg:GetAttribute("IsHeld") then return end | Starters: 1, Ends: 1 | Depth: 2
+Line 834: if not character then return end | Starters: 1, Ends: 1 | Depth: 2
+Line 835: if character:FindFirstChild("DragonEgg") or player.Backpack:FindFirstChild("DragonEgg") then return end | Starters: 1, Ends: 1 | Depth: 2
+Line 842: task.delay(10, function() | Starters: 1, Ends: 0 | Depth: 3
+Line 844: end) | Starters: 0, Ends: 1 | Depth: 2
+Line 845: end) | Starters: 0, Ends: 1 | Depth: 1
+Line 846: end | Starters: 0, Ends: 1 | Depth: 0
+Line 849: for index, pos in ipairs(eggSpawnLocations) do | Starters: 1, Ends: 0 | Depth: 1
+Line 851: end | Starters: 0, Ends: 1 | Depth: 0
+Line 869: if oldPedestal then oldPedestal:Destroy() end | Starters: 1, Ends: 1 | Depth: 0
+Line 871: for plotIndex, pos in ipairs(plotPositions) do | Starters: 1, Ends: 0 | Depth: 1
+Line 925: placePrompt.Triggered:Connect(function(player) | Starters: 1, Ends: 0 | Depth: 2
+Line 926: if plot:GetAttribute("Planted") then return end | Starters: 1, Ends: 1 | Depth: 2
+Line 928: if not character then return end | Starters: 1, Ends: 1 | Depth: 2
+Line 931: if tool then | Starters: 1, Ends: 0 | Depth: 3
+Line 946: if mesh then mesh.Scale = Vector3.new(1, 1.15, 1) end | Starters: 1, Ends: 1 | Depth: 3
+Line 964: pickupPrompt.Triggered:Connect(function(unplayer) | Starters: 1, Ends: 0 | Depth: 4
+Line 966: if not unchar then return end | Starters: 1, Ends: 1 | Depth: 4
+Line 967: if unchar:FindFirstChild("DragonEgg") or unplayer.Backpack:FindFirstChild("DragonEgg") then return end | Starters: 1, Ends: 1 | Depth: 4
+Line 982: end) | Starters: 0, Ends: 1 | Depth: 3
+Line 994: end | Starters: 0, Ends: 1 | Depth: 2
+Line 995: end) | Starters: 0, Ends: 1 | Depth: 1
+Line 998: hatchPrompt.Triggered:Connect(function(player) | Starters: 1, Ends: 0 | Depth: 2
+Line 1000: if playerGui then | Starters: 1, Ends: 0 | Depth: 3
+Line 1002: if oldGui then oldGui:Destroy() end | Starters: 1, Ends: 1 | Depth: 3
+Line 1011: end | Starters: 0, Ends: 1 | Depth: 2
+Line 1012: end) | Starters: 0, Ends: 1 | Depth: 1
+Line 1013: end | Starters: 0, Ends: 1 | Depth: 0
+Line 1018: upgradeRequest.OnServerEvent:Connect(function(player, upgradeType) | Starters: 1, Ends: 0 | Depth: 1
+Line 1020: if not leaderstats then return end | Starters: 1, Ends: 1 | Depth: 1
+Line 1022: if not brainrot then return end | Starters: 1, Ends: 1 | Depth: 1
+Line 1024: if upgradeType == "Speed" then | Starters: 1, Ends: 0 | Depth: 2
+Line 1025: if player:GetAttribute("GrowthSpeedUpgrade") then return end | Starters: 1, Ends: 1 | Depth: 2
+Line 1026: if brainrot.Value >= 100 then | Starters: 1, Ends: 0 | Depth: 3
+Line 1029: print("[Server] Purchased Growth Speed upgrade for " .. player.Name) | Starters: 1, Ends: 0 | Depth: 4
+Line 1030: end | Starters: 0, Ends: 1 | Depth: 3
+Line 1032: if player:GetAttribute("DoubleRewardsUpgrade") then return end | Starters: 1, Ends: 1 | Depth: 3
+Line 1033: if brainrot.Value >= 200 then | Starters: 1, Ends: 0 | Depth: 4
+Line 1036: print("[Server] Purchased Double Rewards upgrade for " .. player.Name) | Starters: 1, Ends: 0 | Depth: 5
+Line 1037: end | Starters: 0, Ends: 1 | Depth: 4
+Line 1038: end | Starters: 0, Ends: 1 | Depth: 3
+Line 1039: end) | Starters: 0, Ends: 1 | Depth: 2
+Line 1044: hatchRequest.OnServerEvent:Connect(function(player, plotName) | Starters: 1, Ends: 0 | Depth: 3
+Line 1045: print("[Server] EggHatchRequest received from: " .. tostring(player.Name) .. " for plot: " .. tostring(plotName)) | Starters: 1, Ends: 0 | Depth: 4
+Line 1049: if plotName then | Starters: 1, Ends: 0 | Depth: 5
+Line 1051: if plot then | Starters: 1, Ends: 0 | Depth: 6
+Line 1055: if planted and not growing and grower == player.Name then | Starters: 1, Ends: 0 | Depth: 7
+Line 1057: end | Starters: 0, Ends: 1 | Depth: 6
+Line 1058: end | Starters: 0, Ends: 1 | Depth: 5
+Line 1059: end | Starters: 0, Ends: 1 | Depth: 4
+Line 1062: if not targetPlot then | Starters: 1, Ends: 0 | Depth: 5
+Line 1063: for _, plot in ipairs(gardenArea:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 6
+Line 1067: if planted and not growing and grower == player.Name then | Starters: 1, Ends: 0 | Depth: 7
+Line 1070: end | Starters: 0, Ends: 1 | Depth: 6
+Line 1071: end | Starters: 0, Ends: 1 | Depth: 5
+Line 1072: end | Starters: 0, Ends: 1 | Depth: 4
+Line 1074: if not targetPlot then | Starters: 1, Ends: 0 | Depth: 5
+Line 1075: warn("[Server] No valid plot found for grower: " .. tostring(player.Name)) | Starters: 1, Ends: 0 | Depth: 6
+Line 1077: end | Starters: 0, Ends: 1 | Depth: 5
+Line 1085: if anchor then | Starters: 1, Ends: 0 | Depth: 6
+Line 1087: if pickupPrompt then pickupPrompt.Enabled = false end | Starters: 1, Ends: 1 | Depth: 6
+Line 1088: end | Starters: 0, Ends: 1 | Depth: 5
+Line 1090: if hatchPrompt then hatchPrompt.Enabled = false end | Starters: 1, Ends: 1 | Depth: 5
+Line 1093: if not plantedEgg then | Starters: 1, Ends: 0 | Depth: 6
+Line 1096: end | Starters: 0, Ends: 1 | Depth: 5
+Line 1123: task.spawn(function() | Starters: 1, Ends: 0 | Depth: 6
+Line 1133: while timeLeft > 0 do | Starters: 1, Ends: 0 | Depth: 7
+Line 1137: if timeLeft < 0 then timeLeft = 0 end | Starters: 1, Ends: 1 | Depth: 7
+Line 1144: if plantedEgg and plantedEgg.Parent then | Starters: 1, Ends: 0 | Depth: 8
+Line 1147: if mesh then | Starters: 1, Ends: 0 | Depth: 9
+Line 1149: end | Starters: 0, Ends: 1 | Depth: 8
+Line 1154: end | Starters: 0, Ends: 1 | Depth: 7
+Line 1158: if tickCounter >= 1.0 then | Starters: 1, Ends: 0 | Depth: 8
+Line 1160: if plantedEgg and plantedEgg.Parent then | Starters: 1, Ends: 0 | Depth: 9
+Line 1167: end | Starters: 0, Ends: 1 | Depth: 8
+Line 1168: end | Starters: 0, Ends: 1 | Depth: 7
+Line 1169: end | Starters: 0, Ends: 1 | Depth: 6
+Line 1174: if plantedEgg and plantedEgg.Parent then | Starters: 1, Ends: 0 | Depth: 7
+Line 1180: if mesh then mesh.Scale = Vector3.new(1, 1.15, 1) end | Starters: 1, Ends: 1 | Depth: 7
+Line 1187: if pickupPrompt then pickupPrompt.Enabled = true end | Starters: 1, Ends: 1 | Depth: 7
+Line 1202: hatchInteractPrompt.Triggered:Connect(function(hatchPlayer) | Starters: 1, Ends: 0 | Depth: 8
+Line 1205: if pickupPrompt then pickupPrompt.Enabled = false end | Starters: 1, Ends: 1 | Depth: 8
+Line 1214: for _, child in ipairs(plantedEgg:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 9
+Line 1215: if child:IsA("Decal") then | Starters: 1, Ends: 0 | Depth: 10
+Line 1217: end | Starters: 0, Ends: 1 | Depth: 9
+Line 1218: end | Starters: 0, Ends: 1 | Depth: 8
+Line 1227: while elapsed < shakeTime do | Starters: 1, Ends: 0 | Depth: 9
+Line 1233: if plantedEgg and plantedEgg.Parent then | Starters: 1, Ends: 0 | Depth: 10
+Line 1237: end | Starters: 0, Ends: 1 | Depth: 9
+Line 1240: end | Starters: 0, Ends: 1 | Depth: 8
+Line 1243: if plantedEgg and plantedEgg.Parent then | Starters: 1, Ends: 0 | Depth: 9
+Line 1250: for _, child in ipairs(leftHalf:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 10
+Line 1251: if child:IsA("ProximityPrompt") then child:Destroy() end | Starters: 1, Ends: 1 | Depth: 10
+Line 1252: end | Starters: 0, Ends: 1 | Depth: 9
+Line 1258: for _, child in ipairs(rightHalf:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 10
+Line 1259: if child:IsA("ProximityPrompt") then child:Destroy() end | Starters: 1, Ends: 1 | Depth: 10
+Line 1260: end | Starters: 0, Ends: 1 | Depth: 9
+Line 1273: task.spawn(function() | Starters: 1, Ends: 0 | Depth: 10
+Line 1276: while elapsedAnim < animDuration do | Starters: 1, Ends: 0 | Depth: 11
+Line 1283: if leftHalf and leftHalf.Parent then | Starters: 1, Ends: 0 | Depth: 12
+Line 1286: for _, c in ipairs(leftHalf:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 13
+Line 1287: if c:IsA("Decal") then | Starters: 1, Ends: 0 | Depth: 14
+Line 1289: end | Starters: 0, Ends: 1 | Depth: 13
+Line 1290: end | Starters: 0, Ends: 1 | Depth: 12
+Line 1291: end | Starters: 0, Ends: 1 | Depth: 11
+Line 1293: if rightHalf and rightHalf.Parent then | Starters: 1, Ends: 0 | Depth: 12
+Line 1296: for _, c in ipairs(rightHalf:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 13
+Line 1297: if c:IsA("Decal") then | Starters: 1, Ends: 0 | Depth: 14
+Line 1299: end | Starters: 0, Ends: 1 | Depth: 13
+Line 1300: end | Starters: 0, Ends: 1 | Depth: 12
+Line 1301: end | Starters: 0, Ends: 1 | Depth: 11
+Line 1305: end | Starters: 0, Ends: 1 | Depth: 10
+Line 1306: if leftHalf then leftHalf:Destroy() end | Starters: 1, Ends: 1 | Depth: 10
+Line 1307: if rightHalf then rightHalf:Destroy() end | Starters: 1, Ends: 1 | Depth: 10
+Line 1308: end) | Starters: 0, Ends: 1 | Depth: 9
+Line 1351: if playerParent then | Starters: 1, Ends: 0 | Depth: 10
+Line 1353: if stats then | Starters: 1, Ends: 0 | Depth: 11
+Line 1355: if brainrot then | Starters: 1, Ends: 0 | Depth: 12
+Line 1357: end | Starters: 0, Ends: 1 | Depth: 11
+Line 1358: end | Starters: 0, Ends: 1 | Depth: 10
+Line 1359: end | Starters: 0, Ends: 1 | Depth: 9
+Line 1387: task.spawn(function() | Starters: 1, Ends: 0 | Depth: 10
+Line 1393: while elapsedEmerge < emergeDuration do | Starters: 1, Ends: 0 | Depth: 11
+Line 1395: if petBlock and petBlock.Parent then | Starters: 1, Ends: 0 | Depth: 12
+Line 1400: end | Starters: 0, Ends: 1 | Depth: 11
+Line 1403: end | Starters: 0, Ends: 1 | Depth: 10
+Line 1405: if petBlock and petBlock.Parent then | Starters: 1, Ends: 0 | Depth: 11
+Line 1410: end | Starters: 0, Ends: 1 | Depth: 10
+Line 1411: end) | Starters: 0, Ends: 1 | Depth: 9
+Line 1438: task.spawn(function() | Starters: 1, Ends: 0 | Depth: 10
+Line 1447: while blockAnimating and petBlock and petBlock.Parent do | Starters: 1, Ends: 0 | Depth: 11
+Line 1453: end | Starters: 0, Ends: 1 | Depth: 10
+Line 1454: end) | Starters: 0, Ends: 1 | Depth: 9
+Line 1462: if petBlock and petBlock.Parent then petBlock:Destroy() end | Starters: 1, Ends: 1 | Depth: 9
+Line 1470: if pickupPrompt then pickupPrompt:Destroy() end | Starters: 1, Ends: 1 | Depth: 9
+Line 1473: if pPlacePrompt then pPlacePrompt.Enabled = true end | Starters: 1, Ends: 1 | Depth: 9
+Line 1474: end | Starters: 0, Ends: 1 | Depth: 8
+Line 1475: end) | Starters: 0, Ends: 1 | Depth: 7
+Line 1476: end | Starters: 0, Ends: 1 | Depth: 6
+Line 1477: end) | Starters: 0, Ends: 1 | Depth: 5
+Line 1478: end) | Starters: 0, Ends: 1 | Depth: 4
+Line 1481: dropRequest.OnServerEvent:Connect(function(player) | Starters: 1, Ends: 0 | Depth: 5
+Line 1483: if not character then return end | Starters: 1, Ends: 1 | Depth: 5
+Line 1485: if tool then | Starters: 1, Ends: 0 | Depth: 6
+Line 1514: prompt.Triggered:Connect(function(unplayer) | Starters: 1, Ends: 0 | Depth: 7
+Line 1516: if not unchar then return end | Starters: 1, Ends: 1 | Depth: 7
+Line 1517: if unchar:FindFirstChild("DragonEgg") or unplayer.Backpack:FindFirstChild("DragonEgg") then return end | Starters: 1, Ends: 1 | Depth: 7
+Line 1522: end) | Starters: 0, Ends: 1 | Depth: 6
+Line 1523: end | Starters: 0, Ends: 1 | Depth: 5
+Line 1524: end) | Starters: 0, Ends: 1 | Depth: 4
+Line 1527: game.Players.PlayerRemoving:Connect(function(player) | Starters: 1, Ends: 0 | Depth: 5
+Line 1529: if character then | Starters: 1, Ends: 0 | Depth: 6
+Line 1531: if tool then | Starters: 1, Ends: 0 | Depth: 7
+Line 1534: end | Starters: 0, Ends: 1 | Depth: 6
+Line 1535: end | Starters: 0, Ends: 1 | Depth: 5
+Line 1536: end) | Starters: 0, Ends: 1 | Depth: 4
+Line 1539: local function connectDeathDrop(player) | Starters: 1, Ends: 0 | Depth: 5
+Line 1540: player.CharacterRemoving:Connect(function() | Starters: 1, Ends: 0 | Depth: 6
+Line 1542: if character then | Starters: 1, Ends: 0 | Depth: 7
+Line 1544: if tool then | Starters: 1, Ends: 0 | Depth: 8
+Line 1547: end | Starters: 0, Ends: 1 | Depth: 7
+Line 1548: end | Starters: 0, Ends: 1 | Depth: 6
+Line 1549: end) | Starters: 0, Ends: 1 | Depth: 5
+Line 1550: end | Starters: 0, Ends: 1 | Depth: 4
+Line 1552: for _, p in ipairs(game.Players:GetPlayers()) do | Starters: 1, Ends: 0 | Depth: 5
+Line 1554: end | Starters: 0, Ends: 1 | Depth: 4
+Line 1561: task.spawn(function() | Starters: 1, Ends: 0 | Depth: 5
+Line 1562: while true do | Starters: 1, Ends: 0 | Depth: 6
+Line 1568: for _, eggInst in ipairs(activeEggsFolder:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 7
+Line 1569: if eggInst:IsA("BasePart") and not eggInst:GetAttribute("IsHeld") then | Starters: 1, Ends: 0 | Depth: 8
+Line 1571: if spawnPos then | Starters: 1, Ends: 0 | Depth: 9
+Line 1573: end | Starters: 0, Ends: 1 | Depth: 8
+Line 1574: end | Starters: 0, Ends: 1 | Depth: 7
+Line 1575: end | Starters: 0, Ends: 1 | Depth: 6
+Line 1578: for _, plot in ipairs(gardenArea:GetChildren()) do | Starters: 1, Ends: 0 | Depth: 7
+Line 1579: if plot:GetAttribute("Planted") and not plot:GetAttribute("Growing") and plot:GetAttribute("Grown") then | Starters: 1, Ends: 0 | Depth: 8
+Line 1581: if plantedEgg and plantedEgg:IsA("BasePart") then | Starters: 1, Ends: 0 | Depth: 9
+Line 1584: end | Starters: 0, Ends: 1 | Depth: 8
+Line 1585: end | Starters: 0, Ends: 1 | Depth: 7
+Line 1586: end | Starters: 0, Ends: 1 | Depth: 6
+Line 1590: end | Starters: 0, Ends: 1 | Depth: 5
+Line 1591: end) | Starters: 0, Ends: 1 | Depth: 4
+
+Final block depth: 4

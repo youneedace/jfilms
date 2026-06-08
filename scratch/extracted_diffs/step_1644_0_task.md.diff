@@ -1,0 +1,8 @@
+@@ -8,6 +8,7 @@
+   - `[x]` Revamp continue watching layout cards and neon gold progress trackers in [Home.jsx](file:///Users/nic/Desktop/jfilms/src/pages/Home.jsx)
+   - `[x]` Restyle anime category controls and tabs in [Home.jsx](file:///Users/nic/Desktop/jfilms/src/pages/Home.jsx)
+   - `[x]` Center share popup modal in the viewport on mobile screens using a flexbox container layout
++  - `[x]` Wrap search suggestions panel to isolate it from glass-panel relative conflicts in [SearchOverlay.jsx](file:///Users/nic/Desktop/jfilms/src/components/SearchOverlay.jsx)
+ - `[x]` Compile frontend and deploy to GCP production VM
+   - `[x]` Run `npm run build` locally
+   - `[x]` Deploy compiled assets and code changes to remote VM `34.30.11.2`

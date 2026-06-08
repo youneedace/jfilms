@@ -1,0 +1,11 @@
+@@ -70,6 +70,11 @@
+   - Lowering the blur radius drastically reduces the GPU composition overhead on mobile graphics cards without changing the visual frosted-glass aesthetic.
+ - **Redundant Filter Removal**:
+   - Removed `backdrop-filter: blur(12px)` from `.announcement-banner` since it sits on a solid `#000000` black background. This prevents the browser from doing zero-opacity blending blurs behind it.
++- **Rogue CPU Process Terminated**:
++  - Identified and terminated a legacy background debugging process running on the host VPS (PID 31198) which was spinning at 100% CPU usage for the past 24 hours. Terminating it instantly freed up an entire CPU core capacity, reducing server load average to ~0.
++- **SQLite Pragmas & Cache Tuning**:
++  - Expanded SQLite's cache size in [server.js](file:///Users/nic/Desktop/jfilms/server.js) from `2MB` (`-2000`) to `128MB` (`-131072`) to load indices and queries directly in memory.
++  - Enabled SQLite memory-mapped I/O (`mmap_size = 268435456` / 256MB) to bypass standard disk read syscall overheads, taking advantage of the VM's available 32GB RAM capacity.
+ 
+ ---

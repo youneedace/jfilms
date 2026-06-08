@@ -1,0 +1,17 @@
+@@ -1,4 +1,4 @@
+-# Task: UI Rebranding Overhaul (Phase 2)
++# Task: UI Rebranding Overhaul (Phase 2 & 3)
+ 
+ - `[x]` Rebrand SearchOverlay.jsx component
+   - `[x]` Replace backdrop container colors/opacity with solid black/clean styling
+@@ -17,6 +17,10 @@
+ - `[x]` Rebrand ComicsReader.jsx page
+   - `[x]` Adjust sticky header and footer controls to glass panels
+   - `[x]` Style progress line to gold
++- `[x]` Phase 3: Site-Wide Rebranding
++  - `[x]` Rebrand App.jsx modal alerts and copy links to glass panel with gold accents
++  - `[x]` Rebrand Home.jsx section overlays, carousel tracks, clear widgets, and indicators
++  - `[x]` Rebrand AccountPage.jsx profile boxes, theme selection panels, achievement milestone blocks, and SVG circular trackers
+ - `[x]` Verify local build and deploy to server
+   - `[x]` Run npm run build
+   - `[x]` Sync changes and restart backend PM2 service

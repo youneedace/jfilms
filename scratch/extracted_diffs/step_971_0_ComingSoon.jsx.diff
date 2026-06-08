@@ -1,0 +1,55 @@
+@@ -14,7 +14,7 @@
+ const currentYear = new Date().getFullYear();
+ const YEARS = ['all', ...Array.from({ length: currentYear - 1899 }, (_, i) => String(currentYear - i))];
+ 
+-const SELECT_CLS = 'bg-[#121212] border border-white/5 text-gray-300 text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:ring-1 focus:ring-white/20 cursor-pointer transition-all';
++const SELECT_CLS = 'bg-white/5 border border-white/10 text-gray-300 text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:border-[#f5c518]/40 focus:ring-1 focus:ring-[#f5c518]/10 cursor-pointer transition-all';
+ 
+ function ComingSoon() {
+   const [items, setItems] = useState([]);
+@@ -48,7 +48,7 @@
+   const clearFilters = () => { setGenre('all'); setFromYear('all'); setToYear('all'); setMinRating('all'); setPage(1); };
+ 
+   return (
+-    <div className="min-h-screen pb-20">
++    <div className="min-h-screen bg-[#000000] pb-20">
+       <div className="max-w-[1600px] mx-auto px-6 lg:px-12 py-6 lg:py-10">
+         <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-8 lg:mb-10 gap-6">
+           <h1 className="text-3xl lg:text-4xl font-black text-white tracking-tighter uppercase">Coming Soon</h1>
+@@ -55,4 +55,4 @@
+-             <div className="flex items-center gap-2 p-1 bg-[#121212] rounded-full overflow-x-auto scrollbar-hide max-w-full border border-white/5">
++             <div className="flex items-center gap-1 p-1 glass-button rounded-full max-w-full">
+               {SORTS.map(s => (
+                 <button key={s.key} onClick={() => handleSort(s.key)}
+                   className={`whitespace-nowrap px-5 lg:px-6 py-2 rounded-full text-xs lg:text-sm font-bold transition-all duration-300 ${
+@@ -59,4 +59,4 @@
+-               
+<truncated 2514 bytes>
+nimate-pulse" />
+               </div>
+             ))}
+           </div>
+@@ -114,4 +114,4 @@
+-          <div className="flex flex-col items-center justify-center py-40 bg-[#121212] rounded-[3rem] border border-white/5">
++          <div className="flex flex-col items-center justify-center py-40 glass-panel rounded-[3rem]">
+             <span className="text-gray-500 text-lg font-medium">No results found. Try adjusting your filters.</span>
+           </div>
+         ) : (
+@@ -124,7 +124,7 @@
+           <div className="flex items-center justify-center gap-6 mt-16">
+             <button onClick={() => { setPage(p => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }} 
+               disabled={page === 1}
+-              className="w-12 h-12 rounded-full flex items-center justify-center bg-[#121212] border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all">
++              className="w-12 h-12 rounded-full flex items-center justify-center glass-button text-white disabled:opacity-20 transition-all">
+               <ChevronLeft size={24} />
+             </button>
+             <div className="flex items-center gap-2">
+@@ -133,7 +133,7 @@
+             </div>
+             <button onClick={() => { setPage(p => Math.min(totalPages, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }} 
+               disabled={page === totalPages}
+-              className="w-12 h-12 rounded-full flex items-center justify-center bg-[#121212] border border-white/5 text-white disabled:opacity-20 hover:bg-white/5 transition-all">
++              className="w-12 h-12 rounded-full flex items-center justify-center glass-button text-white disabled:opacity-20 transition-all">
+               <ChevronRight size={24} />
+             </button>
+           </div>

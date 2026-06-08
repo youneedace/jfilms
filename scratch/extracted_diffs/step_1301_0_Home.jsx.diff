@@ -1,0 +1,43 @@
+@@ -647,7 +647,7 @@
+                 </div>
+ 
+                 {/* Desktop Thumbnails - bottom right */}
+-                <div className="hidden lg:flex items-end gap-4 absolute bottom-12 right-12 h-24 z-20">
++                <div className="hero-thumbnails-container hidden lg:flex items-end gap-4 absolute bottom-12 right-12 h-24 z-20">
+                   {heroItems.map((item, i) => (
+                     <button 
+                       key={item.id}
+@@ -666,11 +666,11 @@
+             </div>
+ 
+             <button onClick={() => setHeroIndex((heroIndex - 1 + heroItems.length) % heroItems.length)}
+-              className="hidden lg:flex absolute left-8 top-1/2 -translate-y-1/2 bg-black/40 hover:bg-black/60 text-white/70 hover:text-white p-4 rounded-full transition-all border border-white/5 opacity-0 group-hover:opacity-100 backdrop-blur-md">
++              className="hidden lg:flex absolute left-8 top-1/2 -translate-y-1/2 glass-button text-white hover:text-[#f5c518] hover:border-[#f5c518] p-4 rounded-full transition-all duration-300 opacity-0 group-hover:opacity-100 shadow-lg hover:scale-110 active:scale-95 flex items-center justify-center z-30">
+               <ChevronLeft size={28} />
+             </button>
+             <button onClick={() => setHeroIndex((heroIndex + 1) % heroItems.length)}
+-              className="hidden lg:flex absolute right-8 top-1/2 -translate-y-1/2 bg-black/40 hover:bg-black/60 text-white/70 hover:text-white p-4 rounded-full transition-all border border-white/5 opacity-0 group-hover:opacity-100 backdrop-blur-md">
++              className="hidden lg:flex absolute right-8 top-1/2 -translate-y-1/2 glass-button text-white hover:text-[#f5c518] hover:border-[#f5c518] p-4 rounded-ful
+<truncated 7678 bytes>
+sName="text-2xl font-black text-white uppercase tracking-tighter border-l-4 border-[#f5c518] pl-3.5 select-none flex items-center gap-2">
+               Anime Shows
+             </h2>
+           </div>
+@@ -852,7 +852,7 @@
+               {/* Left Arrow Button */}
+               <button 
+                 onClick={scrollAnimeLeft}
+-                className="absolute -left-4 lg:-left-6 top-[40%] -translate-y-1/2 z-30 glass-button text-white p-3 rounded-full opacity-0 group-hover/slider-anime:opacity-100 transition-all duration-300 shadow-lg active:scale-95 flex items-center justify-center"
++                className="absolute -left-4 lg:-left-6 top-[40%] -translate-y-1/2 z-30 glass-button text-white hover:text-[#f5c518] hover:border-[#f5c518] p-3 rounded-full opacity-0 group-hover/slider-anime:opacity-100 transition-all duration-300 shadow-lg active:scale-95 flex items-center justify-center"
+                 title="Scroll Left"
+               >
+                 <ChevronLeft size={20} />
+@@ -860,7 +860,7 @@
+               {/* Right Arrow Button */}
+               <button 
+                 onClick={scrollAnimeRight}
+-                className="absolute -right-4 lg:-right-6 top-[40%] -translate-y-1/2 z-30 glass-button text-white p-3 rounded-full opacity-0 group-hover/slider-anime:opacity-100 transition-all duration-300 shadow-lg active:scale-95 flex items-center justify-center"
++                className="absolute -right-4 lg:-right-6 top-[40%] -translate-y-1/2 z-30 glass-button text-white hover:text-[#f5c518] hover:border-[#f5c518] p-3 rounded-full opacity-0 group-hover/slider-anime:opacity-100 transition-all duration-300 shadow-lg active:scale-95 flex items-center justify-center"
+                 title="Scroll Right"
+               >
+                 <ChevronRight size={20} />

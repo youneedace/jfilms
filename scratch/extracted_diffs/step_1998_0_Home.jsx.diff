@@ -1,0 +1,10 @@
+@@ -558,7 +558,8 @@
+             <div key={`backdrop-${hero.id}`} className="absolute inset-0 animate-in fade-in duration-1000 ease-in-out pointer-events-none select-none">
+               {/* Cover image always rendered as base layer */}
+               <img src={(hero.backdrop && !hero.backdrop.includes('placehold.co') ? hero.backdrop : hero.poster || '').replace(/\/w[0-9]+\//, '/w1280/')} alt={hero.title}
+-                className="hero-cover-image w-full h-full object-cover object-[25%_center] md:object-center scale-105 transition-transform duration-1000 group-hover:scale-100 pointer-events-none" />
++                className="hero-cover-image w-full h-full object-cover object-[25%_center] md:object-center scale-105 transition-transform duration-1000 group-hover:scale-100 pointer-events-none"
++                decoding="async" />
+ 
+               {/* YouTube video container fades in on top once ready */}
+               {showHeroVideo && heroTrailerKey && !isMobile && isHeroIntersecting && (

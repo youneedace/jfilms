@@ -26,3 +26,18 @@ dist-ssr
 *.sln
 *.sw?
 .aider*
+
+# Large binary / media files (exceed GitHub 100MB limit)
+uploads/movies/
+uploads/replays/
+uploads/hls_cache/
+local-editor/venv/
+chrome_profile/
+chrome_profile_inspect/
+jfilms.zip
+server.zip
+ziQi9JOi
+ziVmTbXV
+*.mp4
+*.db-shm
+*.db-wal

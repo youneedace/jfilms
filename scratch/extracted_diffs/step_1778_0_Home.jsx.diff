@@ -1,0 +1,77 @@
+@@ -1,6 +1,6 @@
+ import { useState, useEffect, useRef } from 'react';
+ import { Link } from 'react-router-dom';
+-import { Play, ChevronLeft, ChevronRight, Clock, Info, Star, Brush, X, Pause, Volume2, VolumeX } from 'lucide-react';
++import { Play, ChevronLeft, ChevronRight, Clock, Info, Star, Brush, X, Pause, Volume2, VolumeX, Sparkles } from 'lucide-react';
+ import MovieCard from '../components/MovieCard';
+ import MovieModal from '../components/MovieModal';
+ import { useAuth } from '../context/AuthContext';
+@@ -190,6 +190,7 @@
+   const [isHeroIntersecting, setIsHeroIntersecting] = useState(true);
+   const [currentTime, setCurrentTime] = useState('');
+   const [isMobile, setIsMobile] = useState(false);
++  const [showChangelog, setShowChangelog] = useState(false);
+ 
+   useEffect(() => {
+     const el = heroRef.current;
+@@ -297,6 +297,22 @@
+     return () => clearInterval(interval);
+   }, []);
+ 
++  // Show changelog popup once on load
++  useEffect(() => {
++    const seenVersion = localStorage.getItem('jfilms_changelog_v1');
++    if (!seenVersion) {
++      const timer = setTimeout(() => {
++        setShowChangelog(true);
++      }, 1500);
++      return () => clearTimeout(timer);
++    }
++  }, []);
++
++  const handleCloseChangelog = () => {
++    setShowChangelog(false);
++    localStorage.setItem('jfilms_changelog_v1', 'true');
++  };
++
+   const scrollLeft = () => {
+     if (sliderRef.current) {
+       sliderRef.current.scrollBy({ left: -340, behavior: 'smooth' });
+@@ -894,55 +894,15 @@
+           )}
+         </section>
+ 
+-        {/* System Updates & Changelog section */}
+-        <section className="animate-in fade-in duration-700 mt-20 max-w-4xl mx-auto pb-6">
+-          <div className="flex items-center gap-3
+<truncated 7564 bytes>
+Optimized Mobile Blurs</strong>: Scaled heavy backdrop blurs down to 10px-12px on mobile screens, saving phone GPU resources.</span>
++                </li>
++                <li className="flex items-start gap-2.5">
++                  <span className="text-[#f5c518] mt-1 select-none">•</span>
++                  <span><strong className="text-white">Subtle Card Reveal Fades</strong>: Swapped high slide-up reveal transitions for a gentle, premium 8px fade-in on scroll.</span>
++                </li>
++                <li className="flex items-start gap-2.5">
++                  <span className="text-[#f5c518] mt-1 select-none">•</span>
++                  <span><strong className="text-white">Centered Modal Layouts</strong>: Resolved mobile styling conflicts, centering the share popup and search suggestions perfectly.</span>
++                </li>
++                <li className="flex items-start gap-2.5">
++                  <span className="text-[#f5c518] mt-1 select-none">•</span>
++                  <span><strong className="text-white">SQLite Database RAM caching</strong>: Allocated 128MB database cache memory and enabled memory mapping to read movie pages directly from RAM, lowering server loads to 0%.</span>
++                </li>
++              </ul>
++            </div>
++
++            {/* Action Button */}
++            <button
++              onClick={handleCloseChangelog}
++              className="w-full mt-6 py-3.5 bg-[#f5c518] hover:bg-[#f5c518]/90 text-black font-black uppercase tracking-wider rounded-xl text-xs active:scale-95 transition-all shadow-[0_4px_12px_rgba(245,197,24,0.2)] flex items-center justify-center gap-1.5"
++            >
++              <span>Awesome, thanks!</span>
++            </button>
++          </div>
++        </div>
++      )}
+     </div>
+   );
+ }

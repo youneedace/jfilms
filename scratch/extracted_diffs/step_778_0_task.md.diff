@@ -1,0 +1,13 @@
+@@ -1,9 +1,9 @@
+ # Task: JFilms UI Overhaul & Performance Optimization
+ 
+ - `[x]` Disable canvas background rendering in AnimatedBackground.jsx
+-- `[/]` Overhaul index.css with solid black background and glass-panel utility classes
+-- `[ ]` Optimize rendering performance (hardware acceleration, content visibility, scroll easing)
+-- `[ ]` Apply glossy glass panel styles to MovieCard component
++- `[x]` Overhaul index.css with solid black background and glass-panel utility classes
++- `[x]` Optimize rendering performance (hardware acceleration, content visibility, scroll easing)
++- `[/]` Apply glossy glass panel styles to MovieCard component
+ - `[ ]` Apply glossy glass styles to Navbar capsule
+ - `[ ]` Apply glossy glass panel styles to Home page tabs and layouts
+ - `[ ]` Run client production build

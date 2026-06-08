@@ -1,0 +1,6 @@
+@@ -17,4 +17,6 @@
+   - `[x]` Implement media hover query isolations and mobile blur performance tuning in [index.css](file:///Users/nic/Desktop/jfilms/src/index.css)
+   - `[x]` Terminate legacy hogging Node processes and optimize database cache size & memory-mapped I/O in [server.js](file:///Users/nic/Desktop/jfilms/server.js)
+   - `[x]` Smoothen scroll-reveal card entry animations to a subtle 8px translateY fade-in in [index.css](file:///Users/nic/Desktop/jfilms/src/index.css)
++  - `[x]` Prevent hero slideshow freezes on mobile by skipping YouTube background trailer fetches in [Home.jsx](file:///Users/nic/Desktop/jfilms/src/pages/Home.jsx)
++  - `[x]` Render a premium styled System Updates & Changelog panel at the bottom of the page in [Home.jsx](file:///Users/nic/Desktop/jfilms/src/pages/Home.jsx)

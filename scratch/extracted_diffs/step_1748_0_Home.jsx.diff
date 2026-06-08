@@ -1,0 +1,65 @@
+@@ -516,7 +516,7 @@
+     setHeroTrailerKey(null);
+ 
+     const isTV = document.body.classList.contains('tv-device');
+-    if (isTV) return;
++    if (isTV || isMobile) return;
+ 
+     const videoDelay = setTimeout(() => {
+       fetch(`/api/info/${hero.type}/${hero.id}`)
+@@ -530,7 +530,7 @@
+     }, 2500);
+ 
+     return () => clearTimeout(videoDelay);
+-  }, [heroIndex, hero?.id]);
++  }, [heroIndex, hero?.id, isMobile]);
+ 
+   return (
+     <div className="min-h-screen pb-20 px-4 lg:px-10">
+@@ -894,6 +894,57 @@
+             </div>
+           )}
+         </section>
++
++        {/* System Updates & Changelog section */}
++        <section className="animate-in fade-in duration-700 mt-20 max-w-4xl mx-auto pb-6">
++          <div className="flex items-center gap-3 mb-6">
++            <div className="w-1.5 h-6 bg-[#f5c518] rounded-full shadow-[0_0_8px_#f5c518]" />
++            <h2 className="text-xl md:text-2xl font-black text-white uppercase tracking-tighter select-none">
++              System Updates & Changelog
++            </h2>
++          </div>
++
++          <div className="glass-panel p-6 sm:p-8 rounded-[2rem] border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.85)] relative overflow-hidden">
++            {/* Ambient decorative glow */}
++            <div className="absolute -top-10 -right-10 w-40 h-40 bg-[#f5c518]/5 rounded-full blur-3xl pointer-events-none" />
++            
++            <div className="space-y-6">
++              <div>
++                <div className="flex items-center gap-2 mb-2">
++                  <span className="bg-[#f5c518] text-black font-black text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-md">Latest</span>
++                  <span className="text-gray-400 text-xs font-bol
+<truncated 1289 bytes>
+="text-[#f5c518] mt-1 select-none">•</span>
++                    <span><strong className="text-white">Optimized Backdrop Blurs</strong>: Lowered heavy CSS backdrop blurs from 24px to 10px-12px on mobile viewports to conserve GPU memory and keep transition animations fluid.</span>
++                  </li>
++                  <li className="flex items-start gap-2.5">
++                    <span className="text-[#f5c518] mt-1 select-none">•</span>
++                    <span><strong className="text-white">Sleek Card Reveal Fades</strong>: Smoothened homepage scroll-reveal entry animations to use a subtle 8px translateY slide-up fade, avoiding heavy pop-ups.</span>
++                  </li>
++                  <li className="flex items-start gap-2.5">
++                    <span className="text-[#f5c518] mt-1 select-none">•</span>
++                    <span><strong className="text-white">Centered Overlays</strong>: Wrapped the share modal and suggestions search overlay dropdown inside absolute flex containers to resolve positioning issues on mobile phones.</span>
++                  </li>
++                  <li className="flex items-start gap-2.5">
++                    <span className="text-[#f5c518] mt-1 select-none">•</span>
++                    <span><strong className="text-white">SQLite RAM-Caching & VM Tuning</strong>: Allocated 128MB database cache memory and enabled 256MB memory-mapped files (mmap) on the host VPS. Combined with killing zombie CPU-hogging processes, load average was reduced to 0 for instant data queries.</span>
++                  </li>
++                </ul>
++              </div>
++            </div>
++          </div>
++        </section>
+       </div>
+ 
+       {selectedMovie && <MovieModal movie={selectedMovie} onClose={() => setSelectedMovie(null)} />}

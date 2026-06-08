@@ -1,0 +1,61 @@
+@@ -38,7 +38,7 @@
+   };
+ 
+   return (
+-    <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center py-16 px-4">
++    <div className="min-h-screen bg-[#000000] flex items-center justify-center py-16 px-4">
+       <div className="w-full max-w-xl">
+         <div className="text-center mb-6">
+           <Link to="/home" className="inline-flex items-center mb-2 group">
+@@ -45,10 +45,10 @@
+           </Link>
+         </div>
+ 
+-        <div className="bg-[#121212] border border-white/10 rounded-2xl shadow-2xl overflow-hidden">
++        <div className="glass-panel rounded-2xl shadow-2xl overflow-hidden">
+           {/* Header */}
+           <div className="bg-white/5 border-b border-white/5 px-6 py-4 flex items-center justify-center gap-2">
+-            <Crown className="text-yellow-400" size={20} />
++            <Crown className="text-[#f5c518]" size={20} />
+             <h1 className="text-white text-lg font-bold uppercase tracking-wider">VIP Login</h1>
+           </div>
+ 
+@@ -57,7 +57,7 @@
+               <p className="mb-2">
+                 We're trying to run a great site with no advertisements. This means that we're paying for servers and bandwidth ourselves.
+               </p>
+-              <p className="text-yellow-400 font-semibold mb-2">
++              <p className="text-[#f5c518] font-semibold mb-2">
+                 <Link to="/vip" className="hover:underline">Please consider becoming a VIP User.</Link>
+               </p>
+               <p>Your donation would really help.</p>
+@@ -64,39 +64,39 @@
+ 
+             {/* VIP Perks list */}
+-            <div className="bg-black/30 border border-white/5 rounded-xl p-5 mb-6 max-w-md mx-auto">
+-              <h3 className="text-white text-x
+<truncated 4502 bytes>
+ed
+                       placeholder="VIP Key"
+-                      className="w-full bg-white/5 border border-white/5 text-white pl-9 pr-4 py-2.5 rounded-xl text-xs focus:outline-none focus:border-white/20 transition-all font-medium" 
++                      className="w-full bg-black/40 border border-white/10 text-white pl-9 pr-4 py-2.5 rounded-xl text-xs focus:outline-none focus:border-[#f5c518]/40 focus:ring-1 focus:ring-[#f5c518]/10 transition-all font-medium" 
+                     />
+                   </div>
+                 </div>
+@@ -147,7 +147,7 @@
+               <button 
+                 type="submit" 
+                 disabled={loading}
+-                className="w-full bg-yellow-400 hover:bg-yellow-300 text-black font-extrabold uppercase tracking-wider py-3 rounded-xl transition-all disabled:opacity-50 shadow-lg active:scale-[0.98] text-xs md:text-sm"
++                className="w-full bg-[#f5c518] hover:bg-[#f5c518]/90 text-black font-extrabold uppercase tracking-wider py-3 rounded-xl transition-all disabled:opacity-50 shadow-lg active:scale-[0.98] text-xs md:text-sm"
+               >
+                 {loading ? 'Signing in...' : 'Click here to Sign In'}
+               </button>
+@@ -154,6 +154,6 @@
+               <div className="flex flex-col items-center gap-2 pt-4 text-xs font-semibold uppercase tracking-wider text-gray-500">
+                 <span>Or...</span>
+-                <Link to="/vip" className="text-yellow-400 hover:text-yellow-300 underline transition">
++                <Link to="/vip" className="text-[#f5c518] hover:text-[#f5c518]/90 underline transition">
+                   Click here to become a VIP User
+                 </Link>
+                 <a href="/resetpassword" className="text-gray-500 hover:text-white transition mt-1 text-[10px]">

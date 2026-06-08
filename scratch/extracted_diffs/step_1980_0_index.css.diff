@@ -1,0 +1,21 @@
+@@ -1077,6 +1077,23 @@
+   box-shadow: none !important;
+ }
+ 
++/* --- High-Performance 60FPS+ GPU Scroll & Animation Optimizations --- */
++.reveal-card,
++.poster-card,
++.glass-panel,
++.glass-button {
++  transform: translate3d(0, 0, 0);
++  backface-visibility: hidden;
++  perspective: 1000px;
++}
++
++.overflow-x-auto,
++.overflow-y-auto {
++  -webkit-overflow-scrolling: touch; /* GPU-accelerated inertia scroll on iOS */
++  will-change: scroll-position; /* Compositor hint to bypass repaint latency */
++}
++
++

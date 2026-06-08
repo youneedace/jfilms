@@ -1,0 +1,56 @@
+@@ -7,8 +7,8 @@
+   --accent: 255, 255, 255;
+   --accent-hex: #ffffff;
+   --accent-glow: rgba(255, 255, 255, 0.15);
+-  --bg-gradient: radial-gradient(circle at top, #0f0f0f 0%, #050505 100%);
+-  --bg-color: #050505;
++  --bg-gradient: none;
++  --bg-color: #000000;
+ }
+ 
+ :root.theme-obsidian {
+@@ -15,7 +15,7 @@
+   --accent-hex: #ffffff;
+   --accent-glow: rgba(255, 255, 255, 0.15);
+-  --bg-gradient: radial-gradient(circle at top, #0f0f0f 0%, #050505 100%);
+-  --bg-color: #050505;
++  --bg-gradient: none;
++  --bg-color: #000000;
+ }
+ 
+ :root.theme-emerald {
+@@ -22,7 +22,7 @@
+   --accent-hex: #10b981;
+   --accent-glow: rgba(16, 185, 129, 0.25);
+-  --bg-gradient: radial-gradient(circle at top, #081a12 0%, #020504 100%);
+-  --bg-color: #020504;
++  --bg-gradient: none;
++  --bg-color: #000000;
+ }
+ 
+ :root.theme-amethyst {
+@@ -29,7 +29,7 @@
+   --accent-hex: #a855f7;
+   --accent-glow: rgba(168, 85, 247, 0.25);
+-  --bg-gradient: radial-gradient(circle at top, #140724 0%, #030107 100%);
+-  --bg-color: #030107;
++  --bg-gradient: none;
++  --bg-color: #000000;
+ }
+ 
+ body {
+@@ -37,13 +37,7 @@
+ }
+ 
+ body::before {
+-  content: "";
+-  position: absolute;
+-  inset: 0;
+-  z-index: -10;
+-  background: var(--bg-gradient) !important;
+-  pointer-events: none;
+-  min-height: 100vh;
++  display: none !important;
+ }
+ 
+ /* Accent helper utilities */

@@ -1,0 +1,22 @@
+@@ -54,7 +54,20 @@
+ 
+ ---
+ 
+-## 2. Compilation & Deployment
++## 2. Performance & Smoothness Optimizations
++
++- **Mobile Touch-Scroll Hover Fix**:
++  - Encapsulated active `:hover` state rules (including `.poster-card:hover`, `.poster-overlay` fade-in, `.glass-button:hover`, `.accent-border-hover:hover`, and navigation items hover states) inside a `@media (hover: hover)` media query block.
++  - This completely prevents touch-screen devices from triggering expensive redraws, transform computations, and backdrop filter blurs while scrolling or touching, eliminating scroll stutter and stuck hover states.
++- **Mobile Blur Reduction**:
++  - Reduced heavy `backdrop-filter: blur(24px)` and `blur(20px)` rules on `.nav-capsule`, `.glass-panel`, and top bars down to `10px` and `12px` inside mobile viewport queries.
++  - Lowering the blur radius drastically reduces the GPU composition overhead on mobile graphics cards without changing the visual frosted-glass aesthetic.
++- **Redundant Filter Removal**:
++  - Removed `backdrop-filter: blur(12px)` from `.announcement-banner` since it sits on a solid `#000000` black background. This prevents the browser from doing zero-opacity blending blurs behind it.
++
++---
++
++## 3. Compilation & Deployment
+ 
+ - **Production Build**: Ran `npm run build` locally, successfully compiling the production bundles.
+ - **Sync to VM**: Deployed the compiled frontend assets and codebase to the GCP VM (`34.30.11.2`) via `rsync`.

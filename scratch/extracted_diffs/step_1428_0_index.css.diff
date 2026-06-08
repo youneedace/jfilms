@@ -1,0 +1,81 @@
+@@ -962,15 +962,36 @@
+ /* Mobile Responsive Adjustments for Bottom Navbar & TopBar */
+ @media (max-width: 767px) {
+   .nav-capsule {
+-    padding-left: 0.65rem !important;
+-    padding-right: 0.65rem !important;
+-    padding-top: 0.35rem !important;
+-    padding-bottom: 0.35rem !important;
+-    border-radius: 1.75rem !important;
+-  }
+-  .nav-item-btn {
+-    padding: 6px 8px !important;
+-    border-radius: 1rem !important;
++    background: transparent !important;
++    backdrop-filter: none !important;
++    -webkit-backdrop-filter: none !important;
++    border: none !important;
++    box-shadow: none !important;
++    padding-left: 0.25rem !important;
++    padding-right: 0.25rem !important;
++    padding-top: 0.25rem !important;
++    padding-bottom: 0.25rem !important;
++  }
++  .nav-item-btn {
++    padding: 6px 10px !important;
++    border-radius: 1.25rem !important;
++    color: rgba(255, 255, 255, 0.45) !important;
++  }
++  .nav-item-btn:hover {
++    color: #ffffff !important;
++    background-color: rgba(255, 255, 255, 0.05) !important;
++  }
++  .nav-item-btn-active {
++    background-color: #f5c518 !important;
++    color: #000000 !important;
++    border-color: #f5c518 !important;
++    box-shadow: 0 4px 15px rgba(245, 197, 24, 0.45) !important;
++  }
++  .nav-item-btn-active .nav-icon-wrapper {
++    color: #000000 !important;
++  }
++  .nav-item-btn-active .nav-label {
++    color: #000000 !important;
+   }
+   .nav-label {
+     font-size: 8px !important;
+@@ -977,5 +977,5 @@
+     margin-top: 2.5px !important;
+-    font-weight: 700 !important;
++    font-weight: 800 !important;
+   }
+   .nav-icon-wrapper {
+     padding: 1px !important;
+@@ -991,14 +991,19 @@
+ /* Extra support for extremely narrow screens (e.g. 320px) */
+ @media (max-width: 360px) {
+   .nav-capsule {
+-    padding-left: 0.4rem !important;
+-    padding-right: 0.4rem !important;
+-    padding-top: 0.25rem !important;
+-    padding-bottom: 0.25rem !important;
+-  }
+-  .nav-item-btn {
+-    padding: 4px 6px !important;
+-    border-radius: 0.8rem !important;
++    background: transparent !important;
++    backdrop-filter: none !important;
++    -webkit-backdrop-filter: none !important;
++    border: none !important;
++    box-shadow: none !important;
++    padding-left: 0.15rem !important;
++    padding-right: 0.15rem !important;
++    padding-top: 0.15rem !important;
++    padding-bottom: 0.15rem !important;
++  }
++  .nav-item-btn {
++    padding: 5px 8px !important;
++    border-radius: 1rem !important;
+   }
+   .nav-label {
+     font-size: 7.5px !important;

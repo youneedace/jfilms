@@ -1,0 +1,16 @@
+@@ -276,6 +276,8 @@
+     }
+   };
+ 
++  const [isTV, setIsTV] = useState(false);
++
+   useEffect(() => {
+     const checkMobile = () => setIsMobile(window.innerWidth < 768);
+     checkMobile();
+@@ -282,3 +282,7 @@
++    
++    // Detect TV Device mode on mount
++    setIsTV(document.body.classList.contains('tv-device'));
++    
+     return () => window.removeEventListener('resize', checkMobile);
+   }, []);

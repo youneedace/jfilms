@@ -1,0 +1,38 @@
+@@ -2182,12 +2182,21 @@
+       return res.status(404).json({ success: false, error: 'Season not found' });
+     }
+ 
+-    // Query DB to find episodes of this season marked as unavailable
+-    const rows = db.prepare('SELECT tmdb_id FROM stream_resolutions WHERE tmdb_id LIKE ? AND is_available = 0').all(`tv_${id}_s${seasonNum}e%`);
+-    const unavailableEpisodes = new Set(rows.map(r => {
++    // Query DB to find episode overrides (both available and unavailable)
++    const rows = db.prepare('SELECT tmdb_id, is_available FROM stream_resolutions WHERE tmdb_id LIKE ?').all(`tv_${id}_s${seasonNum}e%`);
++    const unavailableEpisodes = new Set();
++    const availableEpisodes = new Set();
++    rows.forEach(r => {
+       const match = r.tmdb_id.match(/e(\d+)$/);
+-      return match ? parseInt(match[1]) : null;
+-    }).filter(e => e !== null));
++      if (match) {
++        const epNum = parseInt(match[1]);
++        if (r.is_available === 1) {
++          availableEpisodes.add(epNum);
++        } else if (r.is_available === 0) {
++          unavailableEpisodes.add(epNum);
++        }
++      }
++    });
+ 
+     const nowStr = new Date().toISOString().split('T')[0];
+ 
+@@ -2199,6 +2199,10 @@
+         overview: e.overview || ''
+       }))
+       .filter(e => {
++        // Bypass air date checks if the episode is explicitly marked as available in our database overrides
++        if (availableEpisodes.has(e.episode_number)) {
++          return true;
++        }
+         // Skip episodes that have not aired yet
+         if (e.air_date && e.air_date > nowStr) {
+           return false;

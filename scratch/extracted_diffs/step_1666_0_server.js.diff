@@ -1,0 +1,10 @@
+@@ -224,7 +224,8 @@
+ db.pragma('journal_mode = WAL');
+ db.pragma('synchronous = NORMAL');
+ db.pragma('temp_store = MEMORY');
+-db.pragma('cache_size = -2000');
++db.pragma('cache_size = -131072'); // Increase database cache size to 128MB (since VM has 32GB RAM)
++db.pragma('mmap_size = 268435456'); // Enable memory-mapped I/O up to 256MB for direct virtual memory mapping
+ 
+ // Prepared statements auto-caching to avoid query compiling overhead
+ const originalPrepare = db.prepare.bind(db);

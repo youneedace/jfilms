@@ -1,0 +1,9 @@
+@@ -101,7 +101,7 @@
+   };
+ 
+   return (
+-    <div className="topbar-glass fixed top-0 left-0 right-0 h-16 z-40 px-5 lg:px-10 flex items-center justify-between">
++    <div className="topbar-glass fixed top-0 left-0 right-0 h-16 z-50 px-5 lg:px-10 flex items-center justify-between">
+       {/* Left Actions */}
+       <div className="flex items-center gap-2 z-10">
+         {/* Offline Cinema Link */}

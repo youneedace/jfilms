@@ -1,0 +1,10 @@
+@@ -62,6 +62,9 @@
+ 
+ ## 2. Performance & Smoothness Optimizations
+ 
++- **Sleek Card Scroll-Reveal Fade-In**:
++  - Replaced the heavy card entry animation (which used a `28px` translateY slide-up and a `scale(0.97)` pop) with a very gentle, subtle `8px` translateY slide-up and soft opacity transition.
++  - This removes visual scale pops and reduces repaint overhead, resulting in an elegant and premium fade-in effect when scrolling through catalog rows.
+ - **Mobile Touch-Scroll Hover Fix**:
+   - Encapsulated active `:hover` state rules (including `.poster-card:hover`, `.poster-overlay` fade-in, `.glass-button:hover`, `.accent-border-hover:hover`, and navigation items hover states) inside a `@media (hover: hover)` media query block.
+   - This completely prevents touch-screen devices from triggering expensive redraws, transform computations, and backdrop filter blurs while scrolling or touching, eliminating scroll stutter and stuck hover states.

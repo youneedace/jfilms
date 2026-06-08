@@ -1,0 +1,35 @@
+@@ -540,7 +540,13 @@
+                   <div className="flex gap-2">
+                     <span className="text-[#f5c518] shrink-0 text-sm">🚀</span>
+                     <p>
+-                      <strong className="text-white font-bold">Triple-VPS Load-Balanced Grid:</strong> Migrated entire core infrastructure to a 3-server VPS architecture. Queries, scraping resolvers, and media proxies now run on dedicated load-balanced nodes, completely eliminating backend bottlenecks and buffering.
++                      <strong className="text-white font-bold">Triple JFilms VPS Network:</strong> Upgraded core architecture to a 3-server load-balanced VPS network. Database queries, catalog servers, and video nodes now operate on dedicated hardware to guarantee zero buffering and maximum availability.
++                    </p>
++                  </div>
++                  <div className="flex gap-2">
++                    <span className="text-[#f5c518] shrink-0 text-sm">✨</span>
++                    <p>
++                      <strong className="text-white font-bold">Premium UI Visual Revamp:</strong> Redesigned the homepage catalog rows with sleek glass-morphism panels, glowing gold category borders, custom hover buttons, and subtle scroll-reveal fade-in transitions.
+                     </p>
+                   </div>
+                   <div className="flex gap-2">
+@@ -547,5 +547,5 @@
+                     <p>
+-                      <strong className="text-white font-bold">Smart TV Remote Parity:</strong> Implemented gold focus rings, custom remote navigation layouts, and lighter effects for TV browsers.
++                      <strong className="text-white font-bold">Smart TV Remote Optimization:</strong> Added dedicated remote controller compatibility, gold active focus state rings, and customized high-performance layout modes for Smart TVs.
+                     </p>
+                   </div>
+                   <div className="flex gap-2">
+@@ -552,11 +552,5 @@
+                     <p>
+-                      <strong className="text-white font-bold">Lag-Free Experience:</strong> Isolated touch states on mobile, reduced heavy blur repaints, and optimized SQLite databases.
+-                    </p>
+-                  </div>
+-                  <div className="flex gap-2">
+-                    <span className="text-[#f5c518] shrink-0 text-sm">🍿</span>
+-                    <p>
+-                      <strong className="text-white font-bold">Autoplay Sync:</strong> Synchronized carousel loading states and progress indicators across all platforms.
++                      <strong className="text-white font-bold">60FPS Scroll & Autoplay:</strong> Synchronized slideshow autoplay intervals and dot loading indicators, optimized touch interactions, and eliminated graphic filters overhead.
+                     </p>
+                   </div>
+                 </div>

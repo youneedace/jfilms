@@ -1,0 +1,39 @@
+@@ -221,11 +221,11 @@
+     <div className="fixed inset-0 z-[11000] flex items-center justify-center p-4 md:p-8 animate-in fade-in duration-300" onClick={onClose}>
+       <div className="absolute inset-0 bg-black/90 backdrop-blur-md" />
+       <div
+-        className="relative bg-[#0a0a0a] rounded-[2.5rem] overflow-hidden max-w-4xl w-full shadow-2xl border border-white/5 h-[85vh] max-h-[620px] flex flex-col md:flex-row animate-in zoom-in-95 duration-300"
++        className="relative overflow-hidden max-w-4xl w-full flex flex-col md:flex-row animate-in zoom-in-95 duration-300 glass-panel h-[85vh] max-h-[620px] rounded-[2.5rem]"
+         onClick={e => e.stopPropagation()}
+       >
+         {/* Ambient Theater Glow Backdrop */}
+-        <div className="absolute inset-0 -z-10 opacity-[0.22] blur-[110px] saturate-[2.2] pointer-events-none overflow-hidden scale-110 select-none animate-pulse" style={{ willChange: 'opacity' }}>
++        <div className="absolute inset-0 -z-10 opacity-[0.22] blur-[110px] saturate-[2.2] pointer-events-none overflow-hidden scale-110 select-none" style={{ willChange: 'opacity' }}>
+           <img src={movie.poster} className="w-full h-full object-cover" alt="" />
+         </div>
+ 
+@@ -232,8 +232,8 @@
+         {showTrailer && info?.trailerKey ? (
+-          <div className="absolute inset-0 z-30 bg-[#0a0a0a] flex flex-col items-center justify-center p-4 md:p-8 animate-in fade-in duration-300">
++          <div className="absolute inset-0 z-30 bg-black flex flex-col items-center justify-center p-4 md:p-8 animate-in fade-in duration-300">
+             <button 
+               onClick={() => setShowTrailer(false)}
+-              className="absolute top-6 right-6 z-40 bg-white/5 hover:b
+<truncated 10356 bytes>
+ive animate-in zoom-in-95 duration-300">
+-              <Calendar className="text-yellow-400 mx-auto mb-6 animate-pulse" size={56} style={{ filter: 'drop-shadow(0 0 10px rgba(250,204,21,0.2))' }} />
++          <div className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-300 animate-duration-300">
++            <div className="border border-white/10 rounded-[2.5rem] p-8 max-w-md w-full text-center shadow-2xl relative animate-in zoom-in-95 duration-300 glass-panel">
++              <Calendar className="text-[#f5c518] mx-auto mb-6 animate-pulse" size={56} style={{ filter: 'drop-shadow(0 0 10px rgba(245,197,24,0.2))' }} />
+               <h3 className="text-white text-2xl font-black uppercase tracking-tighter mb-3">Movie Not Available</h3>
+-              <p className="text-gray-400 text-xs font-semibold leading-relaxed mb-8 max-w-xs mx-auto">
++              <p className="text-white/60 text-xs font-semibold leading-relaxed mb-8 max-w-xs mx-auto">
+                 There is no release version of this movie yet. Once there is, we will update it.
+               </p>
+               <button 
+@@ -397,4 +397,4 @@
+-                className="w-full bg-white hover:bg-gray-100 text-black font-black uppercase tracking-widest py-4 rounded-full transition-all active:scale-95 shadow-[0_4px_20px_rgba(255,255,255,0.15)] text-xs"
++                className="w-full bg-[#f5c518] hover:bg-[#f5c518]/90 text-black font-black uppercase tracking-widest py-4 rounded-full transition-all active:scale-95 shadow-[0_4px_20px_rgba(245,197,24,0.25)] text-xs"
+               >
+                 Okay, Got It
+               </button>
