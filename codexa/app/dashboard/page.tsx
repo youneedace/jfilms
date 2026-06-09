@@ -435,7 +435,7 @@ export default function Dashboard() {
           const errorMsg: Message = {
             id: generateId(),
             role: "assistant",
-            content: `⚠️ API Error: ${parsedMsg}. (Gemini is experiencing high demand under free-tier quota, please retry in a few seconds).`,
+            content: `⚠️ API Error: ${parsedMsg}. Please try again in a few seconds.`,
             timestamp: new Date(),
           };
           setChats((prev) =>
