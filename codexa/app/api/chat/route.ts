@@ -131,11 +131,51 @@ Never write more than 2-3 sentences of prose. The code does the talking.`;
 
 export async function POST(req: NextRequest) {
   try {
-    const { messages, model, activeScript, gameContext } = await req.json();
+    const { messages, model, activeScript, gameContext, selectedTheme } = await req.json();
     const modelId = model || "gemini-2.5-flash-preview-05-20";
 
     // ── Build dynamic system prompt with full game context ──────────────────
     let dynamicSystemPrompt = SYSTEM_PROMPT;
+
+    if (selectedTheme) {
+      let themeConfig = "";
+      if (selectedTheme === "Stud UI") {
+        themeConfig = `
+* Header Frame: UIGradient from RGB(0, 162, 255) to RGB(0, 102, 204) (Deep blue gradient title bar)
+* Window Background: Color3.fromRGB(30, 32, 38)
+* Sub-containers / Items: Color3.fromRGB(24, 25, 30)
+* Primary Button Background: UIGradient from RGB(0, 220, 110) to RGB(0, 180, 80) (Vibrant green action button)
+* Primary Button Stroke: UIStroke with Color3.fromRGB(0, 0, 0), Thickness = 2
+* Primary Button Font: Enum.Font.FredokaOne (Bold, white text with black shadow)
+* Window Outlines: UIStroke with Color3.fromRGB(15, 15, 18), Thickness = 2
+* Close Button Background: Color3.fromRGB(220, 50, 50) with black outline and white 'X'`;
+      } else if (selectedTheme === "Dracula") {
+        themeConfig = `
+* Header Frame: UIGradient from RGB(160, 80, 220) to RGB(120, 40, 180) (Gothic purple title bar)
+* Window Background: Color3.fromRGB(24, 20, 32)
+* Sub-containers / Items: Color3.fromRGB(32, 28, 44)
+* Primary Button Background: UIGradient from RGB(255, 105, 180) to RGB(220, 20, 60) (Neon pink action button)
+* Primary Button Stroke: UIStroke with Color3.fromRGB(10, 5, 15), Thickness = 2
+* Primary Button Font: Enum.Font.GothamBold (White text)
+* Window Outlines: UIStroke with Color3.fromRGB(12, 10, 16), Thickness = 2
+* Close Button Background: Color3.fromRGB(239, 68, 68) with black outline and white 'X'`;
+      } else if (selectedTheme === "Zap") {
+        themeConfig = `
+* Header Frame: UIGradient from RGB(255, 100, 0) to RGB(200, 50, 0) (High-contrast orange title bar)
+* Window Background: Color3.fromRGB(20, 20, 20)
+* Sub-containers / Items: Color3.fromRGB(35, 35, 35)
+* Primary Button Background: UIGradient from RGB(120, 255, 0) to RGB(50, 200, 0) (Lime green action button)
+* Primary Button Stroke: UIStroke with Color3.fromRGB(0, 0, 0), Thickness = 2
+* Primary Button Font: Enum.Font.FredokaOne (Stark black/white text)
+* Window Outlines: UIStroke with Color3.fromRGB(0, 0, 0), Thickness = 2.5
+* Close Button Background: Color3.fromRGB(220, 50, 50) with black outline and white 'X'`;
+      } else if (selectedTheme === "Custom") {
+        themeConfig = `
+* Focus on creating professional, responsive UIs with elegant glassmorphic effects (subtle transparency, dark borders) or colors matching the user's explicit request.`;
+      }
+
+      dynamicSystemPrompt += `\n\n==================================================\nTHEME INSTRUCTION (APPLY THIS STYLE)\n==================================================\nYou MUST build the user interface using the active theme details below. Parent all styling elements (UICorner, UIStroke, UIGradient) as specified:${themeConfig}\n==================================================`;
+    }
 
     if (gameContext) {
       const scripts: any[] = gameContext.scripts || [];

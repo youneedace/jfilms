@@ -619,6 +619,13 @@ const MODELS_LIST = [
   { id: "gemini-1.5-pro", name: "Gemini 1.5 Pro", category: "Text-out models" },
 ];
 
+const THEMES_LIST = [
+  { id: "Stud UI", name: "Stud UI 🔵🟡", colors: "Blue Header, Dark Body, Stark Outline", preview: ["#00a2ff", "#1e2026", "#000000"] },
+  { id: "Dracula", name: "Dracula 🟣🔴", colors: "Purple Header, Dark Purple Body, Dark Outline", preview: ["#a050dc", "#181420", "#201c2c"] },
+  { id: "Zap", name: "Zap 🔴🟢", colors: "Orange Header, Muted Gray Body, Lime Action", preview: ["#ff6400", "#141414", "#78ff00"] },
+  { id: "Custom", name: "Custom ⚪⚫", colors: "Fully Customizable style", preview: ["#555555", "#1c1c1c", "#aaaaaa"] },
+];
+
 // ── Main Dashboard ─────────────────────────────────────────────────────────
 export default function Dashboard() {
   const [chats, setChats] = useState<Chat[]>([]);
@@ -667,10 +674,12 @@ export default function Dashboard() {
   const [showImageTooltip, setShowImageTooltip] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const dragCounter = useRef(0);
   const [selectedModel, setSelectedModel] = useState<string>("gemini-2.5-flash-preview-05-20");
   const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
   const modelRef = useRef<HTMLDivElement>(null);
+  const [selectedTheme, setSelectedTheme] = useState<string>("Stud UI");
+  const [showThemeDropdown, setShowThemeDropdown] = useState<boolean>(false);
+  const themeRef = useRef<HTMLDivElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
@@ -680,6 +689,9 @@ export default function Dashboard() {
       }
       if (modelRef.current && !modelRef.current.contains(event.target as any)) {
         setShowModelDropdown(false);
+      }
+      if (themeRef.current && !themeRef.current.contains(event.target as any)) {
+        setShowThemeDropdown(false);
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
@@ -1101,6 +1113,7 @@ export default function Dashboard() {
               model: selectedModel,
               activeScript: activeScriptCtx,
               gameContext: gameContextCtx,
+              selectedTheme,
             }),
           });
           if (res.ok) break;
@@ -2252,6 +2265,61 @@ export default function Dashboard() {
                                 </button>
                               ))}
                             </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Theme Selector Dropdown Pill */}
+                  <div className="theme-selector-container" ref={themeRef} style={{ marginLeft: "10px", position: "relative" }}>
+                    <div 
+                      className="toolbar-theme-chip" 
+                      title="UI Theme Selector" 
+                      onClick={() => setShowThemeDropdown(!showThemeDropdown)}
+                      style={{ border: "1px solid rgba(255, 255, 255, 0.08)", background: "rgba(255, 255, 255, 0.02)", borderRadius: "10px", padding: "6px 12px", display: "inline-flex", alignItems: "center", cursor: "pointer", userSelect: "none" }}
+                    >
+                      <div style={{ display: "flex", gap: "3px", marginRight: "6px" }}>
+                        {THEMES_LIST.find(t => t.id === selectedTheme)?.preview.map((color, idx) => (
+                          <div key={idx} style={{ width: "6px", height: "6px", borderRadius: "50%", background: color }} />
+                        ))}
+                      </div>
+                      <span style={{ color: "rgba(255,255,255,0.65)", fontSize: "12px", fontWeight: "500" }}>{THEMES_LIST.find(t => t.id === selectedTheme)?.name || selectedTheme}</span>
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginLeft: "6px", opacity: 0.5 }}>
+                        <polyline points="6 9 12 15 18 9" />
+                      </svg>
+                    </div>
+
+                    {showThemeDropdown && (
+                      <div className="model-dropdown-card" style={{ right: 0, left: "auto" }}>
+                        <div className="model-dropdown-list">
+                          <div className="model-category-header">UI Themes</div>
+                          {THEMES_LIST.map(theme => (
+                            <button
+                              key={theme.id}
+                              className={`model-option-btn ${selectedTheme === theme.id ? "active" : ""}`}
+                              onClick={() => {
+                                setSelectedTheme(theme.id);
+                                setShowThemeDropdown(false);
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
+                                <div style={{ display: "flex", gap: "2px" }}>
+                                  {theme.preview.map((color, idx) => (
+                                    <div key={idx} style={{ width: "6px", height: "6px", borderRadius: "50%", background: color }} />
+                                  ))}
+                                </div>
+                                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "1px" }}>
+                                  <span style={{ fontSize: "12px" }}>{theme.name}</span>
+                                  <span style={{ fontSize: "9px", color: "rgba(255,255,255,0.4)" }}>{theme.colors}</span>
+                                </div>
+                              </div>
+                              {selectedTheme === theme.id && (
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                              )}
+                            </button>
                           ))}
                         </div>
                       </div>
