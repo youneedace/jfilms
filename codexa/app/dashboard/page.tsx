@@ -728,8 +728,8 @@ export default function Dashboard() {
           const data = await res.json();
           setPluginSession(data);
         }
-      } catch (err) {
-        console.error("Plugin connection poll failed:", err);
+      } catch {
+        // Silently ignore — plugin server may not be running yet
       }
     };
     fetchSession();

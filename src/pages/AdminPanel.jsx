@@ -277,22 +277,26 @@ function AdminPanel() {
   };
 
   const handleGrantVip = async (userId, days = 30) => {
-    await fetch(ADMIN_PREFIX + 'grant-vip', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ userId, days })
-    });
+    try {
+      await fetch(ADMIN_PREFIX + 'grant-vip', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ userId, days })
+      });
+    } catch {}
     fetchUsers();
     fetchStats();
     fetchActivity();
   };
 
   const handleRevokeVip = async (userId) => {
-    await fetch(ADMIN_PREFIX + 'revoke-vip', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ userId })
-    });
+    try {
+      await fetch(ADMIN_PREFIX + 'revoke-vip', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ userId })
+      });
+    } catch {}
     fetchUsers();
     fetchStats();
     fetchActivity();

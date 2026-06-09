@@ -455,6 +455,7 @@ function Home() {
     fetch(`/api/movies?page=1&sort=${tab}`)
       .then(r => r.json())
       .then(d => { if (d.success) { setMovies(d.results || []); setMovieTotalPages(d.totalPages || 500); } })
+      .catch(() => {})
       .finally(() => setMovieLoading(false));
   };
 
@@ -464,6 +465,7 @@ function Home() {
     fetch(`/api/movies?page=${newPage}&sort=${movieTab}`)
       .then(r => r.json())
       .then(d => { if (d.success) { setMovies(d.results || []); setMovieTotalPages(d.totalPages || 500); } })
+      .catch(() => {})
       .finally(() => setMovieLoading(false));
   };
 
@@ -474,6 +476,7 @@ function Home() {
     fetch(`/api/tv?page=1&sort=${tab}`)
       .then(r => r.json())
       .then(d => { if (d.success) { setTv(d.results || []); setTvTotalPages(d.totalPages || 500); } })
+      .catch(() => {})
       .finally(() => setTvLoading(false));
   };
 
@@ -483,6 +486,7 @@ function Home() {
     fetch(`/api/tv?page=${newPage}&sort=${tvTab}`)
       .then(r => r.json())
       .then(d => { if (d.success) { setTv(d.results || []); setTvTotalPages(d.totalPages || 500); } })
+      .catch(() => {})
       .finally(() => setTvLoading(false));
   };
 
@@ -521,7 +525,7 @@ function Home() {
             setShowHeroVideo(true);
           }
         })
-        .catch(console.error);
+        .catch(() => {});
     }, 2500);
 
     return () => clearTimeout(videoDelay);
