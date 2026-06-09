@@ -230,8 +230,7 @@ export default function Dashboard() {
   const dragCounter = useRef(0);
   const [selectedModel, setSelectedModel] = useState<string>("gemini-2.5-flash-preview-05-20");
   const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
-  const modelRef = useRef<HTMLDivElement>(null);
-  const hasLoadedChats = useRef(false);
+  const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -320,12 +319,12 @@ export default function Dashboard() {
         }
       }
     } catch {}
-    hasLoadedChats.current = true;
+    setIsLoaded(true);
   }, []);
 
   // Save chats to localStorage
   useEffect(() => {
-    if (hasLoadedChats.current) {
+    if (isLoaded) {
       try {
         localStorage.setItem("syntro_chats", JSON.stringify(chats));
       } catch (err) {
@@ -359,18 +358,18 @@ export default function Dashboard() {
         }
       }
     }
-  }, [chats, activeChatId, showToast]);
+  }, [chats, activeChatId, showToast, isLoaded]);
 
   // Save activeChatId to localStorage
   useEffect(() => {
-    if (hasLoadedChats.current) {
+    if (isLoaded) {
       if (activeChatId) {
         localStorage.setItem("syntro_active_chat_id", activeChatId);
       } else {
         localStorage.removeItem("syntro_active_chat_id");
       }
     }
-  }, [activeChatId]);
+  }, [activeChatId, isLoaded]);
 
   // Scroll to bottom
   useEffect(() => {
