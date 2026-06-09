@@ -1091,24 +1091,20 @@ export default function Dashboard() {
                 src="/syntro-logo.png"
                 alt="Syntro"
                 className="welcome-logo"
+                style={{ width: "96px", height: "96px" }}
               />
               <h1 className="welcome-title">Syntro</h1>
               <p className="welcome-subtitle">
-                AI code agent for Roblox — turn words into games
+                turn words into Roblox games
               </p>
-              <div className="example-prompts">
-                {EXAMPLE_PROMPTS.map((p, i) => (
-                  <button
-                    key={i}
-                    className="example-prompt"
-                    onClick={() => sendMessage(p.prompt)}
-                  >
-                    <span className="example-prompt-icon">{p.icon}</span>
-                    <strong style={{ color: "rgba(255,255,255,0.7)", fontSize: "12.5px" }}>{p.label}</strong>
-                    <br />
-                    <span style={{ fontSize: "11.5px", opacity: 0.6 }}>{p.prompt.slice(0, 55)}…</span>
-                  </button>
-                ))}
+              
+              <div className="explore-pill">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginRight: "6px" }}>
+                  <circle cx="12" cy="12" r="10" />
+                  <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+                </svg>
+                Explore
+                <kbd className="explore-kbd">⌘2</kbd>
               </div>
             </div>
           ) : (
@@ -1161,8 +1157,8 @@ export default function Dashboard() {
                 ref={textareaRef}
                 className="chat-input"
                 placeholder={pluginSession.connected
-                  ? `Ask Syntro anything about ${pluginSession.gameName}…`
-                  : "Describe a system, ask for Luau code, or ask anything Roblox…"}
+                  ? `Ask Syntro anything about ${pluginSession.gameName}...`
+                  : "Connect the Syntro plugin in Roblox Studio first"}
                 value={input}
                 onChange={handleInputChange}
                 onKeyDown={handleKeyDown}
@@ -1173,46 +1169,53 @@ export default function Dashboard() {
                 <div className="input-toolbar-left">
                   {/* Mention / context btn */}
                   <button className="toolbar-icon-btn" title="Mention context" tabIndex={-1}>@</button>
+                  
                   {/* Roblox sync shortcut */}
                   <button
-                    className="toolbar-icon-btn"
-                    title="Roblox Sync"
+                    className={`toolbar-icon-btn roblox-hexagon-btn ${pluginSession.connected ? "" : "disconnected"}`}
+                    title={pluginSession.connected ? "Connected to Roblox Studio" : "Disconnected from Roblox Studio"}
                     onClick={() => setShowSyncPane(!showSyncPane)}
-                    style={pluginSession.connected ? { color: "#34d399" } : {}}
                   >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 2l8.66 5v10L12 22l-8.66-5V7z"/>
                     </svg>
                   </button>
+                  
                   {/* Plan mode chip */}
-                  <Link href="/plan" className="toolbar-icon-btn" title="Plan mode" style={{ textDecoration: "none", fontSize: "12px", fontWeight: 600, color: "rgba(255,255,255,0.35)", gap: "3px", display: "flex", alignItems: "center", width: "auto", padding: "0 8px" }}>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16h16V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  <Link href="/plan" className="plan-mode-btn" title="Plan mode">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16h16V8z"/>
+                      <polyline points="14 2 14 8 20 8"/>
+                      <line x1="9" y1="13" x2="15" y2="13"/>
+                      <line x1="9" y1="17" x2="15" y2="17"/>
+                    </svg>
                     Plan
                   </Link>
                 </div>
                 <div className="input-toolbar-right">
                   <span className="toolbar-model-chip">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" style={{ color: "#4285F4" }}>
-                      <path d="M12 2L2 7l10 5 10-5-10-5z" fill="currentColor" />
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="#3b82f6" stroke="#3b82f6" strokeWidth="1" style={{ marginRight: "3px" }}>
+                      <path d="M12 2L2 12l10 10 10-10z" />
                     </svg>
                     Gemini Flash
                   </span>
-                  <span className="toolbar-credits" title="Credits remaining">
-                    🎮 {1500 - usedCredits}
+                  <span className="toolbar-credits-pill" title="Credits remaining">
+                    <span style={{ fontSize: "14px", marginRight: "3px" }}>🎮</span>
+                    <span>{1500 - usedCredits}</span>
                   </span>
                   <button
-                    className="send-btn"
+                    className={`send-btn ${input.trim() ? "active" : ""}`}
                     onClick={() => sendMessage(input)}
                     disabled={!input.trim() || isLoading}
                     title="Send"
                   >
                     {isLoading ? (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ animation: "spin 1s linear infinite", width: 15, height: 15 }}>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ animation: "spin 1s linear infinite", width: 14, height: 14 }}>
                         <circle cx="12" cy="12" r="10" strokeOpacity="0.3" />
                         <path d="M12 2a10 10 0 0 1 10 10" />
                       </svg>
                     ) : (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                         <line x1="22" y1="2" x2="11" y2="13" />
                         <polygon points="22 2 15 22 11 13 2 9 22 2" />
                       </svg>

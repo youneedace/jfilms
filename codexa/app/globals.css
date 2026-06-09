@@ -983,29 +983,63 @@ body {
 }
 
 .welcome-logo {
-  width: 72px;
-  height: 72px;
+  width: 96px;
+  height: 96px;
   object-fit: contain;
-  margin-bottom: 20px;
+  margin-bottom: 24px;
   animation: float 5s ease-in-out infinite;
   filter: drop-shadow(0 0 24px rgba(108,99,255,0.35));
 }
 
 .welcome-title {
-  font-size: 3rem;
-  font-weight: 800;
-  letter-spacing: -2px;
+  font-size: 3.2rem;
+  font-weight: 700;
+  letter-spacing: -1.5px;
   margin-bottom: 8px;
   color: white;
 }
 
 .welcome-subtitle {
-  color: rgba(255,255,255,0.4);
-  font-size: 15px;
+  color: rgba(255,255,255,0.45);
+  font-size: 16px;
   max-width: 360px;
-  margin-bottom: 40px;
+  margin-bottom: 20px;
   font-weight: 400;
 }
+
+.explore-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 100px;
+  padding: 6px 14px;
+  font-size: 13px;
+  color: rgba(255,255,255,0.65);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin-top: 10px;
+  user-select: none;
+}
+
+.explore-pill:hover {
+  background: rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.9);
+  transform: translateY(-1px);
+}
+
+.explore-kbd {
+  background: rgba(255,255,255,0.12);
+  color: rgba(255,255,255,0.5);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-family: var(--font-sans);
+  margin-left: 4px;
+  font-weight: 600;
+}
+
 
 .example-prompts {
   display: grid;
@@ -1167,16 +1201,16 @@ body {
 .input-container {
   max-width: 720px;
   margin: 0 auto;
-  background: #2a2a2c;
-  border: 1px solid rgba(255,255,255,0.1);
+  background: #18181a;
+  border: 1px solid rgba(108, 99, 255, 0.15);
   border-radius: 14px;
   overflow: hidden;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .input-container:focus-within {
-  border-color: rgba(108,99,255,0.5);
-  box-shadow: 0 0 0 3px rgba(108,99,255,0.1);
+  border-color: rgba(108, 99, 255, 0.45);
+  box-shadow: 0 0 16px rgba(108, 99, 255, 0.08);
 }
 
 .chat-input {
@@ -1184,112 +1218,160 @@ body {
   background: none;
   border: none;
   outline: none;
-  color: rgba(255,255,255,0.88);
+  color: rgba(255, 255, 255, 0.9);
   font-family: var(--font-sans);
-  font-size: 15px;
-  padding: 14px 16px 8px;
+  font-size: 14.5px;
+  padding: 16px 18px 6px;
   resize: none;
-  min-height: 50px;
+  min-height: 52px;
   max-height: 180px;
   line-height: 1.5;
   display: block;
   width: 100%;
 }
-.chat-input::placeholder { color: rgba(255,255,255,0.25); }
+.chat-input::placeholder {
+  color: rgba(255, 255, 255, 0.25);
+}
 
 /* Input toolbar row */
 .input-toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px 10px 10px;
+  justify-content: space-between;
+  padding: 6px 12px 10px 12px;
 }
+
 .input-toolbar-left {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex: 1;
 }
+
 .input-toolbar-right {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+
 .toolbar-icon-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
-  display: flex;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   background: none;
   border: none;
-  color: rgba(255,255,255,0.35);
+  color: rgba(255, 255, 255, 0.4);
   cursor: pointer;
   transition: all 0.15s ease;
-  font-size: 15px;
+  font-size: 14px;
+  padding: 0;
 }
+
 .toolbar-icon-btn:hover {
-  background: rgba(255,255,255,0.07);
-  color: rgba(255,255,255,0.7);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.85);
 }
-.toolbar-model-chip {
-  display: flex;
+
+.roblox-hexagon-btn {
+  color: #10b981;
+  filter: drop-shadow(0 0 4px rgba(16, 185, 129, 0.35));
+}
+
+.roblox-hexagon-btn.disconnected {
+  color: rgba(255, 255, 255, 0.2);
+  filter: none;
+}
+
+.plan-mode-btn {
+  display: inline-flex;
   align-items: center;
   gap: 5px;
-  background: none;
-  border: none;
-  color: rgba(255,255,255,0.3);
-  font-family: var(--font-sans);
-  font-size: 12px;
+  width: auto !important;
+  height: 28px;
+  padding: 0 8px;
+  color: rgba(255, 255, 255, 0.4) !important;
+  font-size: 12.5px;
   font-weight: 500;
-  cursor: default;
-  padding: 3px 6px;
+  text-decoration: none;
   border-radius: 6px;
+  transition: all 0.15s ease;
 }
-.toolbar-credits {
-  display: flex;
+
+.plan-mode-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+
+.plan-mode-btn svg {
+  opacity: 0.85;
+}
+
+.toolbar-model-chip {
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.09);
+  gap: 4px;
+  color: rgba(255, 255, 255, 0.4);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 3px 6px;
+  cursor: default;
+}
+
+.toolbar-credits-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 8px;
   padding: 4px 10px;
   font-size: 12px;
-  color: rgba(255,255,255,0.5);
+  color: rgba(255, 255, 255, 0.7);
   font-weight: 600;
   cursor: default;
 }
 
 .send-btn {
-  width: 32px;
-  height: 32px;
-  background: rgba(255,255,255,0.9);
-  border: none;
-  border-radius: 9px;
+  width: 28px;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   transition: all 0.2s ease;
   flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.3);
 }
 
 .send-btn:hover:not(:disabled) {
-  background: white;
-  transform: scale(1.05);
+  background: rgba(255, 255, 255, 0.9);
+  color: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.9);
 }
 
 .send-btn:disabled {
-  opacity: 0.3;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
-.send-btn svg {
-  width: 15px;
-  height: 15px;
+.send-btn.active {
+  background: rgba(255, 255, 255, 0.9);
   color: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.9);
 }
+
+.send-btn svg {
+  width: 14px;
+  height: 14px;
+  color: currentColor;
+}
+
 
 .input-hint {
   text-align: center;
