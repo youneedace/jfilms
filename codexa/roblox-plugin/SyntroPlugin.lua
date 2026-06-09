@@ -1,522 +1,405 @@
 --[[
-  Syntro Studio Plugin v2.0
-  
-  Connects to the Syntro web dashboard and enables:
-  - Live game tree sync (sends your scripts to the dashboard)
-  - Auto code injection (receive AI-generated code from the web)
-  - Real-time connection status
-  
-  Install: Plugins tab → Plugins Folder → drop this file → restart Studio
+  Syntro Studio Plugin v2.1
+  FIX: Roblox blocks localhost - use tunnel URL instead
+  Paste your cloudflared tunnel URL in the box below and click Connect.
 --]]
 
--- ═══════════════════════════════════════════════════════════════════════════════
--- CONFIG
--- ═══════════════════════════════════════════════════════════════════════════════
-local SYNTRO_URL = "http://localhost:3000"
-local POLL_INTERVAL = 3 -- seconds between polls
-local SYNC_INTERVAL = 10 -- seconds between full tree syncs
+local POLL_INTERVAL = 3
+local PLUGIN_VERSION = "v2.1"
 
--- ═══════════════════════════════════════════════════════════════════════════════
--- SERVICES
--- ═══════════════════════════════════════════════════════════════════════════════
-local HttpService = game:GetService("HttpService")
-local Selection = game:GetService("Selection")
+local HttpService          = game:GetService("HttpService")
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
-local ServerScriptService = game:GetService("ServerScriptService")
-local ServerStorage = game:GetService("ServerStorage")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ReplicatedFirst = game:GetService("ReplicatedFirst")
-local StarterGui = game:GetService("StarterGui")
-local StarterPack = game:GetService("StarterPack")
-local StarterPlayer = game:GetService("StarterPlayer")
-local Workspace = game:GetService("Workspace")
-local MarketplaceService = game:GetService("MarketplaceService")
+local ServerScriptService  = game:GetService("ServerScriptService")
+local ServerStorage        = game:GetService("ServerStorage")
+local ReplicatedStorage    = game:GetService("ReplicatedStorage")
+local ReplicatedFirst      = game:GetService("ReplicatedFirst")
+local StarterGui           = game:GetService("StarterGui")
+local StarterPack          = game:GetService("StarterPack")
+local StarterPlayer        = game:GetService("StarterPlayer")
+local Workspace            = game:GetService("Workspace")
 
--- ═══════════════════════════════════════════════════════════════════════════════
--- PLUGIN UI SETUP
--- ═══════════════════════════════════════════════════════════════════════════════
--- Global 'plugin' userdata is used directly in this scope
-local toolbar = plugin:CreateToolbar("Syntro AI")
-local toggleButton = toolbar:CreateButton("Syntro", "Connect to Syntro AI Dashboard", "")
+local isConnected  = false
+local isConnecting = false
+local sessionId    = nil
+local syntroUrl    = ""
 
-local widgetInfo = DockWidgetPluginGuiInfo.new(
-	Enum.InitialDockState.Right, true, false, 300, 450, 260, 350
-)
-local widget = plugin:CreateDockWidgetPluginGui("SyntroWidget", widgetInfo)
-widget.Title = "Syntro AI"
+-- Widget setup
+local toolbar     = plugin:CreateToolbar("Syntro AI")
+local toggleBtn   = toolbar:CreateButton("Syntro", "Open Syntro AI", "")
+local widgetInfo  = DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Right, true, false, 320, 580, 280, 400)
+local widget      = plugin:CreateDockWidgetPluginGui("SyntroWidget", widgetInfo)
+widget.Title      = "Syntro AI"
 
--- Clean up any existing children from previous runs/hot-reloads
-for _, child in ipairs(widget:GetChildren()) do
-	if child:IsA("GuiObject") or child:IsA("UIListLayout") or child:IsA("UIPadding") then
-		child:Destroy()
-	end
+for _, c in ipairs(widget:GetChildren()) do
+	if c:IsA("GuiObject") or c:IsA("UIListLayout") or c:IsA("UIPadding") then c:Destroy() end
 end
 
--- ═══════════════════════════════════════════════════════════════════════════════
--- BUILD UI
--- ═══════════════════════════════════════════════════════════════════════════════
-local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(1, 0, 1, 0)
-mainFrame.BackgroundColor3 = Color3.fromHex("#08080f")
-mainFrame.BorderSizePixel = 0
-mainFrame.Parent = widget
+-- Main frame
+local main = Instance.new("Frame")
+main.Size = UDim2.new(1,0,1,0)
+main.BackgroundColor3 = Color3.fromHex("#08080f")
+main.BorderSizePixel = 0
+main.Parent = widget
 
 -- Header
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, 0, 0, 56)
-header.BackgroundColor3 = Color3.fromHex("#0e0e1a")
-header.BorderSizePixel = 0
-header.Parent = mainFrame
+local hdr = Instance.new("Frame")
+hdr.Size = UDim2.new(1,0,0,52)
+hdr.BackgroundColor3 = Color3.fromHex("#0d0d1a")
+hdr.BorderSizePixel = 0
+hdr.Parent = main
+local hdrLine = Instance.new("Frame")
+hdrLine.Size = UDim2.new(1,0,0,1)
+hdrLine.Position = UDim2.new(0,0,1,-1)
+hdrLine.BackgroundColor3 = Color3.fromHex("#1e1e3a")
+hdrLine.BorderSizePixel = 0
+hdrLine.Parent = hdr
+local titleLbl = Instance.new("TextLabel")
+titleLbl.Size = UDim2.new(1,-80,1,0)
+titleLbl.Position = UDim2.new(0,14,0,0)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Text = "⚡ Syntro"
+titleLbl.TextColor3 = Color3.fromRGB(255,255,255)
+titleLbl.TextSize = 17
+titleLbl.Font = Enum.Font.GothamBold
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.Parent = hdr
+local verLbl = Instance.new("TextLabel")
+verLbl.Size = UDim2.new(0,60,1,0)
+verLbl.Position = UDim2.new(1,-70,0,0)
+verLbl.BackgroundTransparency = 1
+verLbl.Text = PLUGIN_VERSION
+verLbl.TextColor3 = Color3.fromHex("#555577")
+verLbl.TextSize = 12
+verLbl.Font = Enum.Font.Gotham
+verLbl.TextXAlignment = Enum.TextXAlignment.Right
+verLbl.Parent = hdr
 
-Instance.new("UICorner", header).CornerRadius = UDim.new(0, 0)
+-- Status card
+local statusCard = Instance.new("Frame")
+statusCard.Size = UDim2.new(1,-24,0,68)
+statusCard.Position = UDim2.new(0,12,0,62)
+statusCard.BackgroundColor3 = Color3.fromHex("#111122")
+statusCard.BorderSizePixel = 0
+statusCard.Parent = main
+Instance.new("UICorner", statusCard).CornerRadius = UDim.new(0,10)
+local dot = Instance.new("Frame")
+dot.Size = UDim2.new(0,10,0,10)
+dot.Position = UDim2.new(0,14,0,16)
+dot.BackgroundColor3 = Color3.fromHex("#f87171")
+dot.BorderSizePixel = 0
+dot.Parent = statusCard
+Instance.new("UICorner", dot).CornerRadius = UDim.new(1,0)
+local statusTxt = Instance.new("TextLabel")
+statusTxt.Size = UDim2.new(1,-36,0,22)
+statusTxt.Position = UDim2.new(0,30,0,8)
+statusTxt.BackgroundTransparency = 1
+statusTxt.Text = "Disconnected"
+statusTxt.TextColor3 = Color3.fromHex("#f87171")
+statusTxt.TextSize = 14
+statusTxt.Font = Enum.Font.GothamBold
+statusTxt.TextXAlignment = Enum.TextXAlignment.Left
+statusTxt.Parent = statusCard
+local statusSub = Instance.new("TextLabel")
+statusSub.Size = UDim2.new(1,-28,0,18)
+statusSub.Position = UDim2.new(0,14,0,40)
+statusSub.BackgroundTransparency = 1
+statusSub.Text = "Paste tunnel URL below and click Connect"
+statusSub.TextColor3 = Color3.fromHex("#555577")
+statusSub.TextSize = 11
+statusSub.Font = Enum.Font.Gotham
+statusSub.TextXAlignment = Enum.TextXAlignment.Left
+statusSub.Parent = statusCard
 
-local headerBorder = Instance.new("Frame")
-headerBorder.Size = UDim2.new(1, 0, 0, 1)
-headerBorder.Position = UDim2.new(0, 0, 1, -1)
-headerBorder.BackgroundColor3 = Color3.fromHex("#1a1a2e")
-headerBorder.BorderSizePixel = 0
-headerBorder.Parent = header
+-- URL label
+local urlLbl = Instance.new("TextLabel")
+urlLbl.Size = UDim2.new(1,-24,0,16)
+urlLbl.Position = UDim2.new(0,12,0,142)
+urlLbl.BackgroundTransparency = 1
+urlLbl.Text = "TUNNEL URL  (e.g. https://xxxx.trycloudflare.com)"
+urlLbl.TextColor3 = Color3.fromHex("#444466")
+urlLbl.TextSize = 10
+urlLbl.Font = Enum.Font.GothamBold
+urlLbl.TextXAlignment = Enum.TextXAlignment.Left
+urlLbl.Parent = main
 
-local logo = Instance.new("TextLabel")
-logo.Text = "⚡ Syntro"
-logo.Font = Enum.Font.GothamBold
-logo.TextSize = 18
-logo.TextColor3 = Color3.new(1, 1, 1)
-logo.BackgroundTransparency = 1
-logo.Size = UDim2.new(0.6, 0, 1, 0)
-logo.Position = UDim2.new(0, 16, 0, 0)
-logo.TextXAlignment = Enum.TextXAlignment.Left
-logo.Parent = header
-
-local versionLabel = Instance.new("TextLabel")
-versionLabel.Text = "v2.0"
-versionLabel.Font = Enum.Font.Gotham
-versionLabel.TextSize = 11
-versionLabel.TextColor3 = Color3.fromHex("#555577")
-versionLabel.BackgroundTransparency = 1
-versionLabel.Size = UDim2.new(0, 40, 1, 0)
-versionLabel.Position = UDim2.new(1, -52, 0, 0)
-versionLabel.TextXAlignment = Enum.TextXAlignment.Right
-versionLabel.Parent = header
-
--- Status area
-local statusFrame = Instance.new("Frame")
-statusFrame.Size = UDim2.new(1, -24, 0, 80)
-statusFrame.Position = UDim2.new(0, 12, 0, 68)
-statusFrame.BackgroundColor3 = Color3.fromHex("#111120")
-statusFrame.BorderSizePixel = 0
-statusFrame.Parent = mainFrame
-Instance.new("UICorner", statusFrame).CornerRadius = UDim.new(0, 12)
-
-local statusDot = Instance.new("Frame")
-statusDot.Size = UDim2.new(0, 10, 0, 10)
-statusDot.Position = UDim2.new(0, 14, 0, 16)
-statusDot.BackgroundColor3 = Color3.fromHex("#f87171")
-statusDot.BorderSizePixel = 0
-statusDot.Parent = statusFrame
-Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
-
-local statusText = Instance.new("TextLabel")
-statusText.Text = "Disconnected"
-statusText.Font = Enum.Font.GothamBold
-statusText.TextSize = 13
-statusText.TextColor3 = Color3.fromHex("#f87171")
-statusText.BackgroundTransparency = 1
-statusText.Size = UDim2.new(1, -40, 0, 20)
-statusText.Position = UDim2.new(0, 30, 0, 12)
-statusText.TextXAlignment = Enum.TextXAlignment.Left
-statusText.Parent = statusFrame
-
-local statusInfo = Instance.new("TextLabel")
-statusInfo.Text = "Click Connect to link with dashboard"
-statusInfo.Font = Enum.Font.Gotham
-statusInfo.TextSize = 11
-statusInfo.TextColor3 = Color3.fromHex("#666688")
-statusInfo.BackgroundTransparency = 1
-statusInfo.Size = UDim2.new(1, -28, 0, 20)
-statusInfo.Position = UDim2.new(0, 14, 0, 38)
-statusInfo.TextXAlignment = Enum.TextXAlignment.Left
-statusInfo.TextWrapped = true
-statusInfo.Parent = statusFrame
-
-local scriptCountLabel = Instance.new("TextLabel")
-scriptCountLabel.Text = ""
-scriptCountLabel.Font = Enum.Font.Gotham
-scriptCountLabel.TextSize = 11
-scriptCountLabel.TextColor3 = Color3.fromHex("#6c63ff")
-scriptCountLabel.BackgroundTransparency = 1
-scriptCountLabel.Size = UDim2.new(1, -28, 0, 16)
-scriptCountLabel.Position = UDim2.new(0, 14, 0, 56)
-scriptCountLabel.TextXAlignment = Enum.TextXAlignment.Left
-scriptCountLabel.Parent = statusFrame
+-- URL box
+local urlBox = Instance.new("TextBox")
+urlBox.Size = UDim2.new(1,-24,0,34)
+urlBox.Position = UDim2.new(0,12,0,160)
+urlBox.BackgroundColor3 = Color3.fromHex("#111122")
+urlBox.BorderSizePixel = 0
+urlBox.Text = ""
+urlBox.PlaceholderText = "http://127.0.0.1.nip.io:3000"
+urlBox.TextColor3 = Color3.fromHex("#aaaacc")
+urlBox.PlaceholderColor3 = Color3.fromHex("#333355")
+urlBox.TextSize = 11
+urlBox.Font = Enum.Font.RobotoMono
+urlBox.ClearTextOnFocus = false
+urlBox.TextXAlignment = Enum.TextXAlignment.Left
+urlBox.TextTruncate = Enum.TextTruncate.AtEnd
+urlBox.Parent = main
+Instance.new("UICorner", urlBox).CornerRadius = UDim.new(0,8)
+local urlPad = Instance.new("UIPadding")
+urlPad.PaddingLeft = UDim.new(0,10)
+urlPad.Parent = urlBox
 
 -- Connect button
 local connectBtn = Instance.new("TextButton")
-connectBtn.Size = UDim2.new(1, -24, 0, 42)
-connectBtn.Position = UDim2.new(0, 12, 0, 160)
+connectBtn.Size = UDim2.new(1,-24,0,44)
+connectBtn.Position = UDim2.new(0,12,0,204)
 connectBtn.BackgroundColor3 = Color3.fromHex("#6c63ff")
 connectBtn.Font = Enum.Font.GothamBold
 connectBtn.TextSize = 14
-connectBtn.TextColor3 = Color3.new(1, 1, 1)
+connectBtn.TextColor3 = Color3.new(1,1,1)
 connectBtn.Text = "⚡ Connect"
 connectBtn.BorderSizePixel = 0
-connectBtn.Parent = mainFrame
-Instance.new("UICorner", connectBtn).CornerRadius = UDim.new(0, 10)
+connectBtn.Parent = main
+Instance.new("UICorner", connectBtn).CornerRadius = UDim.new(0,10)
 
--- Disconnect button (hidden initially)
-local disconnectBtn = Instance.new("TextButton")
-disconnectBtn.Size = UDim2.new(1, -24, 0, 36)
-disconnectBtn.Position = UDim2.new(0, 12, 0, 210)
-disconnectBtn.BackgroundColor3 = Color3.fromHex("#1a1a2e")
-disconnectBtn.Font = Enum.Font.GothamBold
-disconnectBtn.TextSize = 12
-disconnectBtn.TextColor3 = Color3.fromHex("#888899")
-disconnectBtn.Text = "Disconnect"
-disconnectBtn.BorderSizePixel = 0
-disconnectBtn.Visible = false
-disconnectBtn.Parent = mainFrame
-Instance.new("UICorner", disconnectBtn).CornerRadius = UDim.new(0, 8)
+-- Disconnect button
+local discBtn = Instance.new("TextButton")
+discBtn.Size = UDim2.new(1,-24,0,32)
+discBtn.Position = UDim2.new(0,12,0,256)
+discBtn.BackgroundColor3 = Color3.fromHex("#1e1e3a")
+discBtn.Font = Enum.Font.GothamBold
+discBtn.TextSize = 13
+discBtn.TextColor3 = Color3.fromHex("#f87171")
+discBtn.Text = "Disconnect"
+discBtn.BorderSizePixel = 0
+discBtn.Visible = false
+discBtn.Parent = main
+Instance.new("UICorner", discBtn).CornerRadius = UDim.new(0,8)
 
--- Info text
-local infoLabel = Instance.new("TextLabel")
-infoLabel.Text = "Open localhost:3000/dashboard\nin your browser to use Syntro.\n\nThe plugin syncs your game's\nscripts with the web dashboard."
-infoLabel.Font = Enum.Font.Gotham
-infoLabel.TextSize = 11
-infoLabel.TextColor3 = Color3.fromHex("#555577")
-infoLabel.BackgroundTransparency = 1
-infoLabel.Size = UDim2.new(1, -24, 0, 100)
-infoLabel.Position = UDim2.new(0, 12, 1, -110)
-infoLabel.TextXAlignment = Enum.TextXAlignment.Center
-infoLabel.TextWrapped = true
-infoLabel.Parent = mainFrame
+-- Script count
+local scriptLbl = Instance.new("TextLabel")
+scriptLbl.Size = UDim2.new(1,-24,0,18)
+scriptLbl.Position = UDim2.new(0,12,0,296)
+scriptLbl.BackgroundTransparency = 1
+scriptLbl.Text = ""
+scriptLbl.TextColor3 = Color3.fromHex("#34d399")
+scriptLbl.TextSize = 12
+scriptLbl.Font = Enum.Font.Gotham
+scriptLbl.TextXAlignment = Enum.TextXAlignment.Left
+scriptLbl.Parent = main
 
--- Log area
-local logFrame = Instance.new("ScrollingFrame")
-logFrame.Size = UDim2.new(1, -24, 1, -370)
-logFrame.Position = UDim2.new(0, 12, 0, 260)
-logFrame.BackgroundColor3 = Color3.fromHex("#0a0a14")
-logFrame.BorderSizePixel = 0
-logFrame.ScrollBarThickness = 3
-logFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-logFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-logFrame.Parent = mainFrame
-Instance.new("UICorner", logFrame).CornerRadius = UDim.new(0, 8)
+-- Divider
+local div = Instance.new("Frame")
+div.Size = UDim2.new(1,-24,0,1)
+div.Position = UDim2.new(0,12,0,320)
+div.BackgroundColor3 = Color3.fromHex("#1e1e3a")
+div.BorderSizePixel = 0
+div.Parent = main
 
-local logLayout = Instance.new("UIListLayout")
-logLayout.SortOrder = Enum.SortOrder.LayoutOrder
-logLayout.Padding = UDim.new(0, 2)
-logLayout.Parent = logFrame
+-- Log scroll
+local logLbl = Instance.new("TextLabel")
+logLbl.Size = UDim2.new(1,-24,0,16)
+logLbl.Position = UDim2.new(0,12,0,328)
+logLbl.BackgroundTransparency = 1
+logLbl.Text = "LOG"
+logLbl.TextColor3 = Color3.fromHex("#333355")
+logLbl.TextSize = 10
+logLbl.Font = Enum.Font.GothamBold
+logLbl.TextXAlignment = Enum.TextXAlignment.Left
+logLbl.Parent = main
 
+local logScroll = Instance.new("ScrollingFrame")
+logScroll.Size = UDim2.new(1,-24,0,160)
+logScroll.Position = UDim2.new(0,12,0,346)
+logScroll.BackgroundColor3 = Color3.fromHex("#0a0a18")
+logScroll.BorderSizePixel = 0
+logScroll.ScrollBarThickness = 3
+logScroll.ScrollBarImageColor3 = Color3.fromHex("#333355")
+logScroll.CanvasSize = UDim2.new(0,0,0,0)
+logScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+logScroll.Parent = main
+Instance.new("UICorner", logScroll).CornerRadius = UDim.new(0,8)
+local logList = Instance.new("UIListLayout")
+logList.Padding = UDim.new(0,2)
+logList.Parent = logScroll
 local logPad = Instance.new("UIPadding")
-logPad.PaddingTop = UDim.new(0, 8)
-logPad.PaddingBottom = UDim.new(0, 8)
-logPad.PaddingLeft = UDim.new(0, 8)
-logPad.PaddingRight = UDim.new(0, 8)
-logPad.Parent = logFrame
+logPad.PaddingLeft = UDim.new(0,8)
+logPad.PaddingRight = UDim.new(0,8)
+logPad.PaddingTop = UDim.new(0,6)
+logPad.PaddingBottom = UDim.new(0,6)
+logPad.Parent = logScroll
 
--- ═══════════════════════════════════════════════════════════════════════════════
--- STATE
--- ═══════════════════════════════════════════════════════════════════════════════
-local sessionId = nil
-local isConnected = false
-local isConnecting = false
-local logCount = 0
-
--- ═══════════════════════════════════════════════════════════════════════════════
--- FUNCTIONS
--- ═══════════════════════════════════════════════════════════════════════════════
-
-local function addLog(msg, color)
-	logCount += 1
-	local label = Instance.new("TextLabel")
-	label.Text = os.date("%H:%M:%S") .. "  " .. msg
-	label.Font = Enum.Font.RobotoMono
-	label.TextSize = 10
-	label.TextColor3 = color or Color3.fromHex("#666688")
-	label.BackgroundTransparency = 1
-	label.Size = UDim2.new(1, 0, 0, 16)
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.TextWrapped = true
-	label.AutomaticSize = Enum.AutomaticSize.Y
-	label.LayoutOrder = logCount
-	label.Parent = logFrame
-	
-	-- Auto-scroll
-	logFrame.CanvasPosition = Vector2.new(0, logFrame.AbsoluteCanvasSize.Y)
+-- ═══════════════════════════
+-- HELPERS
+-- ═══════════════════════════
+local function log(msg, color)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1,0,0,16)
+	l.BackgroundTransparency = 1
+	l.Text = os.date("%H:%M:%S") .. "  " .. msg
+	l.TextColor3 = color or Color3.fromHex("#aaaacc")
+	l.TextSize = 11
+	l.Font = Enum.Font.RobotoMono
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextTruncate = Enum.TextTruncate.AtEnd
+	l.Parent = logScroll
+	task.defer(function() logScroll.CanvasPosition = Vector2.new(0, math.huge) end)
 end
 
-local function setStatus(text, color, info)
-	statusText.Text = text
-	statusText.TextColor3 = color
-	statusDot.BackgroundColor3 = color
-	if info then
-		statusInfo.Text = info
-	end
-end
-
-local function getGameName()
-	local success, info = pcall(function()
-		return MarketplaceService:GetProductInfo(game.PlaceId)
-	end)
-	if success and info then
-		return info.Name or "Untitled Game"
-	end
-	return "Studio Project"
+local function setStatus(txt, color, sub)
+	statusTxt.Text = txt
+	statusTxt.TextColor3 = color
+	dot.BackgroundColor3 = color
+	if sub then statusSub.Text = sub end
 end
 
 local function scanScripts()
-	local scripts = {}
-	
-	local containers = {
-		ServerScriptService,
-		ServerStorage,
-		ReplicatedStorage,
-		ReplicatedFirst,
-		StarterGui,
-		StarterPack,
-		StarterPlayer,
-		Workspace,
-	}
-	
-	for _, container in containers do
-		for _, descendant in container:GetDescendants() do
-			if descendant:IsA("LuaSourceContainer") then
-				table.insert(scripts, {
-					name = descendant.Name,
-					className = descendant.ClassName,
-					path = descendant:GetFullName(),
-					source = descendant.Source,
-				})
+	local results = {}
+	local containers = {ServerScriptService, ServerStorage, ReplicatedStorage, ReplicatedFirst, StarterGui, StarterPack, StarterPlayer, Workspace}
+	local function scan(obj, path)
+		for _, c in ipairs(obj:GetChildren()) do
+			local p = path .. "." .. c.Name
+			if c:IsA("Script") or c:IsA("LocalScript") or c:IsA("ModuleScript") then
+				local src = ""
+				pcall(function() src = c.Source end)
+				table.insert(results, {name=c.Name, className=c.ClassName, path=p, source=src})
 			end
+			scan(c, p)
 		end
 	end
-	
-	return scripts
+	for _, cont in ipairs(containers) do scan(cont, cont.Name) end
+	return results
 end
 
-local function findOrCreateScript(path, source, action)
-	ChangeHistoryService:SetWaypoint("Syntro: Before Sync")
-	
-	-- Normalize path: replace all slashes with dots
-	path = string.gsub(path, "/", ".")
-	
-	local parts = string.split(path, ".")
-	if parts[1] == "game" then
-		table.remove(parts, 1)
-	end
-	
-	local serviceName = parts[1] or "ServerScriptService"
-	
-	-- Get the service
-	local parent = game:FindFirstChild(serviceName)
-	if not parent then
-		parent = ServerScriptService
-	end
-	
-	-- Navigate/create folders
-	for i = 2, #parts - 1 do
-		local folder = parent:FindFirstChild(parts[i])
-		if not folder then
-			folder = Instance.new("Folder")
-			folder.Name = parts[i]
-			folder.Parent = parent
-		end
-		parent = folder
-	end
-	
-	local scriptName = parts[#parts] or "SyntroGenerated"
-	
-	if action == "replace" then
-		-- Find existing script and replace source
-		local existing = parent:FindFirstChild(scriptName)
-		if existing and existing:IsA("LuaSourceContainer") then
-			existing.Source = source
-			addLog("✏️ Updated: " .. path, Color3.fromHex("#fbbf24"))
-			return existing
-		end
-	end
-	
-	if action == "append" then
-		local existing = parent:FindFirstChild(scriptName)
-		if existing and existing:IsA("LuaSourceContainer") then
-			existing.Source = existing.Source .. "\n\n-- Generated by Syntro ⚡\n" .. source
-			addLog("➕ Appended to: " .. path, Color3.fromHex("#fbbf24"))
-			return existing
-		end
-	end
-	
-	-- Create new script
-	local newScript = Instance.new("Script")
-	newScript.Name = scriptName
-	newScript.Source = "-- Generated by Syntro ⚡\n" .. source
-	newScript.Parent = parent
-	
-	addLog("✅ Created: " .. path, Color3.fromHex("#34d399"))
-	Selection:Set({newScript})
-	
-	ChangeHistoryService:SetWaypoint("Syntro: After Sync")
-	return newScript
+-- ═══════════════════════════
+-- DISCONNECT
+-- ═══════════════════════════
+local function doDisconnect()
+	isConnected = false
+	isConnecting = false
+	sessionId = nil
+	connectBtn.Text = "⚡ Connect"
+	connectBtn.BackgroundColor3 = Color3.fromHex("#6c63ff")
+	connectBtn.Active = true
+	discBtn.Visible = false
+	scriptLbl.Text = ""
+	setStatus("Disconnected", Color3.fromHex("#f87171"), "Paste tunnel URL below and click Connect")
+	log("🔌 Disconnected", Color3.fromHex("#f87171"))
 end
 
+-- ═══════════════════════════
+-- CONNECT
+-- ═══════════════════════════
 local function doConnect()
 	if isConnecting or isConnected then return end
+
+	-- Get URL from box (default to 127.0.0.1.nip.io:3000)
+	local url = urlBox.Text:match("^%s*(.-)%s*$"):gsub("/$","")
+	if url == "" then
+		url = "http://127.0.0.1.nip.io:3000"
+		urlBox.Text = url
+	end
+	syntroUrl = url
+
 	isConnecting = true
 	connectBtn.Text = "Connecting…"
 	connectBtn.BackgroundColor3 = Color3.fromHex("#4a4480")
-	setStatus("Connecting…", Color3.fromHex("#fbbf24"), "Scanning game tree…")
-	addLog("🔍 Scanning scripts…", Color3.fromHex("#6c63ff"))
-	
+	connectBtn.Active = false
+	setStatus("Connecting…", Color3.fromHex("#fbbf24"), "Scanning scripts…")
+	log("🔍 Scanning scripts…", Color3.fromHex("#6c63ff"))
+
 	task.spawn(function()
 		local scripts = scanScripts()
-		local gameName = getGameName()
-		
-		addLog("📦 Found " .. #scripts .. " scripts", Color3.fromHex("#6c63ff"))
-		addLog("🌐 Connecting to Syntro…", Color3.fromHex("#fbbf24"))
-		
-		local success, result = pcall(function()
+		local gameName = tostring(game.Name) or "Untitled"
+		log("📦 Found " .. #scripts .. " scripts", Color3.fromHex("#6c63ff"))
+		log("🌐 POST → " .. syntroUrl .. "/api/plugin/connect", Color3.fromHex("#fbbf24"))
+
+		local ok, res = pcall(function()
 			return HttpService:RequestAsync({
-				Url = SYNTRO_URL .. "/api/plugin/connect",
+				Url = syntroUrl .. "/api/plugin/connect",
 				Method = "POST",
-				Headers = { ["Content-Type"] = "application/json" },
-				Body = HttpService:JSONEncode({
-					gameName = gameName,
-					placeId = tostring(game.PlaceId),
-					scripts = scripts,
-				}),
+				Headers = {["Content-Type"] = "application/json"},
+				Body = HttpService:JSONEncode({gameName=gameName, placeId=tostring(game.PlaceId), scripts=scripts}),
 			})
 		end)
-		
-		if success and result.Success then
-			local data = HttpService:JSONDecode(result.Body)
-			sessionId = data.sessionId
+
+		if ok and res.StatusCode == 200 then
+			local data = HttpService:JSONDecode(res.Body)
+			sessionId   = data.sessionId
 			isConnected = true
 			isConnecting = false
-			
 			connectBtn.Text = "✅ Connected"
 			connectBtn.BackgroundColor3 = Color3.fromHex("#16a34a")
-			disconnectBtn.Visible = true
-			setStatus("Connected", Color3.fromHex("#34d399"), gameName)
-			scriptCountLabel.Text = "📁 " .. #scripts .. " scripts synced"
-			addLog("✅ Connected! Session: " .. sessionId, Color3.fromHex("#34d399"))
-			addLog("🌐 Open localhost:3000/dashboard", Color3.fromHex("#6c63ff"))
-			
-			-- Start polling loop
+			connectBtn.Active = false
+			discBtn.Visible = true
+			setStatus("Connected ✓", Color3.fromHex("#34d399"), gameName)
+			scriptLbl.Text = "📁 " .. #scripts .. " scripts synced"
+			log("✅ Connected — session: " .. tostring(sessionId), Color3.fromHex("#34d399"))
+
+			-- Poll loop (sends scripts list and pulls injections)
 			task.spawn(function()
 				while isConnected do
 					task.wait(POLL_INTERVAL)
 					if not isConnected then break end
 					
-					-- Poll for injections
-					local pollOk, pollResult = pcall(function()
+					local currentScripts = scanScripts()
+					scriptLbl.Text = "📁 " .. #currentScripts .. " scripts synced"
+					
+					local pok, pr = pcall(function()
 						return HttpService:RequestAsync({
-							Url = SYNTRO_URL .. "/api/plugin/poll",
+							Url = syntroUrl .. "/api/plugin/poll",
 							Method = "POST",
-							Headers = { ["Content-Type"] = "application/json" },
-							Body = HttpService:JSONEncode({ sessionId = sessionId }),
-						})
-					end)
-					
-					if pollOk and pollResult.Success then
-						local pollData = HttpService:JSONDecode(pollResult.Body)
-						
-						if pollData.injections and #pollData.injections > 0 then
-							for _, injection in pollData.injections do
-								addLog("📥 Receiving code: " .. injection.path, Color3.fromHex("#6c63ff"))
-								findOrCreateScript(injection.path, injection.source, injection.action)
-							end
-						end
-					elseif pollOk and not pollResult.Success then
-						-- Session expired, reconnect
-						addLog("⚠️ Session expired", Color3.fromHex("#f87171"))
-						isConnected = false
-					end
-				end
-			end)
-			
-			-- Start periodic tree sync
-			task.spawn(function()
-				while isConnected do
-					task.wait(SYNC_INTERVAL)
-					if not isConnected then break end
-					
-					local syncScripts = scanScripts()
-					scriptCountLabel.Text = "📁 " .. #syncScripts .. " scripts synced"
-					
-					-- Update via poll (sends scripts in body)
-					pcall(function()
-						HttpService:RequestAsync({
-							Url = SYNTRO_URL .. "/api/plugin/poll",
-							Method = "POST",
-							Headers = { ["Content-Type"] = "application/json" },
+							Headers = {["Content-Type"] = "application/json"},
 							Body = HttpService:JSONEncode({
 								sessionId = sessionId,
-								scripts = syncScripts,
+								scripts = currentScripts
 							}),
 						})
 					end)
+					
+					if pok and pr.StatusCode == 200 then
+						local pd = HttpService:JSONDecode(pr.Body)
+						if pd.injections and #pd.injections > 0 then
+							for _, inj in ipairs(pd.injections) do
+								log("💉 Inject → " .. inj.path, Color3.fromHex("#fbbf24"))
+								pcall(function()
+									local parts = string.split(inj.path, ".")
+									local target = game
+									for _, part in ipairs(parts) do
+										target = target:FindFirstChild(part)
+										if not target then break end
+									end
+									if target and target:IsA("LuaSourceContainer") then
+										ChangeHistoryService:SetWaypoint("Syntro Inject")
+										if inj.action == "append" then
+											target.Source = target.Source .. "\n\n" .. inj.source
+										else
+											target.Source = inj.source
+										end
+										log("✅ Injected: " .. inj.path, Color3.fromHex("#34d399"))
+									else
+										log("⚠️ Not found: " .. inj.path, Color3.fromHex("#f87171"))
+									end
+								end)
+							end
+						end
+					elseif not pok then
+						log("⚠️ Poll failed — connection lost?", Color3.fromHex("#f87171"))
+					end
 				end
 			end)
+
 		else
 			isConnecting = false
-			connectBtn.Text = "⚡ Connect"
+			local errMsg = ok and ("HTTP " .. tostring(res.StatusCode)) or tostring(res)
+			setStatus("Failed", Color3.fromHex("#f87171"), errMsg)
+			log("❌ " .. errMsg, Color3.fromHex("#f87171"))
+			log("💡 Next.js app running? URL correct?", Color3.fromHex("#555577"))
+			connectBtn.Text = "⚡ Retry"
 			connectBtn.BackgroundColor3 = Color3.fromHex("#6c63ff")
-			setStatus("Connection Failed", Color3.fromHex("#f87171"), "Is localhost:3000 running?")
-			
-			local errMsg = result and result.StatusMessage or "Unknown error"
-			addLog("❌ Failed: " .. errMsg, Color3.fromHex("#f87171"))
-			addLog("Make sure 'npm run dev' is running", Color3.fromHex("#888899"))
+			connectBtn.Active = true
 		end
 	end)
 end
 
-local function doDisconnect()
-	isConnected = false
-	isConnecting = false
-	sessionId = nil
-	
-	connectBtn.Text = "⚡ Connect"
-	connectBtn.BackgroundColor3 = Color3.fromHex("#6c63ff")
-	disconnectBtn.Visible = false
-	setStatus("Disconnected", Color3.fromHex("#f87171"), "Click Connect to link with dashboard")
-	scriptCountLabel.Text = ""
-	addLog("🔌 Disconnected", Color3.fromHex("#888899"))
-end
+connectBtn.MouseButton1Click:Connect(doConnect)
+discBtn.MouseButton1Click:Connect(doDisconnect)
+toggleBtn.Click:Connect(function() widget.Enabled = not widget.Enabled end)
 
--- ═══════════════════════════════════════════════════════════════════════════════
--- EVENTS
--- ═══════════════════════════════════════════════════════════════════════════════
-toggleButton.Click:Connect(function()
-	widget.Enabled = not widget.Enabled
-	toggleButton:SetActive(widget.Enabled)
-	print("[Syntro] Toggle button clicked. Enabled state is now: " .. tostring(widget.Enabled))
-end)
-
-widget:GetPropertyChangedSignal("Enabled"):Connect(function()
-	toggleButton:SetActive(widget.Enabled)
-end)
-
--- Initialize toolbar button highlight state
-toggleButton:SetActive(widget.Enabled)
-
-connectBtn.MouseButton1Click:Connect(function()
-	if isConnected then return end
-	doConnect()
-end)
-
-disconnectBtn.MouseButton1Click:Connect(doDisconnect)
-
--- Hover effects
-connectBtn.MouseEnter:Connect(function()
-	if not isConnected and not isConnecting then
-		connectBtn.BackgroundColor3 = Color3.fromHex("#5a52e0")
-	end
-end)
-connectBtn.MouseLeave:Connect(function()
-	if not isConnected and not isConnecting then
-		connectBtn.BackgroundColor3 = Color3.fromHex("#6c63ff")
-	end
-end)
-
-addLog("⚡ Syntro Plugin v2.0 loaded", Color3.fromHex("#6c63ff"))
-addLog("Open web dashboard at localhost:3000", Color3.fromHex("#888899"))
-print("[Syntro] Plugin v2.0 loaded! Open localhost:3000/dashboard")
+log("Syntro " .. PLUGIN_VERSION .. " ready", Color3.fromHex("#6c63ff"))
+log("Leave box blank for default local sync", Color3.fromHex("#888899"))
+print("[Syntro] v2.1 loaded — click Connect to sync locally")
