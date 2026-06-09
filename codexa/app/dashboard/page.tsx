@@ -1197,7 +1197,7 @@ export default function Dashboard() {
                 </div>
               )}
 
-              <div ref={messagesEndRef} style={{ height: "120px" }} />
+              <div ref={messagesEndRef} style={{ height: "20px" }} />
             </div>
           )}
 
