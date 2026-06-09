@@ -1987,20 +1987,41 @@ export default function Dashboard() {
             </div>
           ) : (
             <div className="messages-area">
-              {messages.map((msg) => (
-                <div key={msg.id} className={`message ${msg.role}`}>
-                  <div className="message-avatar">
-                    {msg.role === "user" ? username[0]?.toUpperCase() || "U" : ""}
-                  </div>
-                  <div className="message-bubble">
-                    {msg.image && msg.image.data && (
-                      <img
-                        src={`data:${msg.image.mimeType};base64,${msg.image.data}`}
-                        alt="Uploaded reference"
-                        style={{ maxWidth: "100%", maxHeight: "200px", borderRadius: "8px", marginBottom: "8px", display: "block" }}
-                      />
-                    )}
-                    <div dangerouslySetInnerHTML={{ __html: parseMarkdown(msg.content) }} />
+              {messages.map((msg) => {
+                const cleanedContent = cleanContentOfSuggestions(msg.content);
+                const suggestions = msg.role === "assistant" ? getSmartSuggestions(msg.content) : [];
+                return (
+                  <div key={msg.id} className={`message ${msg.role}`}>
+                    <div className="message-avatar">
+                      {msg.role === "user" ? username[0]?.toUpperCase() || "U" : ""}
+                    </div>
+                    <div className="message-bubble">
+                      {msg.image && msg.image.data && (
+                        <img
+                          src={`data:${msg.image.mimeType};base64,${msg.image.data}`}
+                          alt="Uploaded reference"
+                          style={{ maxWidth: "100%", maxHeight: "200px", borderRadius: "8px", marginBottom: "8px", display: "block" }}
+                        />
+                      )}
+                      {msg.role === "assistant" && suggestions.length > 0 && (
+                        <div style={{ marginBottom: "14px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                          <div style={{ fontSize: "10.5px", fontWeight: "700", color: "rgba(255,255,255,0.4)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                            Smart Suggestions:
+                          </div>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                            {suggestions.map((sug, idx) => (
+                              <button
+                                key={idx}
+                                onClick={() => sendMessage(sug)}
+                                className="smart-suggestion-pill"
+                              >
+                                {sug}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <div dangerouslySetInnerHTML={{ __html: parseMarkdown(cleanedContent) }} />
                     {msg.role === "assistant" && (
                       <ProposedChangesList 
                         msg={msg}
@@ -2090,7 +2111,8 @@ export default function Dashboard() {
                     })()}
                   </div>
                 </div>
-              ))}
+              );
+            })}
 
               {/* Streaming message */}
               {streamingText && (

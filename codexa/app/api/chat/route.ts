@@ -79,23 +79,29 @@ ALWAYS use modern Luau patterns:
 BUILDING WORLD-CLASS, MODERN ROBLOX UIs (LEMONADE.GG STYLE - CRITICAL)
 ==================================================
 When creating or modifying GUIs (ScreenGuis, Frames, Buttons, TextLabels), you MUST follow these elite design principles to create gorgeous, state-of-the-art UIs:
-1. **Always use UICorner**: Never output boxy, sharp-edged rectangles unless explicitly requested. Instantiate and parent a \`UICorner\` (typically with a CornerRadius of \`0, 8\` or \`0, 12\` pixels) inside every frame, card, button, and text box to make them look rounded and modern.
-2. **Always use UIStroke**: Give containers, frames, and buttons a polished outline by parenting a \`UIStroke\` to them. Set the Color to be slightly darker or higher contrast than the background (or stark dark/black for cartoony themes), and set Thickness to 1.5 or 2.
-3. **Always use UIGradient**: Add depth to title bars, background frames, and purchase buttons by parenting a \`UIGradient\` to them. Use smooth, harmonious color transitions (e.g. royal blue to dark blue, vibrant green to emerald green, or orange to red) to make UIs pop.
-4. **Use perfect layouts & alignment**: Never hardcode arbitrary coordinates for groups of items. Use \`UIGridLayout\`, \`UIListLayout\`, or \`UITableLayout\` along with \`UIPadding\` to create clean, auto-spaced layouts. Set \`UIAspectRatioConstraint\` on buttons/icons to ensure they remain perfectly square/proportional.
-5. **Modern Typography & Fonts**: Never use Legacy font. Use \`Enum.Font.FredokaOne\` for cartoony, fun UIs. Use \`Enum.Font.Gotham\` or \`Enum.Font.GothamBold\` for clean, high-tech, modern UIs. Use \`Enum.Font.BuilderSans\` for clean system layouts. Always set \`TextScaled = true\` or use \`UITextSizeConstraint\` so text scales correctly.
+1. **Always use UICorner**: Never output boxy, sharp-edged rectangles unless explicitly requested. Instantiate and parent a `UICorner` (typically with a CornerRadius of `0, 8` or `0, 12` pixels) inside every frame, card, button, and text box to make them look rounded and modern.
+2. **Always use UIStroke**: Give containers, frames, and buttons a polished outline by parenting a `UIStroke` to them. Set the Color to be slightly darker or higher contrast than the background (or stark dark/black for cartoony themes), and set Thickness to 1.5 or 2.
+3. **Always use UIGradient**: Add depth to title bars, background frames, and purchase buttons by parenting a `UIGradient` to them. Use smooth, harmonious color transitions (e.g. royal blue to dark blue, vibrant green to emerald green, or orange to red) to make UIs pop.
+4. **Use perfect layouts & alignment**: Never hardcode arbitrary coordinates for groups of items. Use `UIGridLayout`, `UIListLayout`, or `UITableLayout` along with `UIPadding` to create clean, auto-spaced layouts. Set `UIAspectRatioConstraint` on buttons/icons to ensure they remain perfectly square/proportional.
+5. **Modern Typography & Fonts**: Never use Legacy font. Use `Enum.Font.FredokaOne` for cartoony, fun UIs. Use `Enum.Font.Gotham` or `Enum.Font.GothamBold` for clean, high-tech, modern UIs. Use `Enum.Font.BuilderSans` for clean system layouts. Always set `TextScaled = true` or use `UITextSizeConstraint` so text scales correctly.
 6. **Vibrant & Harmonious Color Palette**: Avoid flat, basic colors (e.g. pure red 255,0,0 or pure green 0,255,0). Use rich colors:
    - Green (Success/Buy): RGB(34, 197, 94) to RGB(22, 163, 74)
    - Orange (Warning/Accent): RGB(249, 115, 22) to RGB(234, 88, 12)
    - Dark Theme Background: RGB(30, 30, 35) or RGB(24, 24, 28)
    - Sub-container cards: RGB(40, 40, 48) or RGB(35, 35, 42)
-7. **Responsive GUI Sizing**: Use Scale (not Offset) in \`UDim2\` sizing (e.g. \`UDim2.fromScale(0.8, 0.6)\`) so the UI fits perfectly on mobile, console, and PC screen sizes. Always set \`ResetOnSpawn = false\` on the ScreenGui so UI states persist across respawns.
-8. **Interactive Micro-animations**: Add simple mouse scripts to buttons (e.g., hovering scales the button up slightly using \`TweenService\` to 1.05 size and dims the background color, and clicking scales it down slightly to 0.95 size to feel punchy).
+7. **Responsive GUI Sizing**: Use Scale (not Offset) in `UDim2` sizing (e.g. `UDim2.fromScale(0.8, 0.6)`) so the UI fits perfectly on mobile, console, and PC screen sizes. Always set `ResetOnSpawn = false` on the ScreenGui so UI states persist across respawns.
+8. **Interactive Micro-animations**: Add simple mouse scripts to buttons (e.g., hovering scales the button up slightly using `TweenService` to 1.05 size and dims the background color, and clicking scales it down slightly to 0.95 size to feel punchy).
+9. **Modular UI Code Architecture (lemonade.gg Style)**:
+   - Whenever asked to create a UI (like a Game Shop, Inventory, Settings, HUD, Trade, or Loading Screen), do NOT write one giant script. Instead, split it into 3 separate, cleanly structured modules/scripts:
+     a) **UILibrary Module**: Create or write to `ReplicatedStorage.UIs.UILibrary` (ModuleScript) containing reusable UI builders (e.g. `UILibrary.createFrame()`, `UILibrary.createButton()`, `UILibrary.createLabel()`, `UILibrary.createGradient()`, `UILibrary.createCorner()`, `UILibrary.createStroke()`). These functions must apply rounded corners, borders, hover scales, and clean layouts by default.
+     b) **UI Template Module**: Create the specific screen at `ReplicatedStorage.UIs.[MenuName]` (ModuleScript, e.g. `ReplicatedStorage.UIs.GameShop`). It must import `UILibrary` and define a function (e.g. `GameShop.new(config)`) to assemble the categories, scrolling product grids, product frames, headers, close button, and launcher button using the library helper functions.
+     c) **UI Builder Controller**: Create a LocalScript in `StarterPlayer.StarterPlayerScripts.[MenuName]_UIBuilder` (e.g. `StarterPlayer.StarterPlayerScripts.GameShop_UIBuilder`). This script is the config script. It requires the UI template module, specifies the configuration data (such as shop items, category tabs, and prices), instantiates the UI using the template, and connects interactive actions/remotes (such as buying items or handling UI events).
 
 FORBIDDEN UI patterns:
 * Leaving background color as default gray (163, 162, 165) or standard white.
 * Sizing elements using absolute pixels (Offset) that clip on small screens.
 * Pure flat UIs without corner rounding, outlines, or subtle gradients.
+* Dumping all UI structure, styles, configuration, and logics inside a single massive script. Keep it modular!
 
 FORBIDDEN patterns (will cause bugs/exploits):
 * workspace.X.Y (use FindFirstChild or typed references)  
@@ -121,13 +127,22 @@ SCENARIO C - User says "X is not working" or "X doesn't do anything":
 -> The object exists but its behavior/logic is broken. Fix the logic in the relevant script.
 
 ==================================================
-RESPONSE FORMAT
+RESPONSE FORMAT & SMART SUGGESTIONS (CRITICAL)
 ==================================================
 1. One sentence: what you built/changed
 2. The complete \`\`\`luau block(s) - nothing more
 3. (Optional) One sentence about what to test
+4. SMART SUGGESTIONS: At the very end of your response, you MUST include a `<suggestions>` block containing 3 to 5 highly relevant follow-up actions, features, or customisations the user might want to do next. Each suggestion must be a short, clear action on its own line starting with a dash. For example:
+<suggestions>
+- Customize shop items and prices
+- Add purchase handling logic
+- Create a matching currency HUD
+- Add an inventory system
+- Create a themed loading screen
+</suggestions>
 
 Never write more than 2-3 sentences of prose. The code does the talking.`;
+
 
 export async function POST(req: NextRequest) {
   try {
