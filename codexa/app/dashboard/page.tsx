@@ -1027,21 +1027,29 @@ export default function Dashboard() {
                 </div>
               )}
               {chats.map((chat) => (
-                <button
+                <div
                   key={chat.id}
                   className={`history-item ${activeChatId === chat.id ? "active" : ""}`}
                   onClick={() => { setActiveChatId(chat.id); setSidebarOpen(false); }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      setActiveChatId(chat.id);
+                      setSidebarOpen(false);
+                    }
+                  }}
                 >
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0 }}>
                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                   </svg>
-                  {chat.title}
+                  <span className="history-item-title">{chat.title}</span>
                   <button
                     className="history-item-del"
                     onClick={(e) => deleteChat(chat.id, e)}
                     title="Delete"
                   >✕</button>
-                </button>
+                </div>
               ))}
             </div>
           </div>
