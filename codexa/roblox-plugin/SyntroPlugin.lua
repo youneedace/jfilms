@@ -304,7 +304,21 @@ local function doConnect()
 
 	task.spawn(function()
 		local scripts = scanScripts()
-		local gameName = tostring(game.Name) or "Untitled"
+		-- Use MarketplaceService to get the real published game name instead of
+		-- the local file name (which increments as Place1, Place2, etc.)
+		local gameName = "Untitled"
+		pcall(function()
+			local info = game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId)
+			if info and info.Name and info.Name ~= "" then
+				gameName = info.Name
+			end
+		end)
+		if gameName == "Untitled" then
+			-- Fallback: strip trailing numbers from game.Name (e.g. "Place5" → "Place")
+			local raw = tostring(game.Name)
+			gameName = raw:match("^(.-)%d*$") or raw
+			if gameName == "" then gameName = raw end
+		end
 		log("📦 Found " .. #scripts .. " scripts", Color3.fromHex("#6c63ff"))
 		log("🌐 POST → " .. syntroUrl .. "/api/plugin/connect", Color3.fromHex("#fbbf24"))
 
