@@ -44,6 +44,16 @@ globalEventChanged.Name = "GlobalEventChanged"
 globalEventChanged.Parent = ReplicatedStorage
 
 
+-- Helper: apply legacy studs surface to a part (defined early so do block can use it)
+local function applyLegacyStuds(part)
+	part.Material = Enum.Material.Plastic
+	part.TopSurface = Enum.SurfaceType.Studs
+	part.BottomSurface = Enum.SurfaceType.Studs
+	part.LeftSurface = Enum.SurfaceType.Studs
+	part.RightSurface = Enum.SurfaceType.Studs
+	part.FrontSurface = Enum.SurfaceType.Studs
+	part.BackSurface = Enum.SurfaceType.Studs
+end
 
 -- Delete the old black carpet with yellow stripes
 do
@@ -132,10 +142,8 @@ do
 	carpet.CFrame = CFrame.new(0, 0.15, 0)  -- Centered at 0, goes from -140 to 140
 	carpet.Anchored = true
 	carpet.CanCollide = false
-	carpet.Material = Enum.Material.SmoothPlastic
+	applyLegacyStuds(carpet)
 	carpet.Color = Color3.fromRGB(180, 30, 30)
-	carpet.TopSurface = Enum.SurfaceType.Smooth
-	carpet.BottomSurface = Enum.SurfaceType.Smooth
 	carpet.Parent = workspace
 	
 	-- Dark red borders (adjusted for 15 stud width)
@@ -153,13 +161,25 @@ do
 		border.Parent = workspace
 	end
 	
-	-- Function to create a black wall with yellow borders and a brown header above it
+	-- Function to create a grey archway frame with black void center and brown header
 	local function createEndWall(zPos, isSpawnEnd)
-		-- Main black wall (0-12 studs high)
+		local frameColor   = Color3.fromRGB(91, 93, 105)  -- dark grey stone
+		local openingW     = 15   -- black opening width (matches red carpet)
+		local openingH     = 12   -- black opening height
+		local pillarW      = 3    -- left/right pillar width
+		local topBeamH     = 3    -- height of the top grey beam
+		local frameDepth   = 5    -- how far the frame extends toward the playing field
+		local totalFrameW  = openingW + pillarW * 2  -- 21 studs total
+
+		-- Frame extends INWARD (toward the playing field) from the wall Z
+		local inward = isSpawnEnd and -1 or 1
+		local frameCenterZ = zPos + inward * (frameDepth / 2)
+
+		-- Black back wall (the dark void)
 		local wall = Instance.new("Part")
 		wall.Name = isSpawnEnd and "SpawnWall" or "TargetWall"
-		wall.Size = Vector3.new(15, 12, 1)
-		wall.CFrame = CFrame.new(0, 6, zPos)
+		wall.Size = Vector3.new(openingW, openingH, 1)
+		wall.CFrame = CFrame.new(0, openingH / 2, zPos)
 		wall.Anchored = true
 		wall.CanCollide = true
 		wall.Material = Enum.Material.SmoothPlastic
@@ -168,54 +188,51 @@ do
 		wall.BottomSurface = Enum.SurfaceType.Smooth
 		wall.Parent = workspace
 
-		-- Brown header wall above the black wall (12-24 studs high)
+		-- Grey left pillar
+		local leftPillar = Instance.new("Part")
+		leftPillar.Name = "EndWallFrameLeft"
+		leftPillar.Size = Vector3.new(pillarW, openingH, frameDepth)
+		leftPillar.CFrame = CFrame.new(-(openingW / 2 + pillarW / 2), openingH / 2, frameCenterZ)
+		leftPillar.Anchored = true
+		leftPillar.CanCollide = true
+		applyLegacyStuds(leftPillar)
+		leftPillar.Color = frameColor
+		leftPillar.Parent = workspace
+
+		-- Grey right pillar
+		local rightPillar = Instance.new("Part")
+		rightPillar.Name = "EndWallFrameRight"
+		rightPillar.Size = Vector3.new(pillarW, openingH, frameDepth)
+		rightPillar.CFrame = CFrame.new(openingW / 2 + pillarW / 2, openingH / 2, frameCenterZ)
+		rightPillar.Anchored = true
+		rightPillar.CanCollide = true
+		applyLegacyStuds(rightPillar)
+		rightPillar.Color = frameColor
+		rightPillar.Parent = workspace
+
+		-- Grey top beam (spans full frame width above the opening)
+		local topBeam = Instance.new("Part")
+		topBeam.Name = "EndWallFrameTop"
+		topBeam.Size = Vector3.new(totalFrameW, topBeamH, frameDepth)
+		topBeam.CFrame = CFrame.new(0, openingH + topBeamH / 2, frameCenterZ)
+		topBeam.Anchored = true
+		topBeam.CanCollide = true
+		applyLegacyStuds(topBeam)
+		topBeam.Color = frameColor
+		topBeam.Parent = workspace
+
+		-- Brown header (full arena width, covers everything above the grey frame)
 		local header = Instance.new("Part")
 		header.Name = "EndWallHeader"
-		header.Size = Vector3.new(15, 12, 1)
-		header.CFrame = CFrame.new(0, 18, zPos)
+		header.Size = Vector3.new(201, 9, 1)
+		header.CFrame = CFrame.new(0, openingH + topBeamH + 4.5, zPos)  -- Y center = 12+3+4.5 = 19.5
 		header.Anchored = true
 		header.CanCollide = true
 		applyLegacyStuds(header)
 		header.Color = Color3.fromRGB(101, 67, 33)
 		header.Parent = workspace
 
-		-- Yellow neon borders (on the inner face of the black part)
-		local faceOffset = isSpawnEnd and -0.6 or 0.6
-
-		local zCoord = zPos + faceOffset
-		
-		-- Top edge
-		local borderTop = Instance.new("Part")
-		borderTop.Name = "WallBorderTop"
-		borderTop.Size = Vector3.new(15.5, 0.3, 0.3)
-		borderTop.CFrame = CFrame.new(0, 12.15, zCoord)
-		borderTop.Anchored = true
-		borderTop.CanCollide = false
-		borderTop.Material = Enum.Material.Neon
-		borderTop.Color = Color3.fromRGB(255, 255, 0)
-		borderTop.Parent = workspace
-		
-		-- Left edge
-		local borderLeft = Instance.new("Part")
-		borderLeft.Name = "WallBorderLeft"
-		borderLeft.Size = Vector3.new(0.3, 12, 0.3)
-		borderLeft.CFrame = CFrame.new(-7.65, 6, zCoord)
-		borderLeft.Anchored = true
-		borderLeft.CanCollide = false
-		borderLeft.Material = Enum.Material.Neon
-		borderLeft.Color = Color3.fromRGB(255, 255, 0)
-		borderLeft.Parent = workspace
-		
-		-- Right edge
-		local borderRight = Instance.new("Part")
-		borderRight.Name = "WallBorderRight"
-		borderRight.Size = Vector3.new(0.3, 12, 0.3)
-		borderRight.CFrame = CFrame.new(7.65, 6, zCoord)
-		borderRight.Anchored = true
-		borderRight.CanCollide = false
-		borderRight.Material = Enum.Material.Neon
-		borderRight.Color = Color3.fromRGB(255, 255, 0)
-		borderRight.Parent = workspace
+		-- (yellow neon borders replaced by the grey archway frame)
 	end
 
 	-- Create walls at both ends
@@ -326,15 +343,6 @@ game.Players.PlayerAdded:Connect(function(player)
 		end
 	end)
 end)
-local function applyLegacyStuds(part)
-	part.Material = Enum.Material.Plastic
-	part.TopSurface = Enum.SurfaceType.Studs
-	part.BottomSurface = Enum.SurfaceType.Studs
-	part.LeftSurface = Enum.SurfaceType.Studs
-	part.RightSurface = Enum.SurfaceType.Studs
-	part.FrontSurface = Enum.SurfaceType.Studs
-	part.BackSurface = Enum.SurfaceType.Studs
-end
 local function setupLighting()
 	pcall(function()
 		local Lighting = game:GetService("Lighting")
@@ -2762,7 +2770,7 @@ createTinyDragonTemplate()
 				prompt.HoldDuration = 0.4
 				prompt.MaxActivationDistance = 12
 				prompt.RequiresLineOfSight = false
-				prompt.Style = Enum.ProximityPromptStyle.Custom
+				prompt.Style = Enum.ProximityPromptStyle.Default
 				prompt.Parent = walkingNPC:IsA("Model") and walkingNPC.PrimaryPart or walkingNPC
 				
 				prompt.Triggered:Connect(function(player)
@@ -2873,7 +2881,7 @@ createTinyDragonTemplate()
 			prompt.HoldDuration = 0.8
 			prompt.MaxActivationDistance = 12
 			prompt.RequiresLineOfSight = false
-			prompt.Style = Enum.ProximityPromptStyle.Custom
+			prompt.Style = Enum.ProximityPromptStyle.Default
 			prompt.Parent = pedestal
 			if cost == 0 then
 				prompt.ActionText = "Get Free"
@@ -3138,7 +3146,7 @@ createTinyDragonTemplate()
 			feedPrompt.HoldDuration = 0.3
 			feedPrompt.MaxActivationDistance = 10
 			feedPrompt.RequiresLineOfSight = false
-			feedPrompt.Style = Enum.ProximityPromptStyle.Custom
+			feedPrompt.Style = Enum.ProximityPromptStyle.Default
 			feedPrompt.Parent = torso
 			
 			feedPrompt.Triggered:Connect(function(feedingPlayer)
@@ -3174,7 +3182,7 @@ createTinyDragonTemplate()
 			collectPrompt.HoldDuration = 1.0
 			collectPrompt.MaxActivationDistance = 12
 			collectPrompt.RequiresLineOfSight = false
-			collectPrompt.Style = Enum.ProximityPromptStyle.Custom
+			collectPrompt.Style = Enum.ProximityPromptStyle.Default
 			collectPrompt.Parent = torso
 			
 			collectPrompt.Triggered:Connect(function(collectPlayer)
@@ -3249,7 +3257,7 @@ createTinyDragonTemplate()
 			placePrompt.MaxActivationDistance = 15
 			placePrompt.RequiresLineOfSight = false
 			placePrompt.Enabled = true
-			placePrompt.Style = Enum.ProximityPromptStyle.Custom
+			placePrompt.Style = Enum.ProximityPromptStyle.Default
 			placePrompt.Parent = plot
 			
 			placePrompt.Triggered:Connect(function(player)
@@ -3329,7 +3337,7 @@ createTinyDragonTemplate()
 					hatchPrompt.MaxActivationDistance = 10
 					hatchPrompt.RequiresLineOfSight = false
 					hatchPrompt.Enabled = true
-					hatchPrompt.Style = Enum.ProximityPromptStyle.Custom
+					hatchPrompt.Style = Enum.ProximityPromptStyle.Default
 					hatchPrompt.Parent = plantedEgg
 					
 					hatchPrompt.Triggered:Connect(function(growPlayer)
@@ -3482,7 +3490,7 @@ createTinyDragonTemplate()
 					feedPrompt.HoldDuration = 0.3
 					feedPrompt.MaxActivationDistance = 10
 					feedPrompt.RequiresLineOfSight = false
-					feedPrompt.Style = Enum.ProximityPromptStyle.Custom
+					feedPrompt.Style = Enum.ProximityPromptStyle.Default
 					feedPrompt.Parent = torso
 					
 					feedPrompt.Triggered:Connect(function(feedingPlayer)
@@ -3518,7 +3526,7 @@ createTinyDragonTemplate()
 					collectPrompt.HoldDuration = 1.0
 					collectPrompt.MaxActivationDistance = 12
 					collectPrompt.RequiresLineOfSight = false
-					collectPrompt.Style = Enum.ProximityPromptStyle.Custom
+					collectPrompt.Style = Enum.ProximityPromptStyle.Default
 					collectPrompt.Parent = torso
 					
 					collectPrompt.Triggered:Connect(function(collectPlayer)
@@ -3703,7 +3711,7 @@ createTinyDragonTemplate()
 					hatchInteractPrompt.HoldDuration = 1.0
 					hatchInteractPrompt.MaxActivationDistance = 10
 					hatchInteractPrompt.RequiresLineOfSight = false
-					hatchInteractPrompt.Style = Enum.ProximityPromptStyle.Custom
+					hatchInteractPrompt.Style = Enum.ProximityPromptStyle.Default
 					hatchInteractPrompt.Parent = plantedEgg.PrimaryPart or plantedEgg
 					
 					hatchInteractPrompt.Triggered:Connect(function(hatchPlayer)
@@ -3973,7 +3981,7 @@ createTinyDragonTemplate()
 									feedPrompt.HoldDuration = 0.3
 									feedPrompt.MaxActivationDistance = 10
 									feedPrompt.RequiresLineOfSight = false
-									feedPrompt.Style = Enum.ProximityPromptStyle.Custom
+									feedPrompt.Style = Enum.ProximityPromptStyle.Default
 									feedPrompt.Parent = torso
 									
 									feedPrompt.Triggered:Connect(function(feedingPlayer)
@@ -4009,7 +4017,7 @@ createTinyDragonTemplate()
 									collectPrompt.HoldDuration = 1.0
 									collectPrompt.MaxActivationDistance = 12
 									collectPrompt.RequiresLineOfSight = false
-									collectPrompt.Style = Enum.ProximityPromptStyle.Custom
+									collectPrompt.Style = Enum.ProximityPromptStyle.Default
 									collectPrompt.Parent = torso
 									
 									collectPrompt.Triggered:Connect(function(collectPlayer)
@@ -4070,7 +4078,7 @@ createTinyDragonTemplate()
 				prompt.HoldDuration = 0.5
 				prompt.MaxActivationDistance = 10
 				prompt.RequiresLineOfSight = false
-				prompt.Style = Enum.ProximityPromptStyle.Custom
+				prompt.Style = Enum.ProximityPromptStyle.Default
 				prompt.Parent = droppedEgg.PrimaryPart or droppedEgg
 				
 				prompt.Triggered:Connect(function(unplayer)
@@ -4237,7 +4245,7 @@ createTinyDragonTemplate()
 				collectPrompt.HoldDuration = 1.0
 				collectPrompt.MaxActivationDistance = 12
 				collectPrompt.RequiresLineOfSight = false
-				collectPrompt.Style = Enum.ProximityPromptStyle.Custom
+				collectPrompt.Style = Enum.ProximityPromptStyle.Default
 				collectPrompt.Parent = torso
 				
 				collectPrompt.Triggered:Connect(function(collectPlayer)
@@ -4270,6 +4278,26 @@ createTinyDragonTemplate()
 			end
 		end)
 		
+		-- loadPlayerData must be defined before onPlayerAdded which calls it
+		local function loadPlayerData(player)
+			if not PlayerDataStore then
+				warn("[DataStore] PlayerDataStore not available, cannot load data for " .. player.Name)
+				return nil
+			end
+			local success, data = pcall(function()
+				return PlayerDataStore:GetAsync("Player_" .. player.UserId)
+			end)
+			if success and data then
+				print("[DataStore] Successfully loaded data for " .. player.Name)
+				return data
+			elseif not success then
+				warn("[DataStore] Failed to load data for " .. player.Name .. ": " .. tostring(data))
+			else
+				print("[DataStore] No saved data found for " .. player.Name .. " (new player)")
+			end
+			return nil
+		end
+
 		local function onPlayerAdded(player)
 			task.spawn(function()
 				local savedData = loadPlayerData(player)
