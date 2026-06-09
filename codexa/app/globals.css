@@ -1643,3 +1643,36 @@ body {
   font-family: var(--font-sans);
 }
 
+/* ──────────────────────────────────────────
+   SMART SUGGESTION PILLS (lemonade.gg style)
+────────────────────────────────────────── */
+.smart-suggestion-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 13px;
+  background: rgba(108, 99, 255, 0.08);
+  border: 1px solid rgba(108, 99, 255, 0.22);
+  border-radius: 999px;
+  color: var(--accent-light);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+  white-space: nowrap;
+  letter-spacing: -0.1px;
+}
+
+.smart-suggestion-pill:hover {
+  background: rgba(108, 99, 255, 0.18);
+  border-color: rgba(108, 99, 255, 0.45);
+  color: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(108, 99, 255, 0.2);
+}
+
+.smart-suggestion-pill:active {
+  transform: translateY(0px) scale(0.97);
+}
+

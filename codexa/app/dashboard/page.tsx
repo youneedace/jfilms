@@ -688,6 +688,7 @@ export default function Dashboard() {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [showImageTooltip, setShowImageTooltip] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragCounter = useRef(0);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [selectedModel, setSelectedModel] = useState<string>("gemini-2.5-flash-preview-05-20");
   const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
