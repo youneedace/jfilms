@@ -171,6 +171,20 @@ export default function Dashboard() {
   // Toast notifications
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
   
+  // Credits popover state and ref
+  const [showCreditsPopover, setShowCreditsPopover] = useState(false);
+  const creditsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (creditsRef.current && !creditsRef.current.contains(event.target as any)) {
+        setShowCreditsPopover(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+  
   const showToast = useCallback((message: string, type: "success" | "error" | "info" = "info") => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 4000);
@@ -1192,17 +1206,37 @@ export default function Dashboard() {
                     Plan
                   </Link>
                 </div>
-                <div className="input-toolbar-right">
-                  <span className="toolbar-model-chip">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="#3b82f6" stroke="#3b82f6" strokeWidth="1" style={{ marginRight: "3px" }}>
-                      <path d="M12 2L2 12l10 10 10-10z" />
+                <div className="input-toolbar-right" style={{ position: "relative" }} ref={creditsRef}>
+                  {/* Model Selector Dropdown Pill */}
+                  <div className="toolbar-model-chip" title="Model Selector" style={{ border: "1px solid rgba(255, 255, 255, 0.08)", background: "rgba(255, 255, 255, 0.02)", borderRadius: "10px", padding: "6px 12px", display: "inline-flex", alignItems: "center" }}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" style={{ marginRight: "6px", display: "block" }}>
+                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05" />
+                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335" />
                     </svg>
-                    Gemini Flash
-                  </span>
-                  <span className="toolbar-credits-pill" title="Credits remaining">
-                    <span style={{ fontSize: "14px", marginRight: "3px" }}>🎮</span>
-                    <span>{1500 - usedCredits}</span>
-                  </span>
+                    <span style={{ color: "rgba(255,255,255,0.65)" }}>Gemini 3 Flash</span>
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginLeft: "6px", opacity: 0.5 }}>
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </div>
+
+                  {/* Credits Pill (Clickable Database Cylinder Pill) */}
+                  <div
+                    className="toolbar-credits-pill"
+                    title="Credits remaining"
+                    onClick={() => setShowCreditsPopover(!showCreditsPopover)}
+                    style={{ cursor: "pointer", userSelect: "none", border: "1px solid rgba(255, 255, 255, 0.08)", background: "rgba(255, 255, 255, 0.02)", borderRadius: "10px", padding: "6px 12px" }}
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "rgba(255,255,255,0.6)", marginRight: "6px" }}>
+                      <ellipse cx="12" cy="5" rx="9" ry="3" />
+                      <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                      <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" />
+                    </svg>
+                    <span>2.00</span>
+                  </div>
+
+                  {/* Submit Send Button */}
                   <button
                     className={`send-btn ${input.trim() ? "active" : ""}`}
                     onClick={() => sendMessage(input)}
@@ -1216,11 +1250,63 @@ export default function Dashboard() {
                       </svg>
                     ) : (
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <line x1="22" y1="2" x2="11" y2="13" />
-                        <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                        <line x1="5" y1="12" x2="19" y2="12" />
+                        <polyline points="12 5 19 12 12 19" />
                       </svg>
                     )}
                   </button>
+
+                  {/* Popover credits details dropdown */}
+                  {showCreditsPopover && (
+                    <div className="credits-popover-card">
+                      <div className="credits-popover-header">
+                        Total credits: 2.00
+                      </div>
+                      <div className="credits-popover-row">
+                        <span className="credits-popover-label">Bonus credits:</span>
+                        <span className="credits-popover-value">2.00</span>
+                      </div>
+                      
+                      <div className="credits-popover-row" style={{ color: "rgba(255,255,255,0.4)" }}>
+                        <span className="credits-popover-label">Daily credits:</span>
+                        <div className="credits-popover-line" />
+                        <span className="credits-popover-lock-badge">
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginRight: "3px" }}>
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                          </svg>
+                          Locked
+                        </span>
+                        <div className="credits-popover-line" />
+                        <span className="credits-popover-value muted">0.00</span>
+                      </div>
+
+                      <div className="credits-popover-refill-pill">
+                        <div className="credits-popover-refill-left">
+                          <span className="credits-popover-dot" />
+                          <span>Refills in 22h 20m</span>
+                        </div>
+                        <div className="credits-popover-refill-right">
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginRight: "3px" }}>
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                          </svg>
+                          <span>+1 credit</span>
+                        </div>
+                      </div>
+
+                      <button className="credits-popover-btn" onClick={() => window.open("https://discord.gg", "_blank")}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                        </svg>
+                        Unlock Daily Credits
+                      </button>
+                      <div className="credits-popover-footer">
+                        Connect Discord to get the reward
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
