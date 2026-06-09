@@ -13,6 +13,8 @@ interface Message {
     mimeType: string;
     data: string;
   };
+  approvedPaths?: string[];
+  selectedPaths?: string[];
 }
 
 interface Chat {
@@ -98,6 +100,444 @@ interface ProjectScript {
   path: string;
   source: string;
 }
+
+interface ProposedScript {
+  path: string;
+  code: string;
+  action: "create" | "replace";
+  language: string;
+}
+
+function getProposedScripts(content: string, existingScripts: ProjectScript[]): ProposedScript[] {
+  if (!content) return [];
+  const parts = content.split("```");
+  const list: ProposedScript[] = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    const segment = parts[i];
+    const newlineIdx = segment.indexOf("\n");
+    let language = "luau";
+    let code = segment;
+
+    if (newlineIdx !== -1) {
+      const firstLine = segment.slice(0, newlineIdx).trim();
+      const langMatch = firstLine.match(/^([a-zA-Z0-9_+-]+)/);
+      language = langMatch ? langMatch[1] : "luau";
+      code = segment.slice(newlineIdx + 1);
+    }
+
+    if (language !== "luau" && language !== "lua" && language !== "script") continue;
+
+    const trimmedCode = code.trim();
+    if (!trimmedCode) continue;
+
+    // Extract script path from comment e.g. "-- ServerScriptService.CoinSystem"
+    let path = "";
+    const lines = trimmedCode.split("\n").slice(0, 5);
+    for (const line of lines) {
+      const m = line.trim().match(/^--\s*([A-Z][a-zA-Z]+(?:[./][A-Za-z_][A-Za-z0-9_]*)+)/);
+      if (m) {
+        path = m[1].replace(/\//g, ".");
+        break;
+      }
+    }
+
+    if (!path) continue;
+
+    const alreadyExists = existingScripts.some(
+      (s) => s.path === path || s.path.toLowerCase() === path.toLowerCase()
+    );
+
+    list.push({
+      path,
+      code: trimmedCode,
+      action: alreadyExists ? "replace" : "create",
+      language,
+    });
+  }
+  return list;
+}
+
+interface ProposedChangesListProps {
+  msg: Message;
+  pluginSession: {
+    connected: boolean;
+    sessionId?: string;
+    gameName?: string;
+    placeId?: string;
+    scripts?: ProjectScript[];
+  };
+  setChats: (value: Chat[] | ((prev: Chat[]) => Chat[])) => void;
+  chatId: string;
+  showToast: (msg: string, type: "success" | "error") => void;
+}
+
+function ProposedChangesList({
+  msg,
+  pluginSession,
+  setChats,
+  chatId,
+  showToast,
+}: ProposedChangesListProps) {
+  const proposed = getProposedScripts(msg.content, pluginSession.scripts ?? []);
+  
+  // default all to selected
+  const [selectedPaths, setSelectedPaths] = useState<string[]>(() => {
+    return msg.selectedPaths ?? proposed.map(p => p.path);
+  });
+
+  const [injectingPaths, setInjectingPaths] = useState<Record<string, boolean>>({});
+  const [isInjectingAll, setIsInjectingAll] = useState(false);
+
+  if (proposed.length === 0) return null;
+
+  const approvedPaths = msg.approvedPaths ?? [];
+  const isAllInjected = proposed.every(p => approvedPaths.includes(p.path));
+
+  const handleToggle = (path: string) => {
+    if (approvedPaths.includes(path)) return;
+    setSelectedPaths(prev =>
+      prev.includes(path) ? prev.filter(p => p !== path) : [...prev, path]
+    );
+  };
+
+  const handleApproveAndInject = async () => {
+    if (!pluginSession.connected) {
+      showToast("Roblox Studio is not connected!", "error");
+      return;
+    }
+
+    const toInject = proposed.filter(
+      (p) => selectedPaths.includes(p.path) && !approvedPaths.includes(p.path)
+    );
+    if (toInject.length === 0) return;
+
+    setIsInjectingAll(true);
+    const newlyApproved = [...approvedPaths];
+
+    for (const p of toInject) {
+      setInjectingPaths((prev) => ({ ...prev, [p.path]: true }));
+      try {
+        const res = await fetch("/api/plugin/inject", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: p.path, source: p.code, action: p.action }),
+        });
+        if (res.ok) {
+          newlyApproved.push(p.path);
+        } else {
+          showToast(`Failed to inject ${p.path}`, "error");
+        }
+      } catch {
+        showToast(`Error injecting ${p.path}`, "error");
+      }
+      setInjectingPaths((prev) => ({ ...prev, [p.path]: false }));
+    }
+
+    setIsInjectingAll(false);
+
+    // Save this back to the message object in our chats state
+    setChats((prevChats) =>
+      prevChats.map((c) =>
+        c.id === chatId
+          ? {
+              ...c,
+              messages: c.messages.map((m) =>
+                m.id === msg.id
+                  ? { ...m, approvedPaths: newlyApproved, selectedPaths }
+                  : m
+              ),
+            }
+          : c
+      )
+    );
+
+    const successCount = newlyApproved.length - approvedPaths.length;
+    if (successCount === toInject.length) {
+      showToast("Successfully approved and injected all scripts! ✅", "success");
+    }
+  };
+
+  const handleFeedback = (happy: boolean) => {
+    const promptInput = document.querySelector("textarea") as HTMLTextAreaElement;
+    if (promptInput) {
+      promptInput.value = happy
+        ? "Yes, this works perfectly! I'm happy with these changes. 👍"
+        : "The scripts need some changes. Here is the issue: ";
+      promptInput.focus();
+      promptInput.scrollIntoView({ behavior: "smooth" });
+    }
+  };
+
+  return (
+    <div
+      className="proposed-changes-pane"
+      style={{
+        marginTop: "14px",
+        marginBottom: "6px",
+        background: "rgba(255,255,255,0.02)",
+        border: "1px solid rgba(255,255,255,0.08)",
+        borderRadius: "12px",
+        padding: "16px",
+        backdropFilter: "blur(10px)",
+        boxShadow: "0 8px 32px rgba(0,0,0,0.25)",
+        display: "flex",
+        flexDirection: "column",
+        gap: "12px",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div
+            style={{
+              width: "8px",
+              height: "8px",
+              borderRadius: "50%",
+              background: isAllInjected ? "#22c55e" : "#f97316",
+              boxShadow: isAllInjected ? "0 0 10px #22c55e" : "0 0 10px #f97316",
+            }}
+          />
+          <span style={{ fontSize: "12.5px", fontWeight: "600", color: "rgba(255,255,255,0.9)", letterSpacing: "-0.2px" }}>
+            {isAllInjected ? "Approved Script Changes" : "Collaborative Script Approval"}
+          </span>
+        </div>
+        <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.4)", fontWeight: "500" }}>
+          {proposed.length} script{proposed.length > 1 ? "s" : ""} proposed
+        </span>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+        {proposed.map((p) => {
+          const isApproved = approvedPaths.includes(p.path);
+          const isSelected = selectedPaths.includes(p.path);
+          const isInjecting = injectingPaths[p.path];
+
+          return (
+            <div
+              key={p.path}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "12px 14px",
+                background: isApproved ? "rgba(34,197,94,0.04)" : "rgba(255,255,255,0.01)",
+                border: `1px solid ${isApproved ? "rgba(34,197,94,0.18)" : "rgba(255,255,255,0.06)"}`,
+                borderRadius: "8px",
+                transition: "all 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "12px", width: "80%" }}>
+                <input
+                  type="checkbox"
+                  checked={isApproved ? true : isSelected}
+                  disabled={isApproved || isInjecting || isInjectingAll}
+                  onChange={() => handleToggle(p.path)}
+                  style={{
+                    cursor: isApproved ? "default" : "pointer",
+                    accentColor: "#f97316",
+                    width: "15px",
+                    height: "15px",
+                    borderRadius: "4px",
+                  }}
+                />
+                <div style={{ display: "flex", flexDirection: "column", gap: "3px", overflow: "hidden" }}>
+                  <span
+                    style={{
+                      fontSize: "12px",
+                      fontWeight: "500",
+                      color: isApproved ? "#4ade80" : "rgba(255,255,255,0.85)",
+                      fontFamily: "var(--font-mono)",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                    }}
+                  >
+                    {p.path}
+                  </span>
+                  <div style={{ display: "flex", gap: "6px" }}>
+                    <span
+                      style={{
+                        fontSize: "9px",
+                        padding: "2px 6px",
+                        borderRadius: "4px",
+                        background: p.action === "create" ? "rgba(34,197,94,0.1)" : "rgba(249,115,22,0.1)",
+                        color: p.action === "create" ? "#4ade80" : "#fb923c",
+                        fontWeight: "700",
+                        letterSpacing: "0.2px",
+                      }}
+                    >
+                      {p.action === "create" ? "NEW SCRIPT" : "MODIFY"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                {isInjecting ? (
+                  <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.4)" }}>Injecting...</span>
+                ) : isApproved ? (
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      color: "#4ade80",
+                      fontWeight: "700",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "4px",
+                    }}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    Applied
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          gap: "10px",
+          alignItems: "center",
+          borderTop: "1px solid rgba(255,255,255,0.06)",
+          paddingTop: "12px",
+          marginTop: "4px",
+        }}
+      >
+        {isAllInjected ? (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              background: "rgba(34,197,94,0.08)",
+              border: "1px solid rgba(34,197,94,0.18)",
+              color: "#4ade80",
+              padding: "8px 16px",
+              borderRadius: "8px",
+              fontSize: "12px",
+              fontWeight: "600",
+              width: "100%",
+              justifyContent: "center",
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+              <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+            Injected & Connected successfully
+          </div>
+        ) : (
+          <button
+            onClick={handleApproveAndInject}
+            disabled={selectedPaths.length === 0 || isInjectingAll || !pluginSession.connected}
+            style={{
+              flex: "1",
+              background:
+                selectedPaths.length === 0 || !pluginSession.connected
+                  ? "rgba(255,255,255,0.04)"
+                  : "linear-gradient(135deg, #f97316 0%, #ea580c 100%)",
+              border:
+                selectedPaths.length === 0 || !pluginSession.connected
+                  ? "1px solid rgba(255,255,255,0.06)"
+                  : "none",
+              color:
+                selectedPaths.length === 0 || !pluginSession.connected
+                  ? "rgba(255,255,255,0.25)"
+                  : "white",
+              padding: "9px 16px",
+              borderRadius: "8px",
+              fontSize: "12px",
+              fontWeight: "600",
+              cursor:
+                selectedPaths.length === 0 || isInjectingAll || !pluginSession.connected
+                  ? "not-allowed"
+                  : "pointer",
+              transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+              boxShadow:
+                selectedPaths.length === 0 || !pluginSession.connected
+                  ? "none"
+                  : "0 4px 14px rgba(249,115,22,0.25)",
+            }}
+          >
+            {!pluginSession.connected
+              ? "Roblox Studio Disconnected"
+              : isInjectingAll
+              ? "Injecting..."
+              : `Approve & Inject Selected (${
+                  selectedPaths.filter((path) => !approvedPaths.includes(path)).length
+                })`}
+          </button>
+        )}
+      </div>
+
+      {isAllInjected && (
+        <div
+          className="collab-feedback-actions"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
+            marginTop: "4px",
+            background: "rgba(255,255,255,0.01)",
+            border: "1px solid rgba(255,255,255,0.04)",
+            borderRadius: "8px",
+            padding: "12px",
+            alignItems: "center",
+          }}
+        >
+          <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.45)", fontWeight: "500", marginBottom: "4px" }}>
+            Are you happy with the result in Roblox Studio?
+          </span>
+          <div style={{ display: "flex", gap: "8px", width: "100%" }}>
+            <button
+              onClick={() => handleFeedback(true)}
+              style={{
+                flex: "1",
+                background: "rgba(34,197,94,0.08)",
+                border: "1px solid rgba(34,197,94,0.15)",
+                color: "#4ade80",
+                padding: "6px 12px",
+                borderRadius: "6px",
+                fontSize: "11.5px",
+                fontWeight: "600",
+                cursor: "pointer",
+                transition: "all 0.2s ease",
+              }}
+              onMouseOver={(e) => (e.currentTarget.style.background = "rgba(34,197,94,0.15)")}
+              onMouseOut={(e) => (e.currentTarget.style.background = "rgba(34,197,94,0.08)")}
+            >
+              Yes, I'm happy! 👍
+            </button>
+            <button
+              onClick={() => handleFeedback(false)}
+              style={{
+                flex: "1",
+                background: "rgba(239,68,68,0.08)",
+                border: "1px solid rgba(239,68,68,0.15)",
+                color: "#f87171",
+                padding: "6px 12px",
+                borderRadius: "6px",
+                fontSize: "11.5px",
+                fontWeight: "600",
+                cursor: "pointer",
+                transition: "all 0.2s ease",
+              }}
+              onMouseOver={(e) => (e.currentTarget.style.background = "rgba(239,68,68,0.15)")}
+              onMouseOut={(e) => (e.currentTarget.style.background = "rgba(239,68,68,0.08)")}
+            >
+              Needs changes ❌
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 interface FileTreeNode {
   name: string;
@@ -230,6 +670,7 @@ export default function Dashboard() {
   const dragCounter = useRef(0);
   const [selectedModel, setSelectedModel] = useState<string>("gemini-2.5-flash-preview-05-20");
   const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
+  const modelRef = useRef<HTMLDivElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
@@ -724,15 +1165,18 @@ export default function Dashboard() {
         setStreamingCostUsd(0);
         setSessionMessages((p) => p + 1);
 
-        // Auto-inject any lua/luau code blocks into Roblox Studio
-        await autoInjectCode(accumulated, selectedScriptPath, pluginSession.connected, pluginSession.scripts ?? []);
+        // Auto-inject any lua/luau code blocks into Roblox Studio (DISABLED - Lemonade.gg manual collaborative approval mode enabled)
+        // await autoInjectCode(accumulated, selectedScriptPath, pluginSession.connected, pluginSession.scripts ?? []);
 
         // Finalize message
+        const proposed = getProposedScripts(accumulated, pluginSession.scripts ?? []);
         const assistantMsg: Message = {
           id: generateId(),
           role: "assistant",
           content: accumulated,
           timestamp: new Date(),
+          approvedPaths: [],
+          selectedPaths: proposed.map(p => p.path),
         };
 
         setChats((prev) =>
@@ -1544,6 +1988,15 @@ export default function Dashboard() {
                       />
                     )}
                     <div dangerouslySetInnerHTML={{ __html: parseMarkdown(msg.content) }} />
+                    {msg.role === "assistant" && (
+                      <ProposedChangesList 
+                        msg={msg}
+                        pluginSession={pluginSession}
+                        setChats={setChats}
+                        chatId={activeChatId!}
+                        showToast={showToast}
+                      />
+                    )}
                     {msg.role === "assistant" && (() => {
                       const hasCodeBlocks = /```(?:[a-zA-Z0-9_+-]+)?(?:[^\r\n]*)[\r\n]+([\s\S]*?)[\r\n]*```/gi.test(msg.content);
                       return (

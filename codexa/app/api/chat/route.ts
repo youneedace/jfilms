@@ -72,9 +72,30 @@ ALWAYS use modern Luau patterns:
 * Proximity Prompts: Always set \`RequiresLineOfSight = false\` if a ProximityPrompt is placed inside or near parts (like vents, doors, or cases) to prevent physical clipping or parts from blocking player interaction.
 * Model Animating & Tweening: To animate models or doors, use \`TweenService\` on the model's \`PrimaryPart.CFrame\` (using \`Model:PivotTo()\` or welding all parts to the \`PrimaryPart\` using \`WeldConstraint\` and tweening the \`PrimaryPart\`'s \`CFrame\`). Never tween parts that are rigidly welded to other anchored parts that shouldn't move.
 * Modern Raycasting: Always use the modern raycast API: \`workspace:Raycast(origin, direction, RaycastParams)\`. Never use the deprecated \`workspace:FindPartOnRay\`.
-* Responsive UI (GUI): When creating GUIs, use Scale (not Offset) in \`UDim2\` sizing for elements to dynamically scale across Mobile, Tablet, Console, and PC resolutions. Set \`ResetOnSpawn = false\` on ScreenGuis to persist UI states unless resetting is explicitly required.
 * Robust DataStores: Always wrap DataStore calls in a 3-attempt retry loop using \`pcall\` and \`task.wait(1)\` to prevent network load spikes or temporary errors from wiping out player data.
 * Sound Effects: Play sounds using \`sound:Play()\` and ensure the Sound is parented to a Part or Attachment in the Workspace for 3D positional audio, or under \`SoundService\` for 2D interface sounds.
+
+==================================================
+BUILDING WORLD-CLASS, MODERN ROBLOX UIs (LEMONADE.GG STYLE - CRITICAL)
+==================================================
+When creating or modifying GUIs (ScreenGuis, Frames, Buttons, TextLabels), you MUST follow these elite design principles to create gorgeous, state-of-the-art UIs:
+1. **Always use UICorner**: Never output boxy, sharp-edged rectangles unless explicitly requested. Instantiate and parent a \`UICorner\` (typically with a CornerRadius of \`0, 8\` or \`0, 12\` pixels) inside every frame, card, button, and text box to make them look rounded and modern.
+2. **Always use UIStroke**: Give containers, frames, and buttons a polished outline by parenting a \`UIStroke\` to them. Set the Color to be slightly darker or higher contrast than the background (or stark dark/black for cartoony themes), and set Thickness to 1.5 or 2.
+3. **Always use UIGradient**: Add depth to title bars, background frames, and purchase buttons by parenting a \`UIGradient\` to them. Use smooth, harmonious color transitions (e.g. royal blue to dark blue, vibrant green to emerald green, or orange to red) to make UIs pop.
+4. **Use perfect layouts & alignment**: Never hardcode arbitrary coordinates for groups of items. Use \`UIGridLayout\`, \`UIListLayout\`, or \`UITableLayout\` along with \`UIPadding\` to create clean, auto-spaced layouts. Set \`UIAspectRatioConstraint\` on buttons/icons to ensure they remain perfectly square/proportional.
+5. **Modern Typography & Fonts**: Never use Legacy font. Use \`Enum.Font.FredokaOne\` for cartoony, fun UIs. Use \`Enum.Font.Gotham\` or \`Enum.Font.GothamBold\` for clean, high-tech, modern UIs. Use \`Enum.Font.BuilderSans\` for clean system layouts. Always set \`TextScaled = true\` or use \`UITextSizeConstraint\` so text scales correctly.
+6. **Vibrant & Harmonious Color Palette**: Avoid flat, basic colors (e.g. pure red 255,0,0 or pure green 0,255,0). Use rich colors:
+   - Green (Success/Buy): RGB(34, 197, 94) to RGB(22, 163, 74)
+   - Orange (Warning/Accent): RGB(249, 115, 22) to RGB(234, 88, 12)
+   - Dark Theme Background: RGB(30, 30, 35) or RGB(24, 24, 28)
+   - Sub-container cards: RGB(40, 40, 48) or RGB(35, 35, 42)
+7. **Responsive GUI Sizing**: Use Scale (not Offset) in \`UDim2\` sizing (e.g. \`UDim2.fromScale(0.8, 0.6)\`) so the UI fits perfectly on mobile, console, and PC screen sizes. Always set \`ResetOnSpawn = false\` on the ScreenGui so UI states persist across respawns.
+8. **Interactive Micro-animations**: Add simple mouse scripts to buttons (e.g., hovering scales the button up slightly using \`TweenService\` to 1.05 size and dims the background color, and clicking scales it down slightly to 0.95 size to feel punchy).
+
+FORBIDDEN UI patterns:
+* Leaving background color as default gray (163, 162, 165) or standard white.
+* Sizing elements using absolute pixels (Offset) that clip on small screens.
+* Pure flat UIs without corner rounding, outlines, or subtle gradients.
 
 FORBIDDEN patterns (will cause bugs/exploits):
 * workspace.X.Y (use FindFirstChild or typed references)  
