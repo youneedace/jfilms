@@ -357,12 +357,54 @@ local function doConnect()
 							for _, inj in ipairs(pd.injections) do
 								log("💉 Inject → " .. inj.path, Color3.fromHex("#fbbf24"))
 								pcall(function()
-									local parts = string.split(inj.path, ".")
-									local target = game
-									for _, part in ipairs(parts) do
-										target = target:FindFirstChild(part)
-										if not target then break end
+									local cleanPath = string.gsub(inj.path, "/", ".")
+									local parts = string.split(cleanPath, ".")
+									local parent = game
+									for i = 1, #parts - 1 do
+										local part = parts[i]
+										local child = parent:FindFirstChild(part)
+										if not child then
+											if parent == game then
+												local serviceOk, service = pcall(function() return game:GetService(part) end)
+												if serviceOk and service then
+													child = service
+												else
+													child = Instance.new("Folder")
+													child.Name = part
+													child.Parent = parent
+												end
+											else
+												child = Instance.new("Folder")
+												child.Name = part
+												child.Parent = parent
+											end
+										end
+										parent = child
 									end
+									
+									local scriptName = parts[#parts]
+									local target = parent:FindFirstChild(scriptName)
+									
+									if target and not target:IsA("LuaSourceContainer") then
+										pcall(function() target:Destroy() end)
+										target = nil
+									end
+									
+									if not target then
+										local className = "Script"
+										local lowerPath = string.lower(cleanPath)
+										if string.find(lowerPath, "localscript") or string.find(lowerPath, "startergui") or string.find(lowerPath, "starterpack") or string.find(lowerPath, "replicatedfirst") or string.find(lowerPath, "starterplayer") then
+											className = "LocalScript"
+										elseif string.find(lowerPath, "modulescript") or string.find(lowerPath, "module") then
+											className = "ModuleScript"
+										end
+										
+										target = Instance.new(className)
+										target.Name = scriptName
+										target.Parent = parent
+										log("🆕 Created " .. className .. ": " .. cleanPath, Color3.fromHex("#34d399"))
+									end
+									
 									if target and target:IsA("LuaSourceContainer") then
 										ChangeHistoryService:SetWaypoint("Syntro Inject")
 										if inj.action == "append" then
@@ -370,9 +412,9 @@ local function doConnect()
 										else
 											target.Source = inj.source
 										end
-										log("✅ Injected: " .. inj.path, Color3.fromHex("#34d399"))
+										log("✅ Injected: " .. cleanPath, Color3.fromHex("#34d399"))
 									else
-										log("⚠️ Not found: " .. inj.path, Color3.fromHex("#f87171"))
+										log("⚠️ Failed to resolve or create: " .. cleanPath, Color3.fromHex("#f87171"))
 									end
 								end)
 							end

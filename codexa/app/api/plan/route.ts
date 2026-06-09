@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { getVertexAccessToken, getVertexEndpoint } from "../gcpAuth";
 
 const PLAN_SYSTEM_PROMPT = `You are Syntro's Planning Mode AI — an expert Roblox game architect. 
 
@@ -15,21 +16,14 @@ Format your response as follows:
 
 Always be specific to Roblox Studio structure. Include actual file paths like:
 - ServerScriptService/GameService (Script)
-- StarterPlayerScripts/ClientController (LocalScript)  
+- StarterPlayer/StarterPlayerScripts/ClientController (LocalScript)  
 - ReplicatedStorage/Modules/ItemData (ModuleScript)
 
 Be thorough, practical, and Roblox-specific.`;
 
-const API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:streamGenerateContent?alt=sse";
-
 export async function POST(req: NextRequest) {
   try {
     const { prompt } = await req.json();
-    const apiKey = process.env.GEMINI_API_KEY;
-
-    if (!apiKey) {
-      return new Response(JSON.stringify({ error: "API key not configured" }), { status: 500 });
-    }
 
     const body = {
       system_instruction: { parts: [{ text: PLAN_SYSTEM_PROMPT }] },
@@ -37,24 +31,34 @@ export async function POST(req: NextRequest) {
       generationConfig: { temperature: 0.6, maxOutputTokens: 8192 },
     };
 
-    const geminiRes = await fetch(API_URL, {
+    let accessToken: string;
+    try {
+      accessToken = await getVertexAccessToken();
+    } catch (authErr) {
+      console.error("ADC auth error:", authErr);
+      return new Response(JSON.stringify({ error: "GCP authentication failed" }), { status: 500 });
+    }
+
+    const apiUrl = getVertexEndpoint("gemini-2.5-flash-preview-05-20"); // use Gemini 2.5 Flash for planning
+
+    const vertexRes = await fetch(apiUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-goog-api-key": apiKey,
+        "Authorization": `Bearer ${accessToken}`,
       },
       body: JSON.stringify(body),
     });
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
-      return new Response(JSON.stringify({ error: "Gemini error", details: errText }), { status: 500 });
+    if (!vertexRes.ok) {
+      const errText = await vertexRes.text();
+      return new Response(JSON.stringify({ error: "Vertex AI error", details: errText }), { status: 500 });
     }
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
-        const reader = geminiRes.body!.getReader();
+        const reader = vertexRes.body!.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
 

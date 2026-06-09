@@ -24,26 +24,54 @@ interface Chat {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 function parseMarkdown(text: string): string {
-  // Code blocks with language
-  text = text.replace(/```(\w+)?\n?([\s\S]*?)```/g, (_, lang, code) => {
-    const language = lang || "luau";
-    const isRoblox = language.toLowerCase() === "lua" || language.toLowerCase() === "luau";
-    
-    const injectBtnHtml = isRoblox 
-      ? `<button class="inject-btn" onclick="window.injectCode(this.closest('.code-block-wrapper').querySelector('pre').innerText)">Inject</button>`
-      : "";
-      
-    return `<div class="code-block-wrapper"><div class="code-block-header"><span class="code-lang">${language}</span><div class="code-block-header-actions">${injectBtnHtml}<button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block-wrapper').querySelector('pre').innerText);this.textContent='Copied!';setTimeout(()=>this.textContent='Copy',2000)">Copy</button></div></div><pre><code>${escapeHtml(code.trim())}</code></pre></div>`;
-  });
-  // Inline code
-  text = text.replace(/`([^`]+)`/g, "<code>$1</code>");
-  // Bold
-  text = text.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
-  // Italic
-  text = text.replace(/\*(.*?)\*/g, "<em>$1</em>");
-  // Line breaks
-  text = text.replace(/\n/g, "<br>");
-  return text;
+  // Split on every triple-backtick so odd-indexed segments are code blocks.
+  // This is far more reliable than a regex — it can never miss a second block.
+  const parts = text.split("```");
+  let result = "";
+
+  for (let i = 0; i < parts.length; i++) {
+    if (i % 2 === 0) {
+      // ── Plain text segment ───────────────────────────────────────────────
+      let seg = parts[i];
+      // Inline code (must run before bold/italic so backticks are consumed)
+      seg = seg.replace(/`([^`]+)`/g, "<code>$1</code>");
+      // Bold
+      seg = seg.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+      // Italic
+      seg = seg.replace(/\*(.*?)\*/g, "<em>$1</em>");
+      // Horizontal rule (--- / ***) → just a divider line
+      seg = seg.replace(/^[ \t]*(---|===|\*\*\*)[ \t]*$/gm, "<hr style=\"border-color:rgba(255,255,255,0.1);margin:10px 0\">");
+      // Line breaks
+      seg = seg.replace(/\n/g, "<br>");
+      result += seg;
+    } else {
+      // ── Code block segment ───────────────────────────────────────────────
+      // First line is the language tag (may have extra text after the lang)
+      const newlineIdx = parts[i].indexOf("\n");
+      let language = "luau";
+      let code = parts[i];
+
+      if (newlineIdx !== -1) {
+        const firstLine = parts[i].slice(0, newlineIdx).trim();
+        // Extract just the language word (e.g. "luau" from "luau -- comment")
+        const langMatch = firstLine.match(/^([a-zA-Z0-9_+-]+)/);
+        language = langMatch ? langMatch[1] : "luau";
+        code = parts[i].slice(newlineIdx + 1);
+      } else {
+        // Entire segment on one line — treat whole thing as code, no lang
+        const langMatch = parts[i].trim().match(/^([a-zA-Z0-9_+-]+)\s+([\s\S]+)$/);
+        if (langMatch) {
+          language = langMatch[1];
+          code = langMatch[2];
+        }
+      }
+
+      const injectBtnHtml = `<button class="inject-btn" onclick="window.injectCode(this.closest('.code-block-wrapper').querySelector('pre').innerText)">Inject</button>`;
+      result += `<div class="code-block-wrapper"><div class="code-block-header"><span class="code-lang">${language}</span><div class="code-block-header-actions">${injectBtnHtml}<button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block-wrapper').querySelector('pre').innerText);this.textContent='Copied!';setTimeout(()=>this.textContent='Copy',2000)">Copy</button></div></div><pre><code>${escapeHtml(code.trim())}</code></pre></div>`;
+    }
+  }
+
+  return result;
 }
 
 function escapeHtml(text: string): string {
@@ -139,6 +167,18 @@ const EXAMPLE_PROMPTS = [
   },
 ];
 
+// ── Models list ────────────────────────────────────────────────────────────
+const MODELS_LIST = [
+  // Text-out models (real Gemini API model IDs)
+  { id: "gemini-2.5-flash-preview-05-20", name: "Gemini 2.5 Flash", category: "Text-out models" },
+  { id: "gemini-2.5-pro-preview-05-06", name: "Gemini 2.5 Pro", category: "Text-out models" },
+  { id: "gemini-2.0-flash", name: "Gemini 2.0 Flash", category: "Text-out models" },
+  { id: "gemini-2.0-flash-lite", name: "Gemini 2.0 Flash Lite", category: "Text-out models" },
+  { id: "gemini-1.5-flash", name: "Gemini 1.5 Flash", category: "Text-out models" },
+  { id: "gemini-1.5-flash-8b", name: "Gemini 1.5 Flash 8B", category: "Text-out models" },
+  { id: "gemini-1.5-pro", name: "Gemini 1.5 Pro", category: "Text-out models" },
+];
+
 // ── Main Dashboard ─────────────────────────────────────────────────────────
 export default function Dashboard() {
   const [chats, setChats] = useState<Chat[]>([]);
@@ -148,7 +188,10 @@ export default function Dashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [username, setUsername] = useState("Builder");
-  const [usedCredits, setUsedCredits] = useState(0);
+  const [totalSpentUsd, setTotalSpentUsd] = useState(0); // cumulative real $ spent
+  const [streamingCostUsd, setStreamingCostUsd] = useState(0); // live estimate during current stream
+  const [sessionMessages, setSessionMessages] = useState(0); // messages sent this session
+  const [lastMsgCost, setLastMsgCost] = useState(0); // cost of last message
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -183,11 +226,20 @@ export default function Dashboard() {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [showImageTooltip, setShowImageTooltip] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const dragCounter = useRef(0);
+  const [selectedModel, setSelectedModel] = useState<string>("gemini-2.5-flash-preview-05-20");
+  const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
+  const modelRef = useRef<HTMLDivElement>(null);
+  const hasLoadedChats = useRef(false);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (creditsRef.current && !creditsRef.current.contains(event.target as any)) {
         setShowCreditsPopover(false);
+      }
+      if (modelRef.current && !modelRef.current.contains(event.target as any)) {
+        setShowModelDropdown(false);
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
@@ -243,31 +295,82 @@ export default function Dashboard() {
         const parsed = JSON.parse(user);
         setUsername(parsed.username ?? "Builder");
       }
-      const savedUsed = parseInt(localStorage.getItem("syntro_used_credits") || localStorage.getItem("codexa_used_credits") || "0");
-      setUsedCredits(savedUsed);
+      const savedSpent = parseFloat(localStorage.getItem("syntro_spent_usd") || "0");
+      setTotalSpentUsd(savedSpent);
     } catch {}
     try {
       const saved = localStorage.getItem("syntro_chats") || localStorage.getItem("codexa_chats");
       if (saved) {
         const parsed = JSON.parse(saved);
-        setChats(parsed.map((c: Chat) => ({
+        const parsedChats = parsed.map((c: Chat) => ({
           ...c,
           createdAt: new Date(c.createdAt),
           messages: c.messages.map((m: Message) => ({
             ...m,
             timestamp: new Date(m.timestamp),
           })),
-        })));
+        }));
+        setChats(parsedChats);
+        
+        const savedActiveChatId = localStorage.getItem("syntro_active_chat_id");
+        if (savedActiveChatId && parsedChats.some((c: Chat) => c.id === savedActiveChatId)) {
+          setActiveChatId(savedActiveChatId);
+        } else if (parsedChats.length > 0) {
+          setActiveChatId(parsedChats[0].id);
+        }
       }
     } catch {}
+    hasLoadedChats.current = true;
   }, []);
 
   // Save chats to localStorage
   useEffect(() => {
-    if (chats.length > 0) {
-      localStorage.setItem("syntro_chats", JSON.stringify(chats));
+    if (hasLoadedChats.current) {
+      try {
+        localStorage.setItem("syntro_chats", JSON.stringify(chats));
+      } catch (err) {
+        console.warn("Storage write failed, attempting to clean up image data from history to save space...", err);
+        try {
+          // Self-healing: Strip image base64 data from older chats / messages to fit under quota
+          const cleanedChats = chats.map((chat) => {
+            const isLatestChat = chat.id === activeChatId;
+            return {
+              ...chat,
+              messages: chat.messages.map((msg, mIdx) => {
+                // Keep images only for the last 2 messages in the active chat, strip everything else
+                const isRecent = isLatestChat && mIdx >= chat.messages.length - 2;
+                if (msg.image && !isRecent) {
+                  return {
+                    ...msg,
+                    image: {
+                      mimeType: msg.image.mimeType,
+                      data: "", // strip base64 data to save space
+                    }
+                  };
+                }
+                return msg;
+              })
+            };
+          });
+          localStorage.setItem("syntro_chats", JSON.stringify(cleanedChats));
+        } catch (innerErr) {
+          console.error("Critical: Failed to save chats to localStorage even after image cleanup:", innerErr);
+          showToast("Browser storage full. History might not be saved.", "error");
+        }
+      }
     }
-  }, [chats]);
+  }, [chats, activeChatId, showToast]);
+
+  // Save activeChatId to localStorage
+  useEffect(() => {
+    if (hasLoadedChats.current) {
+      if (activeChatId) {
+        localStorage.setItem("syntro_active_chat_id", activeChatId);
+      } else {
+        localStorage.removeItem("syntro_active_chat_id");
+      }
+    }
+  }, [activeChatId]);
 
   // Scroll to bottom
   useEffect(() => {
@@ -337,6 +440,119 @@ export default function Dashboard() {
     }
   };
 
+  // ── Auto-inject all code blocks from an AI response ──────────────────────
+  const autoInjectCode = useCallback(async (
+    responseText: string,
+    activeScriptPath: string | null,
+    isPluginConnected: boolean,
+    existingScripts: ProjectScript[]
+  ) => {
+    if (!isPluginConnected) return;
+
+    // Use the same split approach as parseMarkdown — 100% reliable
+    const parts = responseText.split("```");
+    const codeBlocks: Array<{ code: string }> = [];
+    for (let i = 1; i < parts.length; i += 2) {
+      const newlineIdx = parts[i].indexOf("\n");
+      if (newlineIdx === -1) continue;
+      const code = parts[i].slice(newlineIdx + 1).trim();
+      if (code) codeBlocks.push({ code });
+    }
+
+    if (codeBlocks.length === 0) return;
+
+    // Helper: extract path from first comment line, e.g. "-- ServerScriptService.FloorVent"
+    const extractPathFromComment = (code: string): string | null => {
+      const lines = code.split("\n").slice(0, 5);
+      for (const line of lines) {
+        const m = line.trim().match(/^--\s*([A-Z][a-zA-Z]+(?:[./][A-Za-z_][A-Za-z0-9_]*)+)/);
+        if (m) return m[1].replace(/\//g, ".");
+      }
+      return null;
+    };
+
+    // Helper: derive a topic-based name from code content
+    const deriveScriptName = (code: string, idx: number): string => {
+      // Detect which service this belongs to based on code patterns
+      let service = "ServerScriptService";
+      const lc = code.toLowerCase();
+      if (lc.includes('startergui') || lc.includes('localplayer') || lc.includes('userinputservice')) {
+        service = "StarterGui";
+      } else if (lc.includes('starterplayer')) {
+        service = "StarterPlayer.StarterPlayerScripts";
+      } else if (lc.includes('replicatedstorage') && !lc.includes('game:getservice("serverscrip')) {
+        service = "ReplicatedStorage";
+      }
+
+      // Try to get a meaningful name: look for named functions, modules, or key variables
+      const patterns = [
+        /--\s*([A-Za-z][A-Za-z0-9_]+)(?:\s|$)/,    // any comment word
+        /local function (\w+)/,
+        /local (\w+) = \{/,
+        /module\.(\w+)/i,
+      ];
+      for (const p of patterns) {
+        const m = code.match(p);
+        if (m && m[1] && m[1].length > 2 && m[1] !== "true" && m[1] !== "false") {
+          const name = m[1].replace(/\s+/g, "");
+          const suffix = idx > 0 ? `_${idx + 1}` : "";
+          return `${service}.${name}${suffix}`;
+        }
+      }
+      const suffix = idx > 0 ? `_${idx + 1}` : "";
+      return `${service}.SyntroScript${suffix}`;
+    };
+
+    let injected = 0;
+    const injectedNames: string[] = [];
+
+    for (let i = 0; i < codeBlocks.length; i++) {
+      const { code } = codeBlocks[i];
+      if (!code) continue;
+
+      // 1️⃣ Try to extract path from first-line comment
+      let path = extractPathFromComment(code);
+
+      // 2️⃣ Fall back to the actively selected script (first block only)
+      if (!path && i === 0 && activeScriptPath) {
+        path = activeScriptPath;
+      }
+
+      // 3️⃣ Fall back to derived name
+      if (!path) {
+        path = deriveScriptName(code, i);
+      }
+
+      // 4️⃣ If a script with this path already exists → replace it, not create a new one
+      const alreadyExists = existingScripts.some(
+        (s) => s.path === path || s.path.toLowerCase() === path!.toLowerCase()
+      );
+      const action: "replace" | "create" = alreadyExists ? "replace" : "create";
+
+      try {
+        const res = await fetch("/api/plugin/inject", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path, source: code, action }),
+        });
+        if (res.ok) {
+          injected++;
+          injectedNames.push(path.split(".").pop() || path);
+        }
+      } catch { /* ignore individual errors */ }
+    }
+
+    if (injected > 0) {
+      const label = injectedNames.join(", ");
+      showToast(
+        injected === 1
+          ? `✅ Injected: ${label}`
+          : `✅ ${injected} scripts injected: ${label}`,
+        "success"
+      );
+    }
+  }, [showToast]);
+
   const sendMessage = useCallback(
     async (text: string) => {
       if (!text.trim() || isLoading) return;
@@ -393,6 +609,15 @@ export default function Dashboard() {
       setIsLoading(true);
       setStreamingText("");
 
+      // Estimate input token cost upfront (~4 chars per token)
+      const inputHistory = [
+        ...(chats.find((c) => c.id === chatId)?.messages ?? []),
+        userMsg,
+      ].map((m) => m.content).join(" ");
+      const estInputTokens = Math.ceil(inputHistory.length / 4);
+      const estInputCost = (estInputTokens / 1_000_000) * 0.15;
+      setStreamingCostUsd(estInputCost);
+
       try {
         // Build message history for context
         const history = [
@@ -407,45 +632,55 @@ export default function Dashboard() {
 
         const gameContextCtx = pluginSession.connected ? {
           gameName: pluginSession.gameName,
-          scripts: pluginSession.scripts?.map((s) => ({ path: s.path, className: s.className })),
+          placeId: pluginSession.placeId,
+          // Send source code so AI can intelligently read and modify scripts
+          scripts: pluginSession.scripts?.map((s) => ({
+            path: s.path,
+            className: s.className,
+            // Truncate long scripts to avoid blowing the context window
+            source: s.source && s.source.length > 2000
+              ? s.source.slice(0, 2000) + "\n-- [... truncated, full source available in Studio ...]"
+              : (s.source || ""),
+          })),
         } : null;
 
-        const res = await fetch("/api/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            messages: history,
-            activeScript: activeScriptCtx,
-            gameContext: gameContextCtx,
-          }),
-        });
+        let res: Response | null = null;
+        let lastError = "";
+        const maxAttempts = 3;
 
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          const errMsgText = errData.details || errData.error || "API error";
-          
-          let parsedMsg = "API error";
-          try {
-            const parsedDetails = JSON.parse(errMsgText);
-            parsedMsg = parsedDetails.error?.message || errMsgText;
-          } catch {
-            parsedMsg = errMsgText;
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          if (attempt > 0) {
+            // Brief pause before retry so user doesn't notice
+            await new Promise((r) => setTimeout(r, 1200 * attempt));
           }
-          
-          const errorMsg: Message = {
-            id: generateId(),
-            role: "assistant",
-            content: `⚠️ API Error: ${parsedMsg}. Please try again in a few seconds.`,
-            timestamp: new Date(),
-          };
-          setChats((prev) =>
-            prev.map((c) =>
-              c.id === chatId
-                ? { ...c, messages: [...c.messages, errorMsg] }
-                : c
-            )
-          );
+          res = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              messages: history,
+              model: selectedModel,
+              activeScript: activeScriptCtx,
+              gameContext: gameContextCtx,
+            }),
+          });
+          if (res.ok) break;
+
+          const errData = await res.json().catch(() => ({}));
+          const rawMsg = errData.details || errData.error || "API error";
+          try {
+            const parsed = JSON.parse(rawMsg);
+            lastError = parsed.error?.message || rawMsg;
+          } catch {
+            lastError = rawMsg;
+          }
+
+          console.warn(`[Syntro] Attempt ${attempt + 1} failed: ${lastError}`);
+        }
+
+        if (!res || !res.ok) {
+          showToast(`Something went wrong — retrying automatically...`, "error");
           setIsLoading(false);
+          setStreamingCostUsd(0);
           return;
         }
         if (!res.body) throw new Error("No stream");
@@ -454,12 +689,44 @@ export default function Dashboard() {
         const decoder = new TextDecoder();
         let accumulated = "";
 
+        let outputCharCount = 0;
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          accumulated += decoder.decode(value, { stream: true });
-          setStreamingText(accumulated);
+          const chunk = decoder.decode(value, { stream: true });
+          accumulated += chunk;
+          outputCharCount += chunk.length;
+          // Strip __USAGE__ sentinel from live display
+          const displayText = accumulated.replace(/\n__USAGE__:\{.*?\}$/, "");
+          setStreamingText(displayText);
+          // Update live cost estimate: input (already set) + output so far (~4 chars/token, $0.60/M)
+          const estOutputCost = (Math.ceil(outputCharCount / 4) / 1_000_000) * 0.60;
+          setStreamingCostUsd(estInputCost + estOutputCost);
         }
+
+        // Extract exact token counts from __USAGE__ sentinel
+        const usageMatch = accumulated.match(/\n__USAGE__:(\{.*?\})$/);
+        if (usageMatch) {
+          try {
+            const { inputTokens, outputTokens } = JSON.parse(usageMatch[1]);
+            // Gemini 2.5 Flash: $0.15/M input, $0.60/M output
+            const exactCost = (inputTokens / 1_000_000) * 0.15 + (outputTokens / 1_000_000) * 0.60;
+            setLastMsgCost(exactCost);
+            // Commit exact cost to persistent total, clear the live estimate
+            setTotalSpentUsd((prev) => {
+              const next = prev + exactCost;
+              localStorage.setItem("syntro_spent_usd", String(next));
+              return next;
+            });
+          } catch { /* ignore parse errors */ }
+          accumulated = accumulated.replace(/\n__USAGE__:\{.*?\}$/, "");
+        }
+        // Clear live streaming estimate — now baked into totalSpentUsd
+        setStreamingCostUsd(0);
+        setSessionMessages((p) => p + 1);
+
+        // Auto-inject any lua/luau code blocks into Roblox Studio
+        await autoInjectCode(accumulated, selectedScriptPath, pluginSession.connected, pluginSession.scripts ?? []);
 
         // Finalize message
         const assistantMsg: Message = {
@@ -479,31 +746,13 @@ export default function Dashboard() {
         setStreamingText("");
       } catch (err) {
         console.error(err);
-        const errorMsg: Message = {
-          id: generateId(),
-          role: "assistant",
-          content: "⚠️ Sorry, something went wrong. Please check your API key and try again.",
-          timestamp: new Date(),
-        };
-        setChats((prev) =>
-          prev.map((c) =>
-            c.id === chatId
-              ? { ...c, messages: [...c.messages, errorMsg] }
-              : c
-          )
-        );
+        showToast("Something went wrong. Please try again.", "error");
         setStreamingText("");
       } finally {
-        // Track credit usage
-        setUsedCredits((prev) => {
-          const next = prev + 1;
-          localStorage.setItem("syntro_used_credits", String(next));
-          return next;
-        });
         setIsLoading(false);
       }
     },
-    [activeChatId, chats, isLoading]
+    [activeChatId, chats, isLoading, selectedModel, autoInjectCode, selectedScriptPath, pluginSession]
   );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -512,6 +761,51 @@ export default function Dashboard() {
       sendMessage(input);
     }
   };
+
+  const handleDragEnter = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer.types.includes("Files")) {
+      dragCounter.current++;
+      setIsDraggingOver(true);
+    }
+  }, []);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current--;
+    if (dragCounter.current === 0) {
+      setIsDraggingOver(false);
+    }
+  }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingOver(false);
+    dragCounter.current = 0;
+
+    const files = e.dataTransfer.files;
+    if (files && files.length > 0) {
+      const file = files[0];
+      if (file.type.startsWith("image/")) {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          setSelectedImage(event.target?.result as string);
+        };
+        reader.readAsDataURL(file);
+        showToast("Image loaded successfully", "success");
+      } else {
+        showToast("Only image files are supported", "error");
+      }
+    }
+  }, [showToast]);
 
   const deleteChat = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -562,6 +856,83 @@ export default function Dashboard() {
   return (
     <>
       <style>{`
+        /* Model selector dropdown styles */
+        .model-selector-container {
+          position: relative;
+          display: inline-flex;
+        }
+        .toolbar-model-chip {
+          cursor: pointer;
+          user-select: none;
+          transition: all 0.2s ease;
+        }
+        .toolbar-model-chip:hover {
+          background: rgba(255, 255, 255, 0.08) !important;
+          border-color: rgba(255, 255, 255, 0.15) !important;
+        }
+        .model-dropdown-card {
+          position: absolute;
+          bottom: 38px;
+          right: 0;
+          width: 280px;
+          max-height: 260px;
+          background: #242426;
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          border-radius: 12px;
+          padding: 8px 4px;
+          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+          z-index: 210;
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+        }
+        .model-dropdown-list {
+          flex: 1;
+          overflow-y: auto;
+          padding: 0 4px;
+        }
+        .model-dropdown-list::-webkit-scrollbar {
+          width: 4px;
+        }
+        .model-dropdown-list::-webkit-scrollbar-thumb {
+          background: rgba(255, 255, 255, 0.1);
+          border-radius: 2px;
+        }
+        .model-category-header {
+          font-family: var(--font-sans);
+          font-size: 10px;
+          font-weight: 700;
+          color: var(--text-muted);
+          text-transform: uppercase;
+          letter-spacing: 0.8px;
+          padding: 8px 10px 4px;
+        }
+        .model-option-btn {
+          width: 100%;
+          text-align: left;
+          background: none;
+          border: none;
+          color: var(--text-secondary);
+          font-family: var(--font-sans);
+          font-size: 13px;
+          padding: 7px 10px;
+          border-radius: 6px;
+          cursor: pointer;
+          transition: all 0.15s ease;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+        .model-option-btn:hover {
+          background: rgba(255, 255, 255, 0.04);
+          color: var(--text-primary);
+        }
+        .model-option-btn.active {
+          background: rgba(108, 99, 255, 0.12);
+          color: var(--accent-light);
+          font-weight: 600;
+        }
+
         .code-block-wrapper { margin: 12px 0; border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,0.08); }
         .code-block-header { display: flex; align-items: center; justify-content: space-between; background: rgba(0,0,0,0.5); padding: 8px 14px; }
         .code-lang { font-family: var(--font-mono); font-size: 11px; color: rgba(162,155,254,0.8); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
@@ -1107,7 +1478,13 @@ export default function Dashboard() {
         </nav>
 
         {/* Main */}
-        <main className="chat-main">
+        <main 
+          className="chat-main"
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
           {/* Minimal top bar */}
           <div className="chat-topbar">
             <div className="chat-topbar-left">
@@ -1124,7 +1501,7 @@ export default function Dashboard() {
             <div className="chat-topbar-right">
               <div className="model-badge">
                 <span className="model-badge-dot" />
-                Gemini Flash
+                {MODELS_LIST.find(m => m.id === selectedModel)?.name ?? selectedModel}
               </div>
             </div>
           </div>
@@ -1160,7 +1537,7 @@ export default function Dashboard() {
                     {msg.role === "user" ? username[0]?.toUpperCase() || "U" : ""}
                   </div>
                   <div className="message-bubble">
-                    {msg.image && (
+                    {msg.image && msg.image.data && (
                       <img
                         src={`data:${msg.image.mimeType};base64,${msg.image.data}`}
                         alt="Uploaded reference"
@@ -1168,6 +1545,84 @@ export default function Dashboard() {
                       />
                     )}
                     <div dangerouslySetInnerHTML={{ __html: parseMarkdown(msg.content) }} />
+                    {msg.role === "assistant" && (() => {
+                      const hasCodeBlocks = /```(?:[a-zA-Z0-9_+-]+)?(?:[^\r\n]*)[\r\n]+([\s\S]*?)[\r\n]*```/gi.test(msg.content);
+                      return (
+                        <div className="message-bubble-actions" style={{ display: "flex", gap: "8px", marginTop: "10px", borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: "8px" }}>
+                          <button 
+                            className="msg-action-btn copy-msg-btn"
+                            onClick={() => {
+                              const codeBlockRegex = /```(?:[a-zA-Z0-9_+-]+)?(?:[^\r\n]*)[\r\n]+([\s\S]*?)[\r\n]*```/gi;
+                              const matches = [...msg.content.matchAll(codeBlockRegex)];
+                              let textToCopy = "";
+                              if (matches.length > 0) {
+                                textToCopy = matches.map(m => m[1].trim()).join("\n\n");
+                              } else {
+                                textToCopy = msg.content.trim();
+                              }
+                              navigator.clipboard.writeText(textToCopy);
+                              showToast(matches.length > 0 ? "Copied script to clipboard!" : "Copied response to clipboard!", "success");
+                            }}
+                            style={{
+                              background: "rgba(255,255,255,0.05)",
+                              border: "1px solid rgba(255,255,255,0.1)",
+                              color: "rgba(255,255,255,0.6)",
+                              fontSize: "11px",
+                              padding: "3px 8px",
+                              borderRadius: "4px",
+                              cursor: "pointer",
+                              fontWeight: "500",
+                              transition: "all 0.2s ease"
+                            }}
+                            onMouseOver={(e) => {
+                              (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.1)";
+                              (e.currentTarget as HTMLButtonElement).style.color = "white";
+                            }}
+                            onMouseOut={(e) => {
+                              (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.05)";
+                              (e.currentTarget as HTMLButtonElement).style.color = "rgba(255,255,255,0.6)";
+                            }}
+                          >
+                            {hasCodeBlocks ? "Copy Script" : "Copy Response"}
+                          </button>
+                          <button 
+                            className="msg-action-btn inject-msg-btn"
+                            onClick={() => {
+                              const codeBlockRegex = /```(?:[a-zA-Z0-9_+-]+)?(?:[^\r\n]*)[\r\n]+([\s\S]*?)[\r\n]*```/gi;
+                              const matches = [...msg.content.matchAll(codeBlockRegex)];
+                              let codeToInject = "";
+                              if (matches.length > 0) {
+                                codeToInject = matches.map(m => m[1].trim()).join("\n\n");
+                              } else {
+                                codeToInject = msg.content.trim();
+                              }
+                              if (codeToInject) {
+                                (window as any).injectCode?.(codeToInject);
+                              }
+                            }}
+                            style={{
+                              background: "rgba(249,115,22,0.1)",
+                              border: "1px solid rgba(249,115,22,0.25)",
+                              color: "#fb923c",
+                              fontSize: "11px",
+                              padding: "3px 8px",
+                              borderRadius: "4px",
+                              cursor: "pointer",
+                              fontWeight: "600",
+                              transition: "all 0.2s ease"
+                            }}
+                            onMouseOver={(e) => {
+                              (e.currentTarget as HTMLButtonElement).style.background = "rgba(249,115,22,0.2)";
+                            }}
+                            onMouseOut={(e) => {
+                              (e.currentTarget as HTMLButtonElement).style.background = "rgba(249,115,22,0.1)";
+                            }}
+                          >
+                            {hasCodeBlocks ? "Inject Script" : "Inject Code"}
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               ))}
@@ -1302,33 +1757,166 @@ export default function Dashboard() {
                 </div>
                 <div className="input-toolbar-right" style={{ position: "relative" }} ref={creditsRef}>
                   {/* Model Selector Dropdown Pill */}
-                  <div className="toolbar-model-chip" title="Model Selector" style={{ border: "1px solid rgba(255, 255, 255, 0.08)", background: "rgba(255, 255, 255, 0.02)", borderRadius: "10px", padding: "6px 12px", display: "inline-flex", alignItems: "center" }}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" style={{ marginRight: "6px", display: "block" }}>
-                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05" />
-                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335" />
-                    </svg>
-                    <span style={{ color: "rgba(255,255,255,0.65)" }}>Gemini 3 Flash</span>
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginLeft: "6px", opacity: 0.5 }}>
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
+                  <div className="model-selector-container" ref={modelRef}>
+                    <div 
+                      className="toolbar-model-chip" 
+                      title="Model Selector" 
+                      onClick={() => setShowModelDropdown(!showModelDropdown)}
+                      style={{ border: "1px solid rgba(255, 255, 255, 0.08)", background: "rgba(255, 255, 255, 0.02)", borderRadius: "10px", padding: "6px 12px", display: "inline-flex", alignItems: "center" }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" style={{ marginRight: "6px", display: "block" }}>
+                        <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                        <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                        <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05" />
+                        <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335" />
+                      </svg>
+                      <span style={{ color: "rgba(255,255,255,0.65)" }}>{MODELS_LIST.find(m => m.id === selectedModel)?.name ?? selectedModel}</span>
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginLeft: "6px", opacity: 0.5 }}>
+                        <polyline points="6 9 12 15 18 9" />
+                      </svg>
+                    </div>
+
+                    {showModelDropdown && (
+                      <div className="model-dropdown-card">
+                        <div className="model-dropdown-list">
+                          {Array.from(new Set(MODELS_LIST.map(m => m.category))).map(category => (
+                            <div key={category}>
+                              <div className="model-category-header">{category}</div>
+                              {MODELS_LIST.filter(m => m.category === category).map(model => (
+                                <button
+                                  key={model.id}
+                                  className={`model-option-btn ${selectedModel === model.id ? "active" : ""}`}
+                                  onClick={() => {
+                                    setSelectedModel(model.id);
+                                    setShowModelDropdown(false);
+                                  }}
+                                >
+                                  <span>{model.name}</span>
+                                  {selectedModel === model.id && (
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                      <polyline points="20 6 9 17 4 12" />
+                                    </svg>
+                                  )}
+                                </button>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Credits Pill (Clickable Database Cylinder Pill) */}
-                  <div
-                    className="toolbar-credits-pill"
-                    title="Credits remaining"
-                    onClick={() => setShowCreditsPopover(!showCreditsPopover)}
-                    style={{ cursor: "pointer", userSelect: "none", border: "1px solid rgba(255, 255, 255, 0.08)", background: "rgba(255, 255, 255, 0.02)", borderRadius: "10px", padding: "6px 12px" }}
-                  >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "rgba(255,255,255,0.6)", marginRight: "6px" }}>
-                      <ellipse cx="12" cy="5" rx="9" ry="3" />
-                      <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-                      <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" />
-                    </svg>
-                    <span>2.00</span>
-                  </div>
+                  {/* Credits Pill — shows live spent $ ticking in real-time */}
+                  {(() => {
+                    const GCP_BUDGET = 300;
+                    const liveSpent = totalSpentUsd + streamingCostUsd;
+                    const remaining = Math.max(0, GCP_BUDGET - liveSpent);
+                    const pct = Math.min(100, (liveSpent / GCP_BUDGET) * 100);
+                    const pillColor = remaining > 50 ? "#4ade80" : remaining > 10 ? "#facc15" : "#f87171";
+                    // Format spent: show enough decimals to see change
+                    const fmtSpent = (v: number) => {
+                      if (v === 0) return "$0.000000";
+                      if (v < 0.0001) return `$${v.toFixed(8)}`;
+                      if (v < 0.01) return `$${v.toFixed(6)}`;
+                      return `$${v.toFixed(4)}`;
+                    };
+                    const avgCostPerMsg = sessionMessages > 0 ? liveSpent / sessionMessages : lastMsgCost || 0.00008;
+                    const estMsgsRemaining = avgCostPerMsg > 0 ? Math.floor(remaining / avgCostPerMsg) : 3_750_000;
+                    return (
+                      <>
+                        {/* Pill shows spent amount so the number visibly changes */}
+                        <div
+                          className="toolbar-credits-pill"
+                          title={`${fmtSpent(liveSpent)} spent · $${remaining.toFixed(2)} remaining`}
+                          onClick={() => setShowCreditsPopover(!showCreditsPopover)}
+                          style={{ cursor: "pointer", userSelect: "none", border: `1px solid ${pillColor}33`, background: `${pillColor}11`, borderRadius: "10px", padding: "6px 12px", display: "flex", alignItems: "center", gap: "6px" }}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={pillColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <ellipse cx="12" cy="5" rx="9" ry="3" />
+                            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                            <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" />
+                          </svg>
+                          <span style={{ color: pillColor, fontWeight: 600, fontSize: "12px", fontVariantNumeric: "tabular-nums" }}>
+                            {liveSpent === 0 ? "$300.00" : `$${remaining.toFixed(2)}`}
+                          </span>
+                          {streamingCostUsd > 0 && (
+                            <span style={{ width: 5, height: 5, borderRadius: "50%", background: "#facc15", display: "inline-block", animation: "pulse 0.8s ease-in-out infinite", flexShrink: 0 }} />
+                          )}
+                        </div>
+
+                        {/* Credits popover */}
+                        {showCreditsPopover && (
+                          <div className="credits-popover-card" style={{ minWidth: 260 }}>
+                            {/* Header */}
+                            <div className="credits-popover-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                GCP Credits
+                                {streamingCostUsd > 0 && (
+                                  <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 9, color: "#facc15", background: "rgba(250,204,21,0.12)", border: "1px solid rgba(250,204,21,0.3)", borderRadius: 4, padding: "1px 5px" }}>
+                                    <span style={{ width: 4, height: 4, borderRadius: "50%", background: "#facc15", display: "inline-block", animation: "pulse 0.8s ease-in-out infinite" }} />
+                                    LIVE
+                                  </span>
+                                )}
+                              </span>
+                              <span style={{ color: pillColor, fontWeight: 700, fontSize: "14px", fontVariantNumeric: "tabular-nums" }}>${remaining.toFixed(2)} left</span>
+                            </div>
+
+                            {/* Progress bar */}
+                            <div style={{ background: "rgba(255,255,255,0.08)", borderRadius: 4, height: 5, overflow: "hidden", marginBottom: 12 }}>
+                              <div style={{ width: `${Math.max(pct, 0.02)}%`, height: "100%", background: pillColor, borderRadius: 4, transition: "width 0.4s ease", minWidth: liveSpent > 0 ? 3 : 0 }} />
+                            </div>
+
+                            {/* Key stats */}
+                            <div className="credits-popover-row">
+                              <span className="credits-popover-label">Total budget:</span>
+                              <span className="credits-popover-value">$300.00</span>
+                            </div>
+                            <div className="credits-popover-row">
+                              <span className="credits-popover-label">Spent (precise):</span>
+                              <span className="credits-popover-value" style={{ color: "#f87171", fontVariantNumeric: "tabular-nums" }}>{fmtSpent(liveSpent)}</span>
+                            </div>
+                            <div className="credits-popover-row" style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 6, marginTop: 4 }}>
+                              <span className="credits-popover-label" style={{ fontWeight: 600 }}>Remaining:</span>
+                              <span className="credits-popover-value" style={{ color: pillColor, fontWeight: 700 }}>${remaining.toFixed(2)}</span>
+                            </div>
+
+                            {/* Session stats */}
+                            <div style={{ margin: "10px 0 0", padding: "8px 0 0", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                              <div className="credits-popover-row">
+                                <span className="credits-popover-label">Messages sent:</span>
+                                <span className="credits-popover-value">{sessionMessages}</span>
+                              </div>
+                              {lastMsgCost > 0 && (
+                                <div className="credits-popover-row">
+                                  <span className="credits-popover-label">Last msg cost:</span>
+                                  <span className="credits-popover-value" style={{ fontVariantNumeric: "tabular-nums" }}>{fmtSpent(lastMsgCost)}</span>
+                                </div>
+                              )}
+                              <div className="credits-popover-row">
+                                <span className="credits-popover-label">Est. msgs left:</span>
+                                <span className="credits-popover-value" style={{ color: pillColor }}>~{estMsgsRemaining.toLocaleString()}</span>
+                              </div>
+                            </div>
+
+                            {/* Pricing note */}
+                            <div className="credits-popover-footer" style={{ marginTop: 8, fontSize: "10px", lineHeight: 1.6 }}>
+                              Vertex AI · Gemini 2.5 Flash<br />
+                              $0.15/M input · $0.60/M output
+                            </div>
+
+                            <button className="credits-popover-btn" style={{ marginTop: 8 }} onClick={() => window.open("https://console.cloud.google.com/billing", "_blank")}>
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginRight: 4 }}>
+                                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                                <polyline points="15 3 21 3 21 9" />
+                                <line x1="10" y1="14" x2="21" y2="3" />
+                              </svg>
+                              View Billing Console
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
 
                   {/* Submit Send Button */}
                   <button
@@ -1349,63 +1937,25 @@ export default function Dashboard() {
                       </svg>
                     )}
                   </button>
-
-                  {/* Popover credits details dropdown */}
-                  {showCreditsPopover && (
-                    <div className="credits-popover-card">
-                      <div className="credits-popover-header">
-                        Total credits: 2.00
-                      </div>
-                      <div className="credits-popover-row">
-                        <span className="credits-popover-label">Bonus credits:</span>
-                        <span className="credits-popover-value">2.00</span>
-                      </div>
-                      
-                      <div className="credits-popover-row" style={{ color: "rgba(255,255,255,0.4)" }}>
-                        <span className="credits-popover-label">Daily credits:</span>
-                        <div className="credits-popover-line" />
-                        <span className="credits-popover-lock-badge">
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginRight: "3px" }}>
-                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                          </svg>
-                          Locked
-                        </span>
-                        <div className="credits-popover-line" />
-                        <span className="credits-popover-value muted">0.00</span>
-                      </div>
-
-                      <div className="credits-popover-refill-pill">
-                        <div className="credits-popover-refill-left">
-                          <span className="credits-popover-dot" />
-                          <span>Refills in 22h 20m</span>
-                        </div>
-                        <div className="credits-popover-refill-right">
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginRight: "3px" }}>
-                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                          </svg>
-                          <span>+1 credit</span>
-                        </div>
-                      </div>
-
-                      <button className="credits-popover-btn" onClick={() => window.open("https://discord.gg", "_blank")}>
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                        </svg>
-                        Unlock Daily Credits
-                      </button>
-                      <div className="credits-popover-footer">
-                        Connect Discord to get the reward
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
             <p className="input-hint">↵ send · Shift+↵ new line</p>
           </div>
+
+          {isDraggingOver && (
+            <div className="drag-drop-overlay">
+              <div className="drag-drop-card">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: "12px", color: "var(--accent-light)" }}>
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                  <circle cx="8.5" cy="8.5" r="1.5"/>
+                  <polyline points="21 15 16 10 5 21"/>
+                </svg>
+                <h3>Drop image to upload</h3>
+                <p>Supports PNG, JPG, GIF up to 10MB</p>
+              </div>
+            </div>
+          )}
         </main>
 
         {/* Roblox Sync Panel */}
