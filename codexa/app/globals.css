@@ -1204,7 +1204,7 @@ body {
   background: #18181a;
   border: 1px solid rgba(108, 99, 255, 0.15);
   border-radius: 14px;
-  overflow: hidden;
+  overflow: visible;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -1562,3 +1562,36 @@ body {
   font-family: var(--font-sans);
 }
 
+/* Image Upload Tooltip style */
+.image-upload-tooltip {
+  position: absolute;
+  bottom: 38px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 280px;
+  background: #242426;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 12px 14px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+  z-index: 110;
+  text-align: left;
+  pointer-events: none;
+  animation: scaleUp 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: bottom center;
+}
+
+.image-tooltip-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: white;
+  margin-bottom: 4px;
+  font-family: var(--font-sans);
+}
+
+.image-tooltip-subtitle {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  line-height: 1.4;
+  font-family: var(--font-sans);
+}

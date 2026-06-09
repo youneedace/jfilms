@@ -62,10 +62,21 @@ When responding, if the user asks you to modify this script, write the updated c
     }
 
     // Build Gemini REST API request body
-    const contents = messages.map((msg: { role: string; content: string }) => ({
-      role: msg.role === "user" ? "user" : "model",
-      parts: [{ text: msg.content }],
-    }));
+    const contents = messages.map((msg: { role: string; content: string; image?: { mimeType: string; data: string } }) => {
+      const parts: any[] = [{ text: msg.content }];
+      if (msg.image && msg.image.mimeType && msg.image.data) {
+        parts.push({
+          inlineData: {
+            mimeType: msg.image.mimeType,
+            data: msg.image.data
+          }
+        });
+      }
+      return {
+        role: msg.role === "user" ? "user" : "model",
+        parts,
+      };
+    });
 
     const body = {
       system_instruction: { parts: [{ text: dynamicSystemPrompt }] },

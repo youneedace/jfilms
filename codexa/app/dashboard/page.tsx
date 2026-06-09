@@ -9,6 +9,10 @@ interface Message {
   role: "user" | "assistant";
   content: string;
   timestamp: Date;
+  image?: {
+    mimeType: string;
+    data: string;
+  };
 }
 
 interface Chat {
@@ -175,6 +179,11 @@ export default function Dashboard() {
   const [showCreditsPopover, setShowCreditsPopover] = useState(false);
   const creditsRef = useRef<HTMLDivElement>(null);
 
+  // Image upload state and ref
+  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [showImageTooltip, setShowImageTooltip] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (creditsRef.current && !creditsRef.current.contains(event.target as any)) {
@@ -332,11 +341,24 @@ export default function Dashboard() {
     async (text: string) => {
       if (!text.trim() || isLoading) return;
 
+      let imgData: { mimeType: string; data: string } | undefined;
+      if (selectedImage) {
+        const parts = selectedImage.split(",");
+        const mimeMatch = parts[0].match(/data:(.*?);base64/);
+        if (mimeMatch && parts[1]) {
+          imgData = {
+            mimeType: mimeMatch[1],
+            data: parts[1],
+          };
+        }
+      }
+
       const userMsg: Message = {
         id: generateId(),
         role: "user",
         content: text.trim(),
         timestamp: new Date(),
+        image: imgData,
       };
 
       // Create new chat if none active
@@ -366,6 +388,7 @@ export default function Dashboard() {
       }
 
       setInput("");
+      setSelectedImage(null);
       if (textareaRef.current) textareaRef.current.style.height = "auto";
       setIsLoading(true);
       setStreamingText("");
@@ -375,7 +398,7 @@ export default function Dashboard() {
         const history = [
           ...(chats.find((c) => c.id === chatId)?.messages ?? []),
           userMsg,
-        ].map((m) => ({ role: m.role, content: m.content }));
+        ].map((m) => ({ role: m.role, content: m.content, image: m.image }));
 
         const activeScriptCtx = selectedScript ? {
           path: selectedScript.path,
@@ -1128,10 +1151,16 @@ export default function Dashboard() {
                   <div className="message-avatar">
                     {msg.role === "user" ? username[0]?.toUpperCase() || "U" : ""}
                   </div>
-                  <div
-                    className="message-bubble"
-                    dangerouslySetInnerHTML={{ __html: parseMarkdown(msg.content) }}
-                  />
+                  <div className="message-bubble">
+                    {msg.image && (
+                      <img
+                        src={`data:${msg.image.mimeType};base64,${msg.image.data}`}
+                        alt="Uploaded reference"
+                        style={{ maxWidth: "100%", maxHeight: "200px", borderRadius: "8px", marginBottom: "8px", display: "block" }}
+                      />
+                    )}
+                    <div dangerouslySetInnerHTML={{ __html: parseMarkdown(msg.content) }} />
+                  </div>
                 </div>
               ))}
 
@@ -1167,6 +1196,19 @@ export default function Dashboard() {
           {/* Floating Input */}
           <div className="input-area">
             <div className="input-container">
+              {selectedImage && (
+                <div style={{ padding: "14px 18px 0 18px", display: "flex" }}>
+                  <div style={{ position: "relative", width: "52px", height: "52px" }}>
+                    <img src={selectedImage} alt="Selected reference" style={{ width: "100%", height: "100%", borderRadius: "8px", objectFit: "cover", border: "1px solid rgba(255,255,255,0.12)" }} />
+                    <button
+                      onClick={() => setSelectedImage(null)}
+                      style={{ position: "absolute", top: "-6px", right: "-6px", width: "18px", height: "18px", borderRadius: "50%", background: "#ef4444", border: "none", color: "white", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: "10px", fontWeight: "bold" }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              )}
               <textarea
                 ref={textareaRef}
                 className="chat-input"
@@ -1183,6 +1225,50 @@ export default function Dashboard() {
                 <div className="input-toolbar-left">
                   {/* Mention / context btn */}
                   <button className="toolbar-icon-btn" title="Mention context" tabIndex={-1}>@</button>
+                  
+                  {/* Upload Image button and popover tooltip */}
+                  <div
+                    style={{ position: "relative" }}
+                    onMouseEnter={() => setShowImageTooltip(true)}
+                    onMouseLeave={() => setShowImageTooltip(false)}
+                  >
+                    <button
+                      className="toolbar-icon-btn"
+                      onClick={() => fileInputRef.current?.click()}
+                      title="Upload Image"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                        <circle cx="8.5" cy="8.5" r="1.5"/>
+                        <polyline points="21 15 16 10 5 21"/>
+                      </svg>
+                    </button>
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      style={{ display: "none" }}
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onload = (event) => {
+                            setSelectedImage(event.target?.result as string);
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                    />
+                    
+                    {showImageTooltip && (
+                      <div className="image-upload-tooltip">
+                        <div className="image-tooltip-title">Upload Image</div>
+                        <div className="image-tooltip-subtitle">
+                          Upload screenshots or reference images to help the AI understand what you want to build. Max 10MB.
+                        </div>
+                      </div>
+                    )}
+                  </div>
                   
                   {/* Roblox sync shortcut */}
                   <button
