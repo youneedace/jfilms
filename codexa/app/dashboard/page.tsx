@@ -84,6 +84,21 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function getSmartSuggestions(content: string): string[] {
+  if (!content) return [];
+  const match = content.match(/<suggestions>([\s\S]*?)<\/suggestions>/i);
+  if (!match) return [];
+  return match[1]
+    .split("\n")
+    .map(line => line.trim().replace(/^-\s*/, ""))
+    .filter(line => line.length > 0);
+}
+
+function cleanContentOfSuggestions(content: string): string {
+  if (!content) return "";
+  return content.replace(/<suggestions>[\s\S]*?<\/suggestions>/gi, "").trim();
+}
+
 function generateId(): string {
   return Math.random().toString(36).slice(2, 9);
 }
