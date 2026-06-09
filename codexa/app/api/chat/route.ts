@@ -87,17 +87,43 @@ When responding, if the user asks you to modify this script, write the updated c
       },
     };
 
-    const geminiRes = await fetch(API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-goog-api-key": apiKey,
-      },
-      body: JSON.stringify(body),
-    });
+    let geminiRes: Response | null = null;
+    const retries = 3;
+    let delay = 1000;
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
+    for (let i = 0; i < retries; i++) {
+      try {
+        geminiRes = await fetch(API_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-goog-api-key": apiKey,
+          },
+          body: JSON.stringify(body),
+        });
+
+        if (geminiRes.ok) {
+          break;
+        }
+
+        // Retry on rate limit (429), server overload (503), or internal server error (500)
+        if (geminiRes.status === 429 || geminiRes.status === 503 || geminiRes.status === 500) {
+          console.warn(`[Syntro API] Gemini API failed with status ${geminiRes.status}. Retrying in ${delay}ms... (Attempt ${i + 1}/${retries})`);
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          delay *= 2;
+        } else {
+          break;
+        }
+      } catch (fetchErr) {
+        console.error(`[Syntro API] Fetch error during attempt ${i + 1}:`, fetchErr);
+        if (i === retries - 1) throw fetchErr;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        delay *= 2;
+      }
+    }
+
+    if (!geminiRes || !geminiRes.ok) {
+      const errText = geminiRes ? await geminiRes.text() : "Connection failed";
       console.error("Gemini API error:", errText);
       return new Response(
         JSON.stringify({ error: "Gemini API error", details: errText }),
