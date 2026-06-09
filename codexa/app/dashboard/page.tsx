@@ -1132,7 +1132,7 @@ export default function Dashboard() {
               />
               <h1 className="welcome-title">Syntro</h1>
               <p className="welcome-subtitle">
-                turn words into Roblox games
+                describe your vision, build Roblox games
               </p>
               
               <div className="explore-pill">
