@@ -343,10 +343,11 @@ const HEADERS_BASE = {
   'Referer': 'https://flixtor.to/',
 };
 
+let inMemoryCookies = '';
+
 function getFlixtorCookie() {
-  if (process.env.FLIXTOR_COOKIES) {
-    return process.env.FLIXTOR_COOKIES;
-  }
+  if (inMemoryCookies) return inMemoryCookies;
+  if (process.env.FLIXTOR_COOKIES) return process.env.FLIXTOR_COOKIES;
   try {
     const cookieFilePath = path.join(__dirname, 'cookies.json');
     const data = JSON.parse(fs.readFileSync(cookieFilePath, 'utf8'));
@@ -4952,19 +4953,26 @@ app.get('/api/admin/flixtor-cookies', authenticate, isAdmin, (req, res) => {
 });
 
 app.post('/api/admin/flixtor-cookies', authenticate, isAdmin, (req, res) => {
-  const { cf_clearance, _clrnc, vipLogin } = req.body;
+  const { cf_clearance, _clrnc, vipLogin, rawCookies } = req.body;
   try {
-    const cookieFilePath = path.join(__dirname, 'cookies.json');
-    const cookieString = `cf_clearance=${cf_clearance}; _clrnc=${_clrnc}${vipLogin ? `; vipLogin=${vipLogin}` : ''}`;
+    let cookieString;
+    if (rawCookies) {
+      cookieString = rawCookies;
+    } else {
+      cookieString = `cf_clearance=${cf_clearance}; _clrnc=${_clrnc}${vipLogin ? `; vipLogin=${vipLogin}` : ''}`;
+    }
+    inMemoryCookies = cookieString;
     const cookieData = {
       cookieString,
-      cf_clearance,
-      _clrnc,
-      vipLogin,
+      cf_clearance: cf_clearance || '',
+      _clrnc: _clrnc || '',
+      vipLogin: vipLogin || '',
       updatedAt: Date.now(),
       updatedAtHuman: new Date().toISOString()
     };
-    fs.writeFileSync(cookieFilePath, JSON.stringify(cookieData, null, 2));
+    try {
+      fs.writeFileSync(path.join(__dirname, 'cookies.json'), JSON.stringify(cookieData, null, 2));
+    } catch (e) {}
     logAdminActivity('cookies', 'Flixtor cookies updated manually');
     res.json({ success: true });
   } catch (err) {
