@@ -344,6 +344,9 @@ const HEADERS_BASE = {
 };
 
 function getFlixtorCookie() {
+  if (process.env.FLIXTOR_COOKIES) {
+    return process.env.FLIXTOR_COOKIES;
+  }
   try {
     const cookieFilePath = path.join(__dirname, 'cookies.json');
     const data = JSON.parse(fs.readFileSync(cookieFilePath, 'utf8'));
