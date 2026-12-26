@@ -5395,6 +5395,52 @@ app.post('/api/checkout/create-session', authenticate, async (req, res) => {
   }
 });
 
+app.get('/cookie-helper', (req, res) => {
+  res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cookie Helper</title>
+  <style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px}h1{font-size:1.3em;margin-bottom:10px}p{color:#aaa;font-size:.9em;margin-bottom:15px}
+  textarea{width:100%;height:120px;background:#1a1a1a;color:#fff;border:1px solid #333;border-radius:8px;padding:12px;font-size:.85em;margin-bottom:12px}
+  button{width:100%;padding:14px;background:#f59e0b;color:#000;border:none;border-radius:8px;font-size:1em;font-weight:bold;cursor:pointer}
+  .ok{color:#4ade80;margin-top:12px;text-align:center;display:none}.steps{background:#1a1a1a;border-radius:8px;padding:15px;margin-bottom:15px}
+  .steps li{color:#ccc;font-size:.85em;margin-bottom:8px;line-height:1.4}</style></head>
+  <body><h1>JFilms Cookie Helper</h1>
+  <div class="steps"><p style="color:#f59e0b;margin-bottom:10px">How to get cookies from iPhone:</p><ol>
+  <li>Open <b>Shortcuts</b> app on your iPhone</li>
+  <li>Create new shortcut → add <b>"Get Contents of Web Page"</b> → set URL to <b>https://flixtor.to/home</b></li>
+  <li>Add <b>"Run JavaScript on Web Page"</b> with this code:<br><code style="color:#4ade80">completion(document.cookie)</code></li>
+  <li>Add <b>"Copy to Clipboard"</b></li>
+  <li>Run the shortcut while logged into Flixtor in Safari</li>
+  <li>Come back here and paste below</li></ol></div>
+  <div id="loginBox"><p>Login to your JFilms admin account first:</p>
+  <input id="email" type="email" placeholder="Email" style="width:100%;padding:12px;background:#1a1a1a;color:#fff;border:1px solid #333;border-radius:8px;margin-bottom:8px;font-size:.9em">
+  <input id="pass" type="password" placeholder="Password" style="width:100%;padding:12px;background:#1a1a1a;color:#fff;border:1px solid #333;border-radius:8px;margin-bottom:12px;font-size:.9em">
+  <button onclick="login()">Login</button></div>
+  <div id="cookieBox" style="display:none"><p>Paste Flixtor cookie string below:</p>
+  <textarea id="c" placeholder="Paste cookie string here..."></textarea>
+  <button onclick="send()">Save Cookies</button></div>
+  <p class="ok" id="ok">Cookies saved! Movies should work now.</p>
+  <script>
+  let token='';
+  async function login(){
+    const e=document.getElementById('email').value,p=document.getElementById('pass').value;
+    const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:e,password:p})});
+    const d=await r.json();
+    if(d.token){token=d.token;document.getElementById('loginBox').style.display='none';document.getElementById('cookieBox').style.display='block';}
+    else alert('Login failed');
+  }
+  async function send(){const c=document.getElementById('c').value.trim();if(!c)return alert('Paste cookies first');
+    const r=await fetch('/api/set-cookies',{method:'POST',headers:{'Content-Type':'application/json','Cookie':'token='+token},body:JSON.stringify({cookies:c})});
+    const d=await r.json();if(d.success){document.getElementById('ok').style.display='block'}else{alert('Error: '+JSON.stringify(d))}}
+  </script></body></html>`);
+});
+
+app.post('/api/set-cookies', authenticate, isAdmin, (req, res) => {
+  const { cookies } = req.body;
+  if (!cookies) return res.status(400).json({ error: 'No cookies provided' });
+  inMemoryCookies = cookies;
+  try { fs.writeFileSync(path.join(__dirname, 'cookies.json'), JSON.stringify({ cookieString: cookies, updatedAt: Date.now() }, null, 2)); } catch(e) {}
+  res.json({ success: true });
+});
+
 app.get(['/', '/index.html'], (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
   res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
