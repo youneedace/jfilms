@@ -719,6 +719,25 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_session_replays_updated ON session_replays(updated_at);
 `);
 
+// Seed admin VIP account from env vars on startup
+try {
+  const adminEmail = process.env.ADMIN_EMAIL;
+  const adminPass = process.env.ADMIN_PASSWORD;
+  if (adminEmail && adminPass) {
+    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(adminEmail);
+    if (!existing) {
+      const hash = bcrypt.hashSync(adminPass, 10);
+      const vipExpires = Math.floor(Date.now() / 1000) + (10 * 365 * 24 * 60 * 60);
+      db.prepare('INSERT INTO users (email, password_hash, vip_expires_at, created_at) VALUES (?, ?, ?, ?)').run(adminEmail, hash, vipExpires, Math.floor(Date.now() / 1000));
+      console.log('Admin VIP account created:', adminEmail);
+    } else {
+      db.prepare('UPDATE users SET vip_expires_at = ? WHERE email = ?').run(Math.floor(Date.now() / 1000) + (10 * 365 * 24 * 60 * 60), adminEmail);
+    }
+  }
+} catch (e) {
+  console.error('Admin seed error:', e.message);
+}
+
 // Seed default settings if not exists
 try {
   const hasSlots = db.prepare("SELECT value FROM system_settings WHERE key = 'totalSlots'").get();
