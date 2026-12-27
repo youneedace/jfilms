@@ -3531,16 +3531,21 @@ app.get('/api/resolve-stream', async (req, res) => {
             });
             await new Promise(r => setTimeout(r, 1500));
 
-            // Get server list
+            // Get server list — find all visible text elements matching server name patterns
             const servers = await page.evaluate(() => {
               const items = [];
-              document.querySelectorAll('[class*=source], [class*=server]').forEach(el => {
+              const serverPattern = /^(VIP|FIL|LUL|MOL|MIX|SAF|VXR|VRK|TOK|TIK|CF|FAST)\s*\d*$/i;
+              const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+              while (walker.nextNode()) {
+                const el = walker.currentNode;
                 const rect = el.getBoundingClientRect();
-                const text = el.textContent?.trim();
-                if (rect.width > 0 && rect.height > 0 && text && text.length < 10 && !el.classList.contains('active-source')) {
-                  items.push({ text, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) });
+                if (rect.width <= 0 || rect.height <= 0) continue;
+                // Get own text only (not children's text)
+                const ownText = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join('');
+                if (ownText && serverPattern.test(ownText) && !el.classList.contains('active-source')) {
+                  items.push({ text: ownText, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) });
                 }
-              });
+              }
               return items;
             });
 
