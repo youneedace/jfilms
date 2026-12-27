@@ -16,6 +16,7 @@ async function refreshCookies() {
     const profileDir = path.join(__dirname, 'chrome_profile');
     browser = await puppeteer.launch({
       headless: true,
+      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
       userDataDir: profileDir,
       args: [
         '--no-sandbox',
