@@ -2753,7 +2753,8 @@ app.get('/api/hls-stream', async (req, res) => {
           const browserResult = await browserFetch(url, 15000);
           if (browserResult.ok && browserResult.data) {
             const buffer = Buffer.from(browserResult.data, 'base64');
-            console.log(`[HLS Proxy] Puppeteer browser fetch succeeded: ${buffer.length} bytes`);
+            const headerHex = buffer.slice(0, 16).toString('hex');
+            console.log(`[HLS Proxy] Puppeteer browser fetch succeeded: ${buffer.length} bytes, header: ${headerHex}`);
 
             // Skip PNG header check and serve
             let finalBuffer = buffer;
