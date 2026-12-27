@@ -44,6 +44,36 @@ async function refreshCookies() {
     // Extra wait for cookies to be fully set
     await new Promise(r => setTimeout(r, 3000));
 
+    // Log into Flixtor if credentials are available
+    const flixtorEmail = process.env.FLIXTOR_EMAIL;
+    const flixtorPass = process.env.FLIXTOR_PASSWORD;
+    if (flixtorEmail && flixtorPass) try {
+      console.log('[Cookie Refresher] Attempting Flixtor login...');
+      await page.goto('https://flixtor.to/login', { waitUntil: 'networkidle2', timeout: 30000 });
+      await new Promise(r => setTimeout(r, 2000));
+
+      // Try to find and fill login form
+      const emailInput = await page.$('input[type="email"], input[name="email"], input[placeholder*="email" i]');
+      const passInput = await page.$('input[type="password"], input[name="password"]');
+
+      if (emailInput && passInput) {
+        await emailInput.click({ clickCount: 3 });
+        await emailInput.type(flixtorEmail, { delay: 50 });
+        await passInput.click({ clickCount: 3 });
+        await passInput.type(flixtorPass, { delay: 50 });
+
+        const submitBtn = await page.$('button[type="submit"], input[type="submit"], button:has-text("Login"), button:has-text("Sign")');
+        if (submitBtn) await submitBtn.click();
+
+        await new Promise(r => setTimeout(r, 5000));
+        console.log('[Cookie Refresher] Login attempt completed');
+      } else {
+        console.log('[Cookie Refresher] Login form not found, continuing with CF cookies only');
+      }
+    } catch (loginErr) {
+      console.log('[Cookie Refresher] Login step failed:', loginErr.message);
+    }
+
     // Extract cookies
     const cookies = await page.cookies('https://flixtor.to');
     const cfClearance = cookies.find(c => c.name === 'cf_clearance');
