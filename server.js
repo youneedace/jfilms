@@ -30,7 +30,7 @@ import { Server } from 'socket.io';
 import multer from 'multer';
 import http from 'http';
 import https from 'https';
-import { spawn, execFileSync, execFile } from 'child_process';
+import { spawn, execSync, execFileSync, execFile } from 'child_process';
 
 // Persistent Keep-Alive connection pool agents
 const keepAliveHttpsAgent = new https.Agent({
@@ -2582,7 +2582,6 @@ let edgeLaunchAttempted = false;
 // Find Edge executable on Windows
 function findEdgePath() {
   if (process.platform !== 'win32') return null;
-  const { execSync } = require('child_process');
 
   // Try where.exe first (fastest)
   try {
@@ -2616,11 +2615,9 @@ function findEdgePath() {
 
 // Launch Edge with remote debugging port if not already running
 async function ensureEdgeDebugging() {
-  const http = await import('http');
-
   // Check if port 9222 is already responding
   const isAlive = await new Promise(resolve => {
-    const req = http.default.get('http://127.0.0.1:9222/json/version', { timeout: 2000 }, (res) => {
+    const req = http.get('http://127.0.0.1:9222/json/version', { timeout: 2000 }, (res) => {
       let data = '';
       res.on('data', c => data += c);
       res.on('end', () => resolve(true));
@@ -2647,7 +2644,6 @@ async function ensureEdgeDebugging() {
   }
 
   console.log(`[Stream Resolver] Launching Edge: ${edgePath}`);
-  const { spawn } = require('child_process');
   const edgeProc = spawn(edgePath, [
     '--remote-debugging-port=9222',
     '--restore-last-session',
@@ -2663,7 +2659,7 @@ async function ensureEdgeDebugging() {
   for (let i = 0; i < 20; i++) {
     await new Promise(r => setTimeout(r, 500));
     const ready = await new Promise(resolve => {
-      const req = http.default.get('http://127.0.0.1:9222/json/version', { timeout: 2000 }, (res) => {
+      const req = http.get('http://127.0.0.1:9222/json/version', { timeout: 2000 }, (res) => {
         let data = '';
         res.on('data', c => data += c);
         res.on('end', () => resolve(true));
@@ -2699,9 +2695,8 @@ async function getBrowser() {
 
     // Try connecting to user's real browser first (port 9222)
     try {
-      const http = await import('http');
       const wsUrl = await new Promise((resolve, reject) => {
-        const req = http.default.get('http://127.0.0.1:9222/json/version', { timeout: 3000 }, (res) => {
+        const req = http.get('http://127.0.0.1:9222/json/version', { timeout: 3000 }, (res) => {
           let data = '';
           res.on('data', c => data += c);
           res.on('end', () => {
