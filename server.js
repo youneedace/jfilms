@@ -3548,39 +3548,78 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       }
     }
 
-    // Resolve stream via XPass/Puppeteer to get direct m3u8 URL
     const servers = [];
+
+    // Try Flixtor VIP first (uses xcdn.to CDN which works from datacenter IPs)
     try {
-      const xpassUrl = type === 'tv'
-        ? `https://play.xpass.top/e/tv/${id}/${season}/${episode}`
-        : `https://play.xpass.top/e/movie/${id}`;
+      console.log(`[Source] Trying Flixtor VIP stream for ${type} ${id}`);
+      const flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
+      if (flixtorId) {
+        const apiType = type === 'tv' ? 'e' : 'm';
+        const watchUrl = type === 'tv'
+          ? `${FLIXTOR}/watch/tv/${flixtorId}/season-${season}/episode-${episode}`
+          : `${FLIXTOR}/watch/movie/${flixtorId}/`;
+        const flixtorPath = type === 'tv'
+          ? `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}/${season}/${episode}`
+          : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
 
-      console.log(`[Source] Resolving stream via internal resolve-stream for ${type} ${id}`);
-      const resolveUrl = `http://127.0.0.1:${process.env.PORT || 3002}/api/resolve-stream?url=${encodeURIComponent(xpassUrl)}`;
-      const streamRes = await fetch(resolveUrl, {
-        headers: {
-          'Referer': 'https://jfilms1.onrender.com/',
-          'Origin': 'https://jfilms1.onrender.com'
-        },
-        timeout: 120000
-      });
-      const streamData = await streamRes.json();
-
-      if (streamData.success && streamData.url) {
-        servers.push({
-          name: 'JFilms Premium',
-          url: streamData.url,
-          embed: false
-        });
-        console.log(`[Source] Stream resolved successfully for ${type} ${id}`);
+        console.log(`[Source] Flixtor ID: ${flixtorId}, calling AJAX API...`);
+        const raw = await curlFetch(flixtorPath, { 'Referer': watchUrl });
+        if (raw && !raw.includes('VIP Only') && !raw.includes('alert-info') && !raw.includes('<!DOCTYPE')) {
+          const decoded = decryptFlixtor(raw.trim());
+          const parsed = JSON.parse(decoded);
+          if (parsed && parsed.file) {
+            console.log(`[Source] Flixtor VIP stream resolved: ${parsed.file.substring(0, 80)}...`);
+            servers.push({
+              name: 'JFilms Premium',
+              url: parsed.file,
+              embed: false
+            });
+          }
+        } else {
+          console.log(`[Source] Flixtor AJAX returned blocked/invalid response`);
+        }
       } else {
-        console.log(`[Source] Stream resolution failed: ${streamData.error || 'unknown'}`);
+        console.log(`[Source] Could not map TMDB ${id} to Flixtor ID`);
       }
-    } catch (resolveErr) {
-      console.error(`[Source] Stream resolution error:`, resolveErr.message);
+    } catch (flixtorErr) {
+      console.error(`[Source] Flixtor VIP stream failed:`, flixtorErr.message);
     }
 
-    // Fallback to VidGod embed if direct resolution failed
+    // Fallback to XPass/Puppeteer if Flixtor failed
+    if (servers.length === 0) {
+      try {
+        const xpassUrl = type === 'tv'
+          ? `https://play.xpass.top/e/tv/${id}/${season}/${episode}`
+          : `https://play.xpass.top/e/movie/${id}`;
+
+        console.log(`[Source] Falling back to XPass for ${type} ${id}`);
+        const resolveUrl = `http://127.0.0.1:${process.env.PORT || 3002}/api/resolve-stream?url=${encodeURIComponent(xpassUrl)}`;
+        const streamRes = await fetch(resolveUrl, {
+          headers: {
+            'Referer': 'https://jfilms1.onrender.com/',
+            'Origin': 'https://jfilms1.onrender.com'
+          },
+          timeout: 120000
+        });
+        const streamData = await streamRes.json();
+
+        if (streamData.success && streamData.url) {
+          servers.push({
+            name: 'JFilms Premium',
+            url: streamData.url,
+            embed: false
+          });
+          console.log(`[Source] XPass stream resolved for ${type} ${id}`);
+        } else {
+          console.log(`[Source] XPass resolution failed: ${streamData.error || 'unknown'}`);
+        }
+      } catch (resolveErr) {
+        console.error(`[Source] XPass resolution error:`, resolveErr.message);
+      }
+    }
+
+    // Fallback to VidGod embed if everything failed
     if (servers.length === 0) {
       servers.push({
         name: 'JFilms Premium',
