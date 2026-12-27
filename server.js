@@ -2960,8 +2960,11 @@ app.get('/api/hls-stream', async (req, res) => {
 
             let finalBuffer = buffer;
             // Strip PNG header if present (some CDNs prepend a fake PNG header)
-            if (buffer.length > 120 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
-              finalBuffer = buffer.slice(120);
+            if (buffer.length > 50 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+              const iendMarker = Buffer.from('IEND');
+              const iendPos = buffer.indexOf(iendMarker);
+              const pngEnd = iendPos >= 0 ? iendPos + 8 : 67;
+              finalBuffer = buffer.slice(pngEnd);
             }
 
             // Auto-detect content type from actual bytes
@@ -3007,12 +3010,17 @@ app.get('/api/hls-stream', async (req, res) => {
 
       const buffer = await segmentResponse.buffer();
       let finalBuffer = buffer;
-      const hasPngHeader = buffer.length > 120 &&
+      const hasPngHeader = buffer.length > 50 &&
           buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
           buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a;
       if (hasPngHeader) {
-        console.log(`[HLS Proxy] Stripping 120-byte PNG header from segment: ${segmentHash}`);
-        finalBuffer = buffer.slice(120);
+        // Find the IEND chunk to determine actual PNG header size
+        const iendMarker = Buffer.from('IEND');
+        const iendPos = buffer.indexOf(iendMarker);
+        // PNG IEND chunk: 4-byte length (0) + 4-byte type "IEND" + 4-byte CRC = ends 8 bytes after "IEND" text
+        const pngEnd = iendPos >= 0 ? iendPos + 8 : 67;
+        console.log(`[HLS Proxy] Stripping ${pngEnd}-byte PNG header from segment: ${segmentHash}`);
+        finalBuffer = buffer.slice(pngEnd);
       }
 
       const contentType = ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'm4s' ? 'video/iso.segment' : 'video/mp4';
