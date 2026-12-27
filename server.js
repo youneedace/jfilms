@@ -471,22 +471,67 @@ async function ensureFlixtorPage() {
 
 async function browserFlixtorFetch(url) {
   const page = await ensureFlixtorPage();
-  const result = await page.evaluate(async (fetchUrl) => {
-    try {
-      const resp = await fetch(fetchUrl, {
-        headers: {
-          'X-Requested-With': 'XMLHttpRequest',
-          'Accept': 'application/json, text/javascript, */*; q=0.01'
-        },
-        credentials: 'include'
-      });
-      return await resp.text();
-    } catch (e) {
-      return `ERROR: ${e.message}`;
-    }
+  // Use XMLHttpRequest which better mimics jQuery's $.ajax that the site uses
+  const result = await page.evaluate((fetchUrl) => {
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', fetchUrl, true);
+      xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+      xhr.setRequestHeader('Accept', 'application/json, text/javascript, */*; q=0.01');
+      xhr.onload = () => resolve(xhr.responseText);
+      xhr.onerror = () => resolve('ERROR: XHR failed');
+      xhr.timeout = 10000;
+      xhr.ontimeout = () => resolve('ERROR: timeout');
+      xhr.send();
+    });
   }, url);
-  console.log(`[Flixtor Browser] Fetch result (${result.length} chars): ${result.substring(0, 120)}`);
+  console.log(`[Flixtor Browser] XHR result (${result.length} chars): ${result.substring(0, 200)}`);
   return result;
+}
+
+async function browserFlixtorSearch(title, type) {
+  const page = await ensureFlixtorPage();
+  console.log(`[Flixtor Browser] Searching via page for: ${title}`);
+
+  // Navigate to the search page
+  await page.goto(`https://flixtor.to/search?q=${encodeURIComponent(title)}`, { waitUntil: 'domcontentloaded', timeout: 15000 });
+  await new Promise(r => setTimeout(r, 3000));
+
+  // Extract results from the DOM
+  const results = await page.evaluate((filterType) => {
+    const items = [];
+    document.querySelectorAll('.search-result[data-href], .item[data-href], a[data-href]').forEach(el => {
+      const href = el.getAttribute('data-href') || el.getAttribute('href') || '';
+      const parts = href.split('/').filter(Boolean);
+      const elType = parts[1] === 'tv' ? 'tv' : 'movie';
+      const id = parts[2];
+      const titleEl = el.querySelector('.title, .name, h3, h4');
+      const elTitle = titleEl ? titleEl.textContent.trim() : '';
+      const captionEl = el.querySelector('.caption, .year, .meta');
+      const year = captionEl ? (captionEl.textContent.match(/\d{4}/) || [''])[0] : '';
+      if (id && elTitle) items.push({ id, type: elType, title: elTitle, year });
+    });
+
+    // Also try card-style results
+    if (items.length === 0) {
+      document.querySelectorAll('[class*="card"], [class*="result"], [class*="item"]').forEach(el => {
+        const link = el.querySelector('a[href*="/watch/"]');
+        if (link) {
+          const href = link.getAttribute('href') || '';
+          const parts = href.split('/').filter(Boolean);
+          const elType = parts[1] === 'tv' ? 'tv' : 'movie';
+          const id = parts[2];
+          const elTitle = el.textContent.trim().split('\n')[0].trim();
+          if (id) items.push({ id, type: elType, title: elTitle, year: '' });
+        }
+      });
+    }
+
+    return items;
+  }, type);
+
+  console.log(`[Flixtor Browser] Search page found ${results.length} results: ${JSON.stringify(results).substring(0, 300)}`);
+  return results;
 }
 
 async function getFlixtorId(type, tmdbId, clientUA) {
@@ -519,8 +564,19 @@ async function getFlixtorId(type, tmdbId, clientUA) {
         }
       }
 
-      const searchResults = parsePsearchHtml(searchHtml || '');
-      console.log(`[Flixtor Map] Found ${searchResults.length} results: ${searchResults.map(r => `${r.title} (${r.year}) [${r.type}] id=${r.id}`).join(', ')}`);
+      let searchResults = parsePsearchHtml(searchHtml || '');
+
+      // If AJAX search failed, try browser DOM search as final fallback
+      if (searchResults.length === 0 && searchHtml && (searchHtml.includes('<!DOCTYPE') || searchHtml.length > 5000)) {
+        console.log(`[Flixtor Map] AJAX returned full page, trying browser search page...`);
+        try {
+          searchResults = await browserFlixtorSearch(title, type);
+        } catch (e) {
+          console.error(`[Flixtor Map] Browser search failed:`, e.message);
+        }
+      }
+
+      console.log(`[Flixtor Map] Found ${searchResults.length} results: ${searchResults.map(r => `${r.title} (${r.year || ''}) [${r.type}] id=${r.id}`).join(', ')}`);
       const matches = searchResults.filter(r => r.type === type);
       if (matches.length > 0) {
         let matchedId = matches[0].id;
