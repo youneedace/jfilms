@@ -3456,10 +3456,16 @@ app.get('/api/resolve-stream', async (req, res) => {
 
     await page.setRequestInterception(true);
 
+    let allM3u8Urls = [];
     const checkRequest = (requestUrl) => {
       const isM3U8 = requestUrl.includes('.m3u8') || (requestUrl.includes('.txt') && (requestUrl.includes('master') || requestUrl.includes('playlist')));
       if (isM3U8 && !requestUrl.includes('subtitles') && !requestUrl.includes('caption') && !requestUrl.includes('jwpltx.com') && !requestUrl.includes('ping.gif')) {
-        m3u8Url = requestUrl;
+        allM3u8Urls.push(requestUrl);
+        // Prefer master/playlist URLs over sub-variant URLs
+        const isMaster = requestUrl.includes('master.m3u8') || requestUrl.includes('playlist.m3u8') || requestUrl.includes('/720p/') || requestUrl.includes('/1080p/') || requestUrl.includes('/480p/');
+        if (!m3u8Url || isMaster) {
+          m3u8Url = requestUrl;
+        }
         resolved = true;
       }
     };
@@ -3513,7 +3519,13 @@ app.get('/api/resolve-stream', async (req, res) => {
       await new Promise(r => setTimeout(r, 100));
       checkAttempts++;
     }
-    console.log(`[Stream Resolver] Layer 2 poll completed after ${checkAttempts * 100}ms, resolved=${resolved}, url=${m3u8Url ? 'found' : 'none'}`);
+    // Extra wait for more m3u8 URLs to arrive (master + variants)
+    if (resolved && allM3u8Urls.length > 0) {
+      await new Promise(r => setTimeout(r, 2000));
+      const best = allM3u8Urls.find(u => u.includes('master.m3u8') || u.includes('playlist.m3u8') || u.includes('/720p/') || u.includes('/1080p/'));
+      if (best) m3u8Url = best;
+    }
+    console.log(`[Stream Resolver] Layer 2 poll completed after ${checkAttempts * 100}ms, resolved=${resolved}, url=${m3u8Url ? 'found' : 'none'} (${allM3u8Urls.length} total m3u8 URLs)`);
 
     // If the default server uses a rate-limited CDN, try alternative servers
     if (m3u8Url) {
@@ -3553,19 +3565,30 @@ app.get('/api/resolve-stream', async (req, res) => {
 
             for (const server of servers) {
               m3u8Url = null;
+              allM3u8Urls = [];
               resolved = false;
               await page.mouse.click(server.x, server.y);
 
+              // Wait longer for all m3u8 requests to come in (master + variants)
               let serverCheck = 0;
-              while (serverCheck < 60 && !resolved) {
+              while (serverCheck < 80 && !resolved) {
                 await new Promise(r => setTimeout(r, 100));
                 serverCheck++;
+              }
+              // Extra wait for more m3u8 URLs to arrive
+              if (resolved) await new Promise(r => setTimeout(r, 2000));
+
+              // Pick best URL: prefer master/playlist over sub-variants
+              if (allM3u8Urls.length > 0) {
+                const best = allM3u8Urls.find(u => u.includes('master.m3u8') || u.includes('playlist.m3u8') || u.includes('/720p/') || u.includes('/1080p/'));
+                if (best) m3u8Url = best;
+                else m3u8Url = allM3u8Urls[0];
               }
 
               if (m3u8Url) {
                 const altCdn = new URL(m3u8Url).hostname;
                 if (!RATE_LIMITED_CDNS.includes(altCdn)) {
-                  console.log(`[Stream Resolver] Server ${server.text} uses non-rate-limited CDN: ${altCdn}`);
+                  console.log(`[Stream Resolver] Server ${server.text} uses non-rate-limited CDN: ${altCdn} (picked from ${allM3u8Urls.length} URLs)`);
                   break;
                 }
                 console.log(`[Stream Resolver] Server ${server.text} also uses rate-limited CDN: ${altCdn}, trying next...`);
