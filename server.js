@@ -2630,7 +2630,8 @@ app.get('/api/hls-stream', async (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', '*');
 
   const isTiktok = url.includes('tiktokcdn.com') || url.includes('tos-alisg-avt-');
-  const isTsSegment = url.includes('.ts') || url.includes('seg.html') || url.includes('/seg/') || url.includes('enproxy') || isTiktok;
+  const is1x2Content = url.includes('1x2.space/content/');
+  const isTsSegment = url.includes('.ts') || url.includes('seg.html') || url.includes('/seg/') || url.includes('enproxy') || isTiktok || is1x2Content;
   const isSegment = isTsSegment || url.includes('.aac') || url.includes('.mp4') || url.includes('.m4s') || url.includes('.woff') || url.includes('.woff2');
 
   // Stream binary video/audio segments directly to client instead of redirecting.
@@ -2686,6 +2687,9 @@ app.get('/api/hls-stream', async (req, res) => {
       if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
         headers['Referer'] = 'https://flixtor.to/';
         headers['Origin'] = 'https://flixtor.to';
+      } else if (url.includes('1x2.space')) {
+        headers['Referer'] = 'https://play.xpass.top/';
+        headers['Origin'] = 'https://play.xpass.top';
       }
 
       if (referer) {
