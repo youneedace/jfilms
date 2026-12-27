@@ -3495,14 +3495,17 @@ app.get('/api/resolve-stream', async (req, res) => {
     const PREFERRED_CDNS = ['tok.1x2.space', 'tik.1x2.space', 'mol.1x2.space'];
 
     // Short-lived page load, resolved promise resolves as soon as we intercept the HLS request
-    page.goto(cleanUrl, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+    page.goto(cleanUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(err => {
+      console.log(`[Stream Resolver] Layer 2 page.goto error: ${err.message}`);
+    });
 
-    // Polling lookup for intercepted request
+    // Polling lookup for intercepted request (30s timeout for slow containers)
     let checkAttempts = 0;
-    while (checkAttempts < 120 && !resolved) {
+    while (checkAttempts < 300 && !resolved) {
       await new Promise(r => setTimeout(r, 100));
       checkAttempts++;
     }
+    console.log(`[Stream Resolver] Layer 2 poll completed after ${checkAttempts * 100}ms, resolved=${resolved}, url=${m3u8Url ? 'found' : 'none'}`);
 
     // If the default server uses a rate-limited CDN, try alternative servers
     if (m3u8Url) {
