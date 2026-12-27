@@ -493,24 +493,34 @@ async function ajaxFlixtorGetStream(tmdbId, type, season, episode, clientUA) {
 
 // Fetch a Flixtor URL using the stealth browser (bypasses Cloudflare)
 async function browserFlixtorFetch(url) {
-  // Use the persistent Flixtor page that already passed Cloudflare
-  const page = await ensureFlixtorPage();
-  const result = await page.evaluate(async (fetchUrl) => {
-    try {
-      const resp = await fetch(fetchUrl, {
-        headers: {
-          'X-Requested-With': 'XMLHttpRequest',
-          'Accept': 'application/json, text/javascript, */*; q=0.01',
-          'Referer': 'https://flixtor.to/',
-        },
-        credentials: 'include',
-      });
-      return resp.text();
-    } catch(e) {
-      return '';
-    }
-  }, url);
-  return result;
+  // Use a NEW page from the same browser (shares cookies/session)
+  // Navigate directly to the AJAX URL — this uses the browser's full cookie jar
+  const browser = await getBrowser();
+  if (!browser) return '';
+
+  // Make sure the persistent page has established the session first
+  await ensureFlixtorPage();
+
+  let page = null;
+  try {
+    page = await browser.newPage();
+    // Set headers to look like an AJAX request
+    await page.setExtraHTTPHeaders({
+      'X-Requested-With': 'XMLHttpRequest',
+      'Accept': 'application/json, text/javascript, */*; q=0.01',
+    });
+
+    const response = await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
+    const text = await response.text();
+    console.log(`[browserFlixtorFetch] Got ${text.length} chars from ${url.substring(0, 80)}...`);
+    if (text.length < 200) console.log(`[browserFlixtorFetch] Content: ${text.substring(0, 200)}`);
+    return text;
+  } catch(e) {
+    console.error(`[browserFlixtorFetch] Error: ${e.message}`);
+    return '';
+  } finally {
+    if (page) try { await page.close(); } catch(e) {}
+  }
 }
 
 function parsePsearchHtml(html) {
@@ -900,20 +910,27 @@ async function getFlixtorId(type, tmdbId, clientUA) {
         } catch (e) {}
       }
 
-      // Strategy 2: Try browser AJAX fetch
+      // Strategy 2: Try browser AJAX fetch (navigates to psearch URL directly)
       if (searchResults.length === 0) {
-        console.log(`[Flixtor Map] curl blocked by Cloudflare, trying Puppeteer browser...`);
+        console.log(`[Flixtor Map] curl blocked by Cloudflare, trying browser navigation to psearch...`);
         for (const query of [title, imdbId].filter(Boolean)) {
           if (searchResults.length > 0) break;
           try {
-            const searchHtml = await browserFlixtorFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(query)}`);
-            if (searchHtml && !searchHtml.includes('<!DOCTYPE') && !searchHtml.includes('cf-') && searchHtml.length >= 10) {
+            const fetchUrl = `${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(query)}`;
+            console.log(`[Flixtor Map] Browser fetching: ${fetchUrl}`);
+            const searchHtml = await browserFlixtorFetch(fetchUrl);
+            const isCloudflare = searchHtml && (searchHtml.includes('<!DOCTYPE') || searchHtml.includes('cf-'));
+            console.log(`[Flixtor Map] Browser result: ${searchHtml ? searchHtml.length : 0} chars, cloudflare=${isCloudflare}`);
+            if (searchHtml && !isCloudflare && searchHtml.length >= 10) {
               searchResults = parsePsearchHtml(searchHtml);
+              console.log(`[Flixtor Map] Parsed ${searchResults.length} results from browser AJAX for: ${query}`);
               if (searchResults.length > 0) {
-                console.log(`[Flixtor Map] Browser AJAX search worked for: ${query}`);
+                console.log(`[Flixtor Map] Browser AJAX search worked! First result: ${searchResults[0].title} (${searchResults[0].year})`);
               }
             }
-          } catch (e) {}
+          } catch (e) {
+            console.error(`[Flixtor Map] Browser AJAX error for ${query}: ${e.message}`);
+          }
         }
       }
 
