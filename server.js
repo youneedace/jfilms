@@ -494,30 +494,51 @@ async function browserFlixtorGetStream(title, type, season, episode) {
     await new Promise(r => setTimeout(r, 1500));
     console.log(`[Flixtor Browser] Homepage: "${await page.title()}"`);
 
-    // Step 2: Now set VIP cookies and reload
+    // Step 2: Clear Puppeteer's cookies, set ALL user cookies, reload
     const cookie = getFlixtorCookie();
-    const vipCookies = cookie.split('; ').map(pair => {
+    const userCookies = cookie.split('; ').map(pair => {
       const [name, ...rest] = pair.split('=');
       return { name: name.trim(), value: rest.join('='), domain: '.flixtor.to', path: '/' };
-    }).filter(c => c.name && c.value && (c.name === 'vipLogin' || c.name === '_clrnc' || c.name === 'hqs_theme'));
+    }).filter(c => c.name && c.value);
 
-    if (vipCookies.length > 0) {
-      console.log(`[Flixtor Browser] Setting VIP cookies: ${vipCookies.map(c => c.name).join(', ')}`);
-      await page.setCookie(...vipCookies);
+    const existing = await page.cookies();
+    if (existing.length > 0) await page.deleteCookie(...existing);
+    if (userCookies.length > 0) {
+      console.log(`[Flixtor Browser] Setting user cookies: ${userCookies.map(c => c.name).join(', ')}`);
+      await page.setCookie(...userCookies);
     }
 
-    // Reload with VIP cookies
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.waitForFunction(() => !document.title.includes('Just a moment'), { timeout: 15000 }).catch(() => {});
     await new Promise(r => setTimeout(r, 1500));
 
-    // Check if we're past the "servers full" gate
-    const pageText = await page.evaluate(() => document.body.innerText.substring(0, 300));
-    const isServersFull = pageText.includes('servers are full');
-    console.log(`[Flixtor Browser] After VIP reload - servers full: ${isServersFull}`);
+    let pageText = await page.evaluate(() => document.body.innerText.substring(0, 500));
+    let isServersFull = pageText.includes('servers are full');
+    console.log(`[Flixtor Browser] After cookie reload - servers full: ${isServersFull}`);
+
     if (isServersFull) {
-      // Log all cookies for debugging
-      const allCookies = await page.cookies();
-      console.log(`[Flixtor Browser] Cookies: ${allCookies.map(c => `${c.name}=${c.value.substring(0,10)}...`).join(', ')}`);
+      // Try clicking VIP Menu link
+      const vipHref = await page.evaluate(() => {
+        const links = [...document.querySelectorAll('a')];
+        const vip = links.find(a => a.textContent.trim().includes('VIP'));
+        return vip ? vip.href : null;
+      });
+      if (vipHref) {
+        console.log(`[Flixtor Browser] Navigating to VIP: ${vipHref}`);
+        await page.goto(vipHref, { waitUntil: 'domcontentloaded', timeout: 15000 });
+        await new Promise(r => setTimeout(r, 2000));
+        // Go back to home
+        await page.goto('https://flixtor.to/home', { waitUntil: 'domcontentloaded', timeout: 15000 });
+        await new Promise(r => setTimeout(r, 1500));
+        pageText = await page.evaluate(() => document.body.innerText.substring(0, 500));
+        isServersFull = pageText.includes('servers are full');
+        console.log(`[Flixtor Browser] After VIP nav - servers full: ${isServersFull}`);
+      }
+
+      if (isServersFull) {
+        const dbgCookies = await page.cookies();
+        console.log(`[Flixtor Browser] Cookies: ${dbgCookies.map(c => `${c.name}=${c.value.substring(0,15)}...`).join(', ')}`);
+      }
     }
 
     // Type into search box
