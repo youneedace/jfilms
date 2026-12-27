@@ -2342,6 +2342,7 @@ process.on('SIGTERM', async () => {
 });
 
 const streamCache = new Map();
+const cdnCookies = new Map(); // Store cookies per CDN domain for segment fetching
 const subtitlesCache = new Map();
 const activeCompileJobs = new Map();
 
@@ -2688,8 +2689,17 @@ app.get('/api/hls-stream', async (req, res) => {
         headers['Referer'] = 'https://flixtor.to/';
         headers['Origin'] = 'https://flixtor.to';
       } else if (url.includes('1x2.space')) {
-        headers['Referer'] = 'https://tok.1x2.space/';
-        headers['Origin'] = 'https://tok.1x2.space';
+        headers['Referer'] = 'https://play.xpass.top/';
+        headers['Origin'] = 'https://play.xpass.top';
+        // Add stored CDN cookies
+        try {
+          const cdnDomain = new URL(url).hostname;
+          const stored = cdnCookies.get(cdnDomain);
+          if (stored && stored.cookies) {
+            headers['Cookie'] = stored.cookies;
+            console.log(`[HLS Proxy] Using stored cookies for ${cdnDomain}`);
+          }
+        } catch {}
       }
 
       if (referer) {
@@ -2783,9 +2793,17 @@ app.get('/api/hls-stream', async (req, res) => {
     if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
       headers['Referer'] = 'https://flixtor.to/';
       headers['Origin'] = 'https://flixtor.to';
+    } else if (url.includes('1x2.space')) {
+      try {
+        const cdnDomain = new URL(url).hostname;
+        const stored = cdnCookies.get(cdnDomain);
+        if (stored && stored.cookies) {
+          headers['Cookie'] = stored.cookies;
+        }
+      } catch {}
     }
 
-    const response = await fetch(url, { 
+    const response = await fetch(url, {
       headers,
       signal: controller.signal,
       timeout: 10000,
@@ -2835,6 +2853,12 @@ app.get('/api/hls-stream', async (req, res) => {
         segmentUrls.push(absoluteUrl);
         if (referer) {
           saveSegmentReferer(absoluteUrl, referer);
+        }
+
+        // 1x2.space content segments: serve directly from CDN
+        // (the CDN blocks server-side proxy requests with 403)
+        if (is1x2Content) {
+          return absoluteUrl;
         }
 
         const encodedUrl = Buffer.from(absoluteUrl).toString('base64');
@@ -3198,7 +3222,27 @@ app.get('/api/resolve-stream', async (req, res) => {
       }
 
       if (isStreamWorking) {
+        // Capture cookies from the Puppeteer browser session for segment fetching
+        let streamCookies = '';
+        try {
+          const cookies = await page.cookies();
+          streamCookies = cookies.map(c => `${c.name}=${c.value}`).join('; ');
+          if (streamCookies) {
+            console.log(`[Stream Resolver] Captured ${cookies.length} cookies from browser session`);
+          }
+        } catch (cookieErr) {
+          console.log('[Stream Resolver] Could not capture cookies:', cookieErr.message);
+        }
+
         console.log(`[Stream Resolver] Successfully resolved stream: ${m3u8Url}`);
+        // Store cookies for the CDN domain
+        if (streamCookies) {
+          try {
+            const cdnDomain = new URL(m3u8Url).hostname;
+            cdnCookies.set(cdnDomain, { cookies: streamCookies, timestamp: Date.now() });
+            console.log(`[Stream Resolver] Stored cookies for ${cdnDomain}`);
+          } catch {}
+        }
         streamCache.set(cleanUrl, { m3u8Url, timestamp: Date.now() });
         updateResolutionStatus(id, true, m3u8Url);
         if (type === 'tv') {
