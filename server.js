@@ -2463,8 +2463,9 @@ const cdnRateLimiter = {
   queue: [],
   active: 0,
   maxConcurrent: 1,
-  minDelay: 1200,
+  minDelay: 2000,
   lastRequestTime: 0,
+  consecutiveFails: 0,
 
   async acquire() {
     return new Promise(resolve => {
@@ -2507,10 +2508,16 @@ async function fetchWithCdnThrottle(url, options, maxRetries = 3) {
       if (needs4paThrottle) cdnRateLimiter.release();
 
       if (response.status === 403 && needs4paThrottle && attempt < maxRetries - 1) {
-        const backoff = (attempt + 1) * 2000;
-        console.log(`[CDN Throttle] 403 from 4pa.top, retry ${attempt + 1}/${maxRetries} after ${backoff}ms`);
+        cdnRateLimiter.consecutiveFails++;
+        cdnRateLimiter.minDelay = Math.min(5000, 2000 + cdnRateLimiter.consecutiveFails * 1000);
+        const backoff = (attempt + 1) * 3000;
+        console.log(`[CDN Throttle] 403 from 4pa.top, retry ${attempt + 1}/${maxRetries} after ${backoff}ms (delay now ${cdnRateLimiter.minDelay}ms)`);
         await new Promise(r => setTimeout(r, backoff));
         continue;
+      }
+      if (needs4paThrottle && response.ok) {
+        if (cdnRateLimiter.consecutiveFails > 0) cdnRateLimiter.consecutiveFails = Math.max(0, cdnRateLimiter.consecutiveFails - 1);
+        if (cdnRateLimiter.minDelay > 2000) cdnRateLimiter.minDelay = Math.max(2000, cdnRateLimiter.minDelay - 500);
       }
       return response;
     } catch (err) {
