@@ -586,16 +586,12 @@ function Watch({ type }) {
     }
   };
 
-  useEffect(() => { 
+  useEffect(() => {
     if (!infoLoaded) return;
-    if (!isReleased) {
-      setLoading(false);
-      return;
-    }
     setRetryTime(0);
-    fetchSource(season, episode); 
-    return () => { if (abortControllerRef.current) abortControllerRef.current.abort(); } 
-  }, [id, type, season, episode, authLoading, infoLoaded, isReleased]);
+    fetchSource(season, episode);
+    return () => { if (abortControllerRef.current) abortControllerRef.current.abort(); }
+  }, [id, type, season, episode, authLoading, infoLoaded]);
 
   useEffect(() => {
     if (type === 'tv' && expandedSeason) {
@@ -2047,7 +2043,7 @@ function Watch({ type }) {
                     : 'relative z-10 aspect-video w-full bg-black rounded-2xl lg:rounded-[2rem] overflow-hidden shadow-2xl border border-white/5'
                 }`}
               >
-                {!isReleased && (
+                {!isReleased && !loading && !resolvedSource && !isEmbed && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0a0a0a] z-30 text-center px-6">
                     <Calendar className="text-white mb-4" size={64} />
                     <h2 className="text-3xl font-black text-white uppercase tracking-tighter mb-2">
