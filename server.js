@@ -3262,11 +3262,28 @@ app.get('/api/resolve-stream', async (req, res) => {
 
     page.on('request', interceptedRequest => {
       checkRequest(interceptedRequest.url());
+      // Log CDN segment request headers for debugging
+      const rUrl = interceptedRequest.url();
+      if (rUrl.includes('1x2.space/content/')) {
+        const h = interceptedRequest.headers();
+        console.log(`[Stream Resolver] CDN segment REQUEST: ${rUrl.substring(0, 60)}`);
+        console.log(`[Stream Resolver] CDN req headers: origin=${h['origin']||'NONE'} referer=${h['referer']||'NONE'} sec-fetch-mode=${h['sec-fetch-mode']||'NONE'}`);
+      }
       interceptedRequest.continue();
     });
 
-    page.on('response', response => {
+    page.on('response', async response => {
       checkRequest(response.url());
+      // Capture CDN segment response headers for debugging
+      const rUrl = response.url();
+      if (rUrl.includes('1x2.space/content/')) {
+        try {
+          const headers = response.headers();
+          console.log(`[Stream Resolver] CDN segment response: ${response.status()} ${rUrl.substring(0, 60)}`);
+          console.log(`[Stream Resolver] CDN CORS: ${headers['access-control-allow-origin'] || 'NONE'}`);
+          console.log(`[Stream Resolver] CDN Content-Type: ${headers['content-type'] || 'NONE'}`);
+        } catch {}
+      }
     });
 
     // Short-lived page load, resolved promise resolves as soon as we intercept the HLS request
