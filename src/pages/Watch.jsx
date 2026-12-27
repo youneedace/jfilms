@@ -452,53 +452,7 @@ function Watch({ type }) {
     
     const token = getToken();
 
-    // Check if content is older than 6 months (for movies) or episode is older than 3 months (for TV shows)
-    let isOldContent = false;
-    let customVipMessage = 'Content older than 6 months requires VIP access to support server costs.';
-
-    if (type === 'tv') {
-      const episodesList = seasonEpisodesMap[s] || [];
-      const epData = episodesList.find(ep => ep.episode_number === parseInt(e));
-      const airDateStr = epData ? epData.air_date : null;
-      if (airDateStr) {
-        const airDate = new Date(airDateStr);
-        const threeMonthsAgo = new Date();
-        threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
-        isOldContent = airDate < threeMonthsAgo;
-      } else {
-        // Fallback: if episode air date is not in map yet, use the show's overall release date with 3 months check
-        if (info.releaseDate) {
-          const releaseDate = new Date(info.releaseDate);
-          const threeMonthsAgo = new Date();
-          threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
-          isOldContent = releaseDate < threeMonthsAgo;
-        }
-      }
-      customVipMessage = 'Episodes older than 3 months require VIP access to support server costs.';
-    } else {
-      // Movie
-      if (info.releaseDate) {
-        const releaseDate = new Date(info.releaseDate);
-        const sixMonthsAgo = new Date();
-        sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-        isOldContent = releaseDate < sixMonthsAgo;
-      } else if (info.year) {
-        const releaseYear = parseInt(info.year);
-        const currentYear = new Date().getFullYear();
-        isOldContent = (currentYear - releaseYear > 1) || 
-                       (currentYear - releaseYear === 1 && new Date().getMonth() > 5);
-      }
-    }
-
-    if (isOldContent) {
-      if (!isVip()) {
-        setVipOnly(true);
-        setVipErrorMessage(customVipMessage);
-        setRequiresLogin(!user);
-        setLoading(false);
-        return;
-      }
-    }
+    // VIP age checks are handled server-side (bypassed when Stripe is not configured)
 
     try {
       console.log(`[Watch] Fetching source for TMDB ID ${id} S${s}E${e}...`);
