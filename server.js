@@ -2327,6 +2327,41 @@ async function getBrowser() {
   return browserInstance;
 }
 
+// Fetch a URL using Puppeteer's real browser (bypasses TLS fingerprinting/CDN blocks)
+async function browserFetch(url, timeout = 15000) {
+  const browser = await getBrowser();
+  if (!browser) throw new Error('Browser not available');
+
+  const page = await browser.newPage();
+  try {
+    await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+
+    // Use page.evaluate to fetch within the browser context
+    const result = await page.evaluate(async (fetchUrl) => {
+      try {
+        const resp = await fetch(fetchUrl);
+        if (!resp.ok) {
+          return { ok: false, status: resp.status, statusText: resp.statusText };
+        }
+        const arrayBuffer = await resp.arrayBuffer();
+        // Convert to base64 to pass back to Node
+        const bytes = new Uint8Array(arrayBuffer);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        return { ok: true, status: 200, data: btoa(binary), length: bytes.length };
+      } catch (e) {
+        return { ok: false, error: e.message };
+      }
+    }, url);
+
+    return result;
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 // Clean shutdown hooks
 process.on('SIGINT', async () => {
   if (browserInstance) {
@@ -2706,12 +2741,55 @@ app.get('/api/hls-stream', async (req, res) => {
         saveSegmentReferer(url, referer);
       }
 
-      const segmentResponse = await fetch(url, { 
-        headers, 
-        agent: getAgent(url), 
+      let segmentResponse = await fetch(url, {
+        headers,
+        agent: getAgent(url),
         timeout: 10000,
         signal: controller.signal
       });
+
+      // If CDN blocks Node.js fetch (403), use Puppeteer's real browser to fetch
+      if (!segmentResponse.ok && url.includes('1x2.space')) {
+        console.log(`[HLS Proxy] Node fetch got ${segmentResponse.status}, trying Puppeteer browser fetch...`);
+        try {
+          const browserResult = await browserFetch(url, 15000);
+          if (browserResult.ok && browserResult.data) {
+            const buffer = Buffer.from(browserResult.data, 'base64');
+            console.log(`[HLS Proxy] Puppeteer browser fetch succeeded: ${buffer.length} bytes`);
+
+            // Skip PNG header check and serve
+            let finalBuffer = buffer;
+            const hasPngHeader = buffer.length > 120 &&
+                buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+            if (hasPngHeader) {
+              finalBuffer = buffer.slice(120);
+            }
+
+            const contentType = ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'm4s' ? 'video/iso.segment' : 'video/mp4';
+            res.setHeader('Content-Type', contentType);
+            res.setHeader('Content-Length', finalBuffer.length);
+            res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+            res.send(finalBuffer);
+
+            // Cache it
+            const uniqueId = crypto.randomBytes(4).toString('hex');
+            const tempFilePath = `${cacheFilePath}.${uniqueId}.tmp`;
+            fs.writeFile(tempFilePath, finalBuffer, (writeErr) => {
+              if (!writeErr && !fs.existsSync(cacheFilePath)) {
+                fs.rename(tempFilePath, cacheFilePath, () => {});
+              } else {
+                try { fs.unlinkSync(tempFilePath); } catch {}
+              }
+            });
+            return;
+          } else {
+            console.error(`[HLS Proxy] Puppeteer browser fetch also failed:`, browserResult.error || browserResult.status);
+          }
+        } catch (browserErr) {
+          console.error(`[HLS Proxy] Puppeteer browser fetch error:`, browserErr.message);
+        }
+      }
+
       if (!segmentResponse.ok) {
         const errBody = await segmentResponse.text().catch(() => '');
         console.error(`[HLS Proxy] Segment fetch FAILED: ${segmentResponse.status} ${segmentResponse.statusText} for ${url.substring(0, 80)} | Body: ${errBody.substring(0, 100)}`);
@@ -2853,12 +2931,6 @@ app.get('/api/hls-stream', async (req, res) => {
         segmentUrls.push(absoluteUrl);
         if (referer) {
           saveSegmentReferer(absoluteUrl, referer);
-        }
-
-        // 1x2.space content segments: serve directly from CDN
-        // (the CDN blocks server-side proxy requests with 403)
-        if (is1x2Content) {
-          return absoluteUrl;
         }
 
         const encodedUrl = Buffer.from(absoluteUrl).toString('base64');
