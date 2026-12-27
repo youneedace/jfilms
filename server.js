@@ -2825,17 +2825,22 @@ app.get('/api/hls-stream', async (req, res) => {
 
       const absoluteUrl = new URL(trimmed, parentUrl).toString();
       const isTiktokUrl = absoluteUrl.includes('tiktokcdn.com') || absoluteUrl.includes('tos-alisg-avt-');
-      const isTsSegmentUrl = absoluteUrl.includes('.ts') || absoluteUrl.includes('seg.html') || absoluteUrl.includes('/seg/') || absoluteUrl.includes('enproxy') || isTiktokUrl;
+      const is1x2Content = absoluteUrl.includes('1x2.space/content/');
+      const isTsSegmentUrl = absoluteUrl.includes('.ts') || absoluteUrl.includes('seg.html') || absoluteUrl.includes('/seg/') || absoluteUrl.includes('enproxy') || isTiktokUrl || is1x2Content;
       const isSegmentUrl = isTsSegmentUrl || absoluteUrl.includes('.aac') || absoluteUrl.includes('.mp4') || absoluteUrl.includes('.m4s') || absoluteUrl.includes('.woff') || absoluteUrl.includes('.woff2');
+
+      // 1x2.space content segments: serve directly from CDN (the CDN blocks server-side proxy)
+      if (is1x2Content) {
+        segmentUrls.push(absoluteUrl);
+        return absoluteUrl;
+      }
 
       if (isSegmentUrl) {
         segmentUrls.push(absoluteUrl);
         if (referer) {
           saveSegmentReferer(absoluteUrl, referer);
         }
-        
-        // TikTok CDN segments must be proxied to bypass Brave browser/privacy extension blocking,
-        // and to guarantee correct Content-Type (video/mp2t) and server prefetching.
+
         const encodedUrl = Buffer.from(absoluteUrl).toString('base64');
         return `/api/hls-stream?url=${encodeURIComponent(encodedUrl)}` + (referer ? `&referer=${encodeURIComponent(referer)}` : '');
       } else {
@@ -3380,13 +3385,11 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
         : `https://play.xpass.top/e/movie/${id}`;
 
       console.log(`[Source] Resolving stream via internal resolve-stream for ${type} ${id}`);
-      const protocol = req.protocol || 'http';
-      const host = req.get('host');
-      const resolveUrl = `${protocol}://${host}/api/resolve-stream?url=${encodeURIComponent(xpassUrl)}`;
+      const resolveUrl = `http://127.0.0.1:${process.env.PORT || 3002}/api/resolve-stream?url=${encodeURIComponent(xpassUrl)}`;
       const streamRes = await fetch(resolveUrl, {
         headers: {
-          'Referer': `${protocol}://${host}/`,
-          'Origin': `${protocol}://${host}`
+          'Referer': 'https://jfilms1.onrender.com/',
+          'Origin': 'https://jfilms1.onrender.com'
         },
         timeout: 120000
       });
@@ -5530,30 +5533,3 @@ httpServer.listen(PORT, () => {
   }
 });
 
-// TEMPORARY DEBUG: test CDN fetch with different headers
-app.get('/api/debug-segment', async (req, res) => {
-  const { url: segUrl, ref, noref } = req.query;
-  if (!segUrl) return res.json({ error: 'need url' });
-  
-  const headers = {
-    'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-  };
-  if (!noref) {
-    headers['Referer'] = ref || 'https://play.xpass.top/';
-  }
-  if (req.query.origin) {
-    headers['Origin'] = req.query.origin;
-  }
-  
-  try {
-    const response = await fetch(segUrl, { headers, agent: getAgent(segUrl), timeout: 10000 });
-    res.json({ 
-      status: response.status, 
-      statusText: response.statusText,
-      headers: Object.fromEntries(response.headers.entries()),
-      bodyPreview: response.status !== 200 ? await response.text().then(t => t.substring(0, 200)) : `OK - ${response.headers.get('content-length')} bytes`
-    });
-  } catch (e) {
-    res.json({ error: e.message });
-  }
-});
