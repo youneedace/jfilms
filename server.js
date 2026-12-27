@@ -6,22 +6,24 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 let puppeteer;
+let puppeteerStealth = null;
+try {
+  puppeteer = (await import('puppeteer')).default;
+} catch (e) {
+  try {
+    puppeteer = (await import('puppeteer-core')).default;
+  } catch (e2) {
+    console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
+  }
+}
 try {
   const pExtra = (await import('puppeteer-extra')).default;
   const StealthPlugin = (await import('puppeteer-extra-plugin-stealth')).default;
   pExtra.use(StealthPlugin());
-  puppeteer = pExtra;
-  console.log('[Puppeteer] Using puppeteer-extra with stealth plugin');
+  puppeteerStealth = pExtra;
+  console.log('[Puppeteer] Stealth plugin loaded for Flixtor cookie refresh');
 } catch (e) {
-  try {
-    puppeteer = (await import('puppeteer')).default;
-  } catch (e2) {
-    try {
-      puppeteer = (await import('puppeteer-core')).default;
-    } catch (e3) {
-      console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
-    }
-  }
+  console.log('[Puppeteer] Stealth plugin not available, using standard puppeteer');
 }
 import fetch from 'node-fetch';
 import crypto from 'crypto';
@@ -379,7 +381,8 @@ function getFlixtorCookie() {
 async function refreshFlixtorCookies() {
   if (cookieRefreshInProgress) return false;
   if (Date.now() - lastCookieRefresh < 10 * 60 * 1000) return false;
-  if (!puppeteer) return false;
+  const launcher = puppeteerStealth || puppeteer;
+  if (!launcher) return false;
 
   cookieRefreshInProgress = true;
   lastCookieRefresh = Date.now();
@@ -387,8 +390,9 @@ async function refreshFlixtorCookies() {
 
   try {
     console.log('[Flixtor Cookies] Launching stealth browser to get cookies from server IP...');
-    browser = await puppeteer.launch({
+    browser = await launcher.launch({
       headless: 'new',
+      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
              '--disable-blink-features=AutomationControlled']
     });
