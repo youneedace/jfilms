@@ -493,25 +493,24 @@ async function ajaxFlixtorGetStream(tmdbId, type, season, episode, clientUA) {
 
 // Fetch a Flixtor URL using the stealth browser (bypasses Cloudflare)
 async function browserFlixtorFetch(url) {
-  const browser = await getBrowser();
-  if (!browser) throw new Error('No browser available');
-  const page = await browser.newPage();
-  try {
-    await page.goto('https://flixtor.to/', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
-    const result = await page.evaluate(async (fetchUrl) => {
+  // Use the persistent Flixtor page that already passed Cloudflare
+  const page = await ensureFlixtorPage();
+  const result = await page.evaluate(async (fetchUrl) => {
+    try {
       const resp = await fetch(fetchUrl, {
         headers: {
           'X-Requested-With': 'XMLHttpRequest',
           'Accept': 'application/json, text/javascript, */*; q=0.01',
+          'Referer': 'https://flixtor.to/',
         },
         credentials: 'include',
       });
       return resp.text();
-    }, url);
-    return result;
-  } finally {
-    await page.close().catch(() => {});
-  }
+    } catch(e) {
+      return '';
+    }
+  }, url);
+  return result;
 }
 
 function parsePsearchHtml(html) {
