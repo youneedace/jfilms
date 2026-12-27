@@ -3869,39 +3869,28 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
 
     const servers = [];
 
-    // Get stream directly from Flixtor via browser
-    try {
-      const tmdbType = type === 'tv' ? 'tv' : 'movie';
-      const tmdbInfo = await fetchTMDB(`/${tmdbType}/${id}`).catch(() => null);
-      const title = tmdbInfo ? (tmdbInfo.title || tmdbInfo.name) : null;
+    // Build embed URLs from providers that accept TMDB IDs directly
+    // No scraping or Cloudflare bypass needed — these are iframe embeds
+    const tmdbId = id;
+    console.log(`[Source] Building embed URLs for TMDB ${tmdbId} (${type}) S${season}E${episode}`);
 
-      if (title) {
-        console.log(`[Source] Getting Flixtor stream via browser for: ${title} (${type} ${id})`);
-        const result = await browserFlixtorGetStream(title, type, season, episode);
-        if (result && result.file) {
-          console.log(`[Source] Flixtor stream resolved: ${result.file.substring(0, 80)}...`);
-          servers.push({
-            name: 'JFilms Premium',
-            url: result.file,
-            embed: false
-          });
-        } else {
-          console.log(`[Source] Flixtor browser could not get stream`);
-        }
-      } else {
-        console.log(`[Source] Could not get title from TMDB for ${id}`);
-      }
-    } catch (flixtorErr) {
-      console.error(`[Source] Flixtor browser stream failed:`, flixtorErr.message);
+    if (type === 'tv') {
+      servers.push(
+        { name: 'Server 1', url: `https://vidfast.pro/tv/${tmdbId}/${season}/${episode}`, embed: true },
+        { name: 'Server 2', url: `https://vidcore.net/tv/${tmdbId}/${season}/${episode}?autoPlay=true`, embed: true },
+        { name: 'Server 3', url: `https://vidsrc.cc/v2/embed/tv/${tmdbId}/${season}/${episode}`, embed: true },
+        { name: 'Server 4', url: `https://embed.su/embed/tv/${tmdbId}/${season}/${episode}`, embed: true }
+      );
+    } else {
+      servers.push(
+        { name: 'Server 1', url: `https://vidfast.pro/movie/${tmdbId}`, embed: true },
+        { name: 'Server 2', url: `https://vidcore.net/movie/${tmdbId}?autoPlay=true`, embed: true },
+        { name: 'Server 3', url: `https://vidsrc.cc/v2/embed/movie/${tmdbId}`, embed: true },
+        { name: 'Server 4', url: `https://embed.su/embed/movie/${tmdbId}`, embed: true }
+      );
     }
 
-    // No fallback — Flixtor is the only source
-    if (servers.length === 0) {
-      return res.json({
-        success: false,
-        error: 'Stream currently unavailable. Please try again in a moment.'
-      });
-    }
+    console.log(`[Source] ${servers.length} embed servers ready`);
     
     // Check if local downloaded file exists
     const localDir = type === 'tv'

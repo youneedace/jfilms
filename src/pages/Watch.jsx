@@ -1250,6 +1250,14 @@ function Watch({ type }) {
       return;
     }
 
+    // If this is an embed source (iframe), skip stream resolution entirely
+    if (isEmbed) {
+      setResolvedSource(null);
+      setIsResolving(false);
+      setResolvingError(null);
+      return;
+    }
+
     if (!isEmbedUrl) {
       const shouldProxy = source && (source.includes('.m3u8') || source.includes('.txt') || source.includes('master') || source.includes('playlist')) && !source.startsWith('/uploads');
       setResolvedSource(shouldProxy ? _d("2btl0lot1vuvhbqBvvo>") + encodeURIComponent(btoa(source)) : source);
@@ -2118,7 +2126,21 @@ function Watch({ type }) {
                     className={`relative w-full h-full group bg-black select-none overflow-hidden rounded-2xl ${isPlaying ? 'video-container-playing' : ''} video-container-active`}
                     onClick={handlePlayerClick}
                   >
-                    {resolvedSource ? (
+                    {isEmbed && source ? (
+                      <>
+                        {/* Embed iframe player */}
+                        <iframe
+                          key={`embed-${id}-${season}-${episode}-${loopKey}`}
+                          src={source}
+                          className="w-full h-full border-0"
+                          allowFullScreen
+                          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                          referrerPolicy="origin"
+                          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
+                          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }}
+                        />
+                      </>
+                    ) : resolvedSource ? (
                       <>
                         {/* Dynamic Ambient Glow Backlight */}
                         <div ref={ambientGlowRef} className="player-glow-backdrop" />
