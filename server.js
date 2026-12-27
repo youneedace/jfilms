@@ -2476,7 +2476,8 @@ function addPlaylistSegments(playlistUrl, segmentUrls) {
 
 function getCachePath(segmentUrl) {
   const isTiktok = segmentUrl.includes('tiktokcdn.com') || segmentUrl.includes('tos-alisg-avt-');
-  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok;
+  const is4pa = segmentUrl.includes('4pa.top/');
+  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok || is4pa;
   const segmentHash = crypto.createHash('md5').update(segmentUrl).digest('hex');
   const ext = isTsSegment ? 'ts' : segmentUrl.includes('.aac') ? 'aac' : segmentUrl.includes('.m4s') ? 'm4s' : 'mp4';
   return path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
@@ -2526,7 +2527,8 @@ function saveSegmentReferer(segUrl, ref) {
 
 async function prefetchSegment(segmentUrl, controller) {
   const isTiktok = segmentUrl.includes('tiktokcdn.com') || segmentUrl.includes('tos-alisg-avt-');
-  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok;
+  const is4pa = segmentUrl.includes('4pa.top/');
+  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok || is4pa;
   const segmentHash = crypto.createHash('md5').update(segmentUrl).digest('hex');
   const ext = isTsSegment ? 'ts' : segmentUrl.includes('.aac') ? 'aac' : segmentUrl.includes('.m4s') ? 'm4s' : 'mp4';
   const cacheFilePath = path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
@@ -2558,11 +2560,14 @@ async function prefetchSegment(segmentUrl, controller) {
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
       'Referer': refererVal
     };
+    if (segmentUrl.includes('1x2.space') || segmentUrl.includes('4pa.top')) {
+      headers['Origin'] = 'https://play.xpass.top';
+    }
 
-    const response = await fetch(segmentUrl, { 
-      headers, 
-      agent: getAgent(segmentUrl), 
-      timeout: 10000,
+    const response = await fetch(segmentUrl, {
+      headers,
+      agent: getAgent(segmentUrl),
+      timeout: (segmentUrl.includes('1x2.space') || segmentUrl.includes('4pa.top')) ? 15000 : 10000,
       signal: controller.signal
     });
     if (response.ok) {
@@ -2691,7 +2696,8 @@ app.get('/api/hls-stream', async (req, res) => {
 
   const isTiktok = url.includes('tiktokcdn.com') || url.includes('tos-alisg-avt-');
   const is1x2Content = url.includes('1x2.space/content/');
-  const isTsSegment = url.includes('.ts') || url.includes('seg.html') || url.includes('/seg/') || url.includes('enproxy') || isTiktok || is1x2Content;
+  const is4paContent = url.includes('4pa.top/');
+  const isTsSegment = url.includes('.ts') || url.includes('seg.html') || url.includes('/seg/') || url.includes('enproxy') || isTiktok || is1x2Content || is4paContent;
   const isSegment = isTsSegment || url.includes('.aac') || url.includes('.mp4') || url.includes('.m4s') || url.includes('.woff') || url.includes('.woff2');
 
   // Stream binary video/audio segments directly to client instead of redirecting.
@@ -2747,7 +2753,7 @@ app.get('/api/hls-stream', async (req, res) => {
       if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
         headers['Referer'] = 'https://flixtor.to/';
         headers['Origin'] = 'https://flixtor.to';
-      } else if (url.includes('1x2.space')) {
+      } else if (url.includes('1x2.space') || url.includes('4pa.top')) {
         headers['Referer'] = 'https://play.xpass.top/';
         headers['Origin'] = 'https://play.xpass.top';
         // Add stored CDN cookies
@@ -2768,12 +2774,12 @@ app.get('/api/hls-stream', async (req, res) => {
       let segmentResponse = await fetch(url, {
         headers,
         agent: getAgent(url),
-        timeout: url.includes('1x2.space') ? 3000 : 10000,
+        timeout: (url.includes('1x2.space') || url.includes('4pa.top')) ? 15000 : 10000,
         signal: controller.signal
       });
 
       // If CDN blocks Node.js fetch (403), use Puppeteer's real browser to fetch
-      if (!segmentResponse.ok && url.includes('1x2.space')) {
+      if (!segmentResponse.ok && (url.includes('1x2.space') || url.includes('4pa.top'))) {
         console.log(`[HLS Proxy] Node fetch got ${segmentResponse.status}, trying Puppeteer browser fetch...`);
         try {
           const browserResult = await browserFetchQueued(url);
@@ -2913,7 +2919,8 @@ app.get('/api/hls-stream', async (req, res) => {
     if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
       headers['Referer'] = 'https://flixtor.to/';
       headers['Origin'] = 'https://flixtor.to';
-    } else if (url.includes('1x2.space')) {
+    } else if (url.includes('1x2.space') || url.includes('4pa.top')) {
+      headers['Origin'] = 'https://play.xpass.top';
       try {
         const cdnDomain = new URL(url).hostname;
         const stored = cdnCookies.get(cdnDomain);
@@ -2966,7 +2973,8 @@ app.get('/api/hls-stream', async (req, res) => {
       const absoluteUrl = new URL(trimmed, parentUrl).toString();
       const isTiktokUrl = absoluteUrl.includes('tiktokcdn.com') || absoluteUrl.includes('tos-alisg-avt-');
       const is1x2Content = absoluteUrl.includes('1x2.space/content/');
-      const isTsSegmentUrl = absoluteUrl.includes('.ts') || absoluteUrl.includes('seg.html') || absoluteUrl.includes('/seg/') || absoluteUrl.includes('enproxy') || isTiktokUrl || is1x2Content;
+      const is4paContent = absoluteUrl.includes('4pa.top/');
+      const isTsSegmentUrl = absoluteUrl.includes('.ts') || absoluteUrl.includes('seg.html') || absoluteUrl.includes('/seg/') || absoluteUrl.includes('enproxy') || isTiktokUrl || is1x2Content || is4paContent;
       const isSegmentUrl = isTsSegmentUrl || absoluteUrl.includes('.aac') || absoluteUrl.includes('.mp4') || absoluteUrl.includes('.m4s') || absoluteUrl.includes('.woff') || absoluteUrl.includes('.woff2');
 
       if (isSegmentUrl) {
