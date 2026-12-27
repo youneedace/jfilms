@@ -2588,8 +2588,8 @@ app.get('/api/hls-stream', async (req, res) => {
   const ip = req.ip || '';
   
   const isLocalIp = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-  const isAllowedReferer = reqReferer.startsWith('http://localhost') || reqReferer.startsWith('http://127.0.0.1') || reqReferer.includes('jfilms.net') || reqReferer.includes('.onrender.com');
-  const isAllowedOrigin = reqOrigin.startsWith('http://localhost') || reqOrigin.startsWith('http://127.0.0.1') || reqOrigin.includes('jfilms.net') || reqOrigin.includes('.onrender.com');
+  const isAllowedReferer = reqReferer.startsWith('http://localhost') || reqReferer.startsWith('http://127.0.0.1') || reqReferer.includes('jfilms.net') || reqReferer.includes('.onrender.com') || reqReferer.includes('.railway.app');
+  const isAllowedOrigin = reqOrigin.startsWith('http://localhost') || reqOrigin.startsWith('http://127.0.0.1') || reqOrigin.includes('jfilms.net') || reqOrigin.includes('.onrender.com') || reqOrigin.includes('.railway.app');
 
   if (!isLocalIp && (reqReferer || reqOrigin)) {
     if ((reqReferer && !isAllowedReferer) || (reqOrigin && !isAllowedOrigin)) {
@@ -2884,8 +2884,8 @@ app.get('/api/resolve-stream', async (req, res) => {
   const ip = req.ip || '';
   
   const isLocalIp = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-  const isAllowedReferer = referer.startsWith('http://localhost') || referer.startsWith('http://127.0.0.1') || referer.includes('jfilms.net') || referer.includes('.onrender.com');
-  const isAllowedOrigin = origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1') || origin.includes('jfilms.net') || origin.includes('.onrender.com');
+  const isAllowedReferer = referer.startsWith('http://localhost') || referer.startsWith('http://127.0.0.1') || referer.includes('jfilms.net') || referer.includes('.onrender.com') || referer.includes('.railway.app');
+  const isAllowedOrigin = origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1') || origin.includes('jfilms.net') || origin.includes('.onrender.com') || origin.includes('.railway.app');
 
   if (referer || origin) {
     if ((referer && !isAllowedReferer) || (origin && !isAllowedOrigin)) {
@@ -3242,8 +3242,8 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
   const ip = req.ip || '';
   
   const isLocalIp = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-  const isAllowedReferer = referer.startsWith('http://localhost') || referer.startsWith('http://127.0.0.1') || referer.includes('jfilms.net') || referer.includes('.onrender.com');
-  const isAllowedOrigin = origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1') || origin.includes('jfilms.net') || origin.includes('.onrender.com');
+  const isAllowedReferer = referer.startsWith('http://localhost') || referer.startsWith('http://127.0.0.1') || referer.includes('jfilms.net') || referer.includes('.onrender.com') || referer.includes('.railway.app');
+  const isAllowedOrigin = origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1') || origin.includes('jfilms.net') || origin.includes('.onrender.com') || origin.includes('.railway.app');
 
   if (referer || origin) {
     if ((referer && !isAllowedReferer) || (origin && !isAllowedOrigin)) {
@@ -5451,8 +5451,8 @@ app.use(['/uploads/movies', '/uploads/tv'], (req, res, next) => {
   const referer = req.headers.referer || req.headers.referrer || '';
   const origin = req.headers.origin || '';
   
-  const isAllowedReferer = referer.startsWith('http://localhost') || referer.startsWith('http://127.0.0.1') || referer.includes('jfilms.net') || referer.includes('.onrender.com');
-  const isAllowedOrigin = origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1') || origin.includes('jfilms.net') || origin.includes('.onrender.com');
+  const isAllowedReferer = referer.startsWith('http://localhost') || referer.startsWith('http://127.0.0.1') || referer.includes('jfilms.net') || referer.includes('.onrender.com') || referer.includes('.railway.app');
+  const isAllowedOrigin = origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1') || origin.includes('jfilms.net') || origin.includes('.onrender.com') || origin.includes('.railway.app');
 
   if (referer && !isAllowedReferer) {
     return res.status(403).send('Forbidden: Hotlinking of video files is not allowed.');
