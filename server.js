@@ -3235,9 +3235,9 @@ app.get('/api/resolve-stream', async (req, res) => {
 });
 
 app.get('/api/source/:type/:id', authenticate, async (req, res) => {
-  // 1. Determine VIP status
-  let userIsVip = false;
-  if (req.user) {
+  // 1. Determine VIP status (bypass when Stripe is not configured)
+  let userIsVip = !stripe;
+  if (stripe && req.user) {
     try {
       const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
       userIsVip = !!(user && user.vip_expires_at && user.vip_expires_at > Math.floor(Date.now() / 1000));
@@ -3368,50 +3368,51 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       }
     }
 
-    const servers = [{ 
-      name: 'JFilms Premium', 
-      url: type === 'tv'
-        ? `https://vidgod.net/tv/${id}/${season}/${episode}`
-        : `https://vidgod.net/movie/${id}`,
-      embed: true
-    }];
-    
-    /*
+    // Resolve stream via XPass/Puppeteer to get direct m3u8 URL
+    const servers = [];
     try {
-      console.log(`[Source] Attempting Flixtor premium stream fetch for ${type} ${id}`);
-      const flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
-      if (flixtorId) {
-        const apiType = type === 'tv' ? 'e' : 'm';
-        const path = type === 'tv'
-          ? `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}/${season}/${episode}`
-          : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
-        const watchUrl = type === 'tv'
-          ? `${FLIXTOR}/watch/tv/${flixtorId}/season-${season}/episode-${episode}`
-          : `${FLIXTOR}/watch/movie/${flixtorId}/`;
+      const xpassUrl = type === 'tv'
+        ? `https://play.xpass.top/e/tv/${id}/${season}/${episode}`
+        : `https://play.xpass.top/e/movie/${id}`;
 
-        const raw = await curlFetch(path, { 'Referer': watchUrl, 'User-Agent': req.headers['user-agent'] });
-        if (raw && !raw.includes('VIP Only') && !raw.includes('alert-info')) {
-          const decoded = decryptFlixtor(raw.trim());
-          const parsed = JSON.parse(decoded);
-          if (parsed && parsed.file) {
-            console.log(`[Source] Successfully resolved Flixtor Premium stream for ${type} ${id}: ${parsed.file}`);
-            const proxiedUrl = `/api/hls-stream?url=${encodeURIComponent(btoa(parsed.file))}`;
-            servers.unshift({
-              name: 'Flixtor Premium',
-              url: proxiedUrl,
-              embed: false
-            });
-          } else {
-            console.log(`[Source] Flixtor response did not contain stream URL`);
-          }
-        } else {
-          console.log(`[Source] Flixtor stream fetch blocked (VIP only/alert-info or empty)`);
-        }
+      console.log(`[Source] Resolving stream via internal resolve-stream for ${type} ${id}`);
+      const protocol = req.protocol || 'http';
+      const host = req.get('host');
+      const resolveUrl = `${protocol}://${host}/api/resolve-stream?url=${encodeURIComponent(xpassUrl)}`;
+      const streamRes = await fetch(resolveUrl, {
+        headers: {
+          'Referer': `${protocol}://${host}/`,
+          'Origin': `${protocol}://${host}`
+        },
+        timeout: 120000
+      });
+      const streamData = await streamRes.json();
+
+      if (streamData.success && streamData.url) {
+        const proxiedUrl = `/api/hls-stream?url=${encodeURIComponent(streamData.url)}`;
+        servers.push({
+          name: 'JFilms Premium',
+          url: proxiedUrl,
+          embed: false
+        });
+        console.log(`[Source] Stream resolved successfully for ${type} ${id}`);
+      } else {
+        console.log(`[Source] Stream resolution failed: ${streamData.error || 'unknown'}`);
       }
-    } catch (flixtorErr) {
-      console.error(`[Source] Failed to resolve Flixtor stream fallback:`, flixtorErr.message);
+    } catch (resolveErr) {
+      console.error(`[Source] Stream resolution error:`, resolveErr.message);
     }
-    */
+
+    // Fallback to VidGod embed if direct resolution failed
+    if (servers.length === 0) {
+      servers.push({
+        name: 'JFilms Premium',
+        url: type === 'tv'
+          ? `https://vidgod.net/tv/${id}/${season}/${episode}`
+          : `https://vidgod.net/movie/${id}`,
+        embed: true
+      });
+    }
     
     // Check if local downloaded file exists
     const localDir = type === 'tv'
