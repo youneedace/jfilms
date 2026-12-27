@@ -7,12 +7,21 @@ import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 let puppeteer;
 try {
-  puppeteer = (await import('puppeteer')).default;
+  const pExtra = (await import('puppeteer-extra')).default;
+  const StealthPlugin = (await import('puppeteer-extra-plugin-stealth')).default;
+  pExtra.use(StealthPlugin());
+  puppeteer = pExtra;
+  console.log('[Puppeteer] Using puppeteer-extra with stealth plugin');
 } catch (e) {
   try {
-    puppeteer = (await import('puppeteer-core')).default;
+    puppeteer = (await import('puppeteer')).default;
+    console.log('[Puppeteer] Using standard puppeteer (no stealth)');
   } catch (e2) {
-    console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
+    try {
+      puppeteer = (await import('puppeteer-core')).default;
+    } catch (e3) {
+      console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
+    }
   }
 }
 import fetch from 'node-fetch';
@@ -2700,15 +2709,10 @@ async function getBrowser() {
   }
 
   if (!browserInstance) {
-    // On Windows, try to launch Edge with debug port if not already running
-    if (process.platform === 'win32') {
-      await ensureEdgeDebugging();
-    }
-
-    // Try connecting to user's real browser first (port 9222)
+    // Try connecting to an existing browser on port 9222 (only if already running — never kill/relaunch Edge)
     try {
       const wsUrl = await new Promise((resolve, reject) => {
-        const req = http.get('http://127.0.0.1:9222/json/version', { timeout: 3000 }, (res) => {
+        const req = http.get('http://127.0.0.1:9222/json/version', { timeout: 2000 }, (res) => {
           let data = '';
           res.on('data', c => data += c);
           res.on('end', () => {
@@ -2736,17 +2740,17 @@ async function getBrowser() {
       console.log(`[Stream Resolver] No real browser on port 9222: ${e.message}`);
     }
 
-    // Fallback: headless Puppeteer (won't work for Flixtor VIP, but keeps server running)
+    // Fallback: headless Puppeteer with stealth + VIP cookies
     try {
-      console.log('[Stream Resolver] WARNING: Falling back to headless browser — Flixtor VIP will NOT work');
+      console.log('[Stream Resolver] Launching headless stealth browser with VIP cookies...');
       browserInstance = await puppeteer.launch({
-        headless: true,
+        headless: 'new',
         executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
         args: [
           '--no-sandbox',
           '--disable-setuid-sandbox',
           '--disable-blink-features=AutomationControlled',
-          '--window-size=1280,720',
+          '--window-size=1920,1080',
           '--disable-dev-shm-usage',
           '--disable-gpu',
           '--no-first-run',
@@ -2754,6 +2758,35 @@ async function getBrowser() {
         ]
       });
       isRealBrowser = false;
+
+      // Inject Flixtor VIP cookies into the browser
+      try {
+        const cookiesPath = path.join(__dirname, 'cookies.json');
+        if (fs.existsSync(cookiesPath)) {
+          const cookieData = JSON.parse(fs.readFileSync(cookiesPath, 'utf8'));
+          const cookieString = cookieData.cookieString || '';
+          if (cookieString) {
+            const page = await browserInstance.newPage();
+            await page.goto('https://flixtor.to/', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+            const cookies = cookieString.split(';').map(c => c.trim()).filter(Boolean).map(c => {
+              const eqIdx = c.indexOf('=');
+              return {
+                name: c.substring(0, eqIdx).trim(),
+                value: c.substring(eqIdx + 1).trim(),
+                domain: '.flixtor.to',
+                path: '/',
+                httpOnly: false,
+                secure: true,
+              };
+            });
+            await page.setCookie(...cookies);
+            await page.close();
+            console.log(`[Stream Resolver] Injected ${cookies.length} Flixtor VIP cookies`);
+          }
+        }
+      } catch (cookieErr) {
+        console.error('[Stream Resolver] Cookie injection error:', cookieErr.message);
+      }
 
       browserInstance.on('disconnected', () => {
         console.log('[Stream Resolver] Browser disconnected event received.');
@@ -3869,28 +3902,43 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
 
     const servers = [];
 
-    // Build embed URLs from providers that accept TMDB IDs directly
-    // No scraping or Cloudflare bypass needed — these are iframe embeds
-    const tmdbId = id;
-    console.log(`[Source] Building embed URLs for TMDB ${tmdbId} (${type}) S${season}E${episode}`);
+    // Try Flixtor via stealth browser with VIP cookies
+    const tmdbData = await fetchTMDB(`/${type}/${id}`).catch(() => null);
+    const title = tmdbData ? (tmdbData.title || tmdbData.name || 'Unknown') : 'Unknown';
+    console.log(`[Source] Getting Flixtor stream via browser for: ${title} (${type} ${id})`);
 
-    if (type === 'tv') {
-      servers.push(
-        { name: 'Server 1', url: `https://vidfast.pro/tv/${tmdbId}/${season}/${episode}`, embed: true },
-        { name: 'Server 2', url: `https://vidcore.net/tv/${tmdbId}/${season}/${episode}?autoPlay=true`, embed: true },
-        { name: 'Server 3', url: `https://vidsrc.cc/v2/embed/tv/${tmdbId}/${season}/${episode}`, embed: true },
-        { name: 'Server 4', url: `https://embed.su/embed/tv/${tmdbId}/${season}/${episode}`, embed: true }
-      );
-    } else {
-      servers.push(
-        { name: 'Server 1', url: `https://vidfast.pro/movie/${tmdbId}`, embed: true },
-        { name: 'Server 2', url: `https://vidcore.net/movie/${tmdbId}?autoPlay=true`, embed: true },
-        { name: 'Server 3', url: `https://vidsrc.cc/v2/embed/movie/${tmdbId}`, embed: true },
-        { name: 'Server 4', url: `https://embed.su/embed/movie/${tmdbId}`, embed: true }
-      );
+    try {
+      const result = await browserFlixtorGetStream(title, type, season, episode);
+      if (result && result.file) {
+        servers.push({ name: 'Flixtor VIP', url: result.file, embed: false });
+        console.log(`[Source] Flixtor stream found`);
+      }
+    } catch (e) {
+      console.error(`[Source] Flixtor browser stream failed: ${e.message}`);
     }
 
-    console.log(`[Source] ${servers.length} embed servers ready`);
+    // Fallback: embed providers (resolved to m3u8 by the frontend via /api/resolve-stream)
+    if (servers.length === 0) {
+      console.log(`[Source] No Flixtor stream, falling back to embed providers`);
+      const tmdbId = id;
+      if (type === 'tv') {
+        servers.push(
+          { name: 'Server 1', url: `https://vidfast.pro/tv/${tmdbId}/${season}/${episode}`, embed: false },
+          { name: 'Server 2', url: `https://vidcore.net/tv/${tmdbId}/${season}/${episode}?autoPlay=true`, embed: false },
+          { name: 'Server 3', url: `https://vidsrc.cc/v2/embed/tv/${tmdbId}/${season}/${episode}`, embed: false },
+          { name: 'Server 4', url: `https://embed.su/embed/tv/${tmdbId}/${season}/${episode}`, embed: false }
+        );
+      } else {
+        servers.push(
+          { name: 'Server 1', url: `https://vidfast.pro/movie/${tmdbId}`, embed: false },
+          { name: 'Server 2', url: `https://vidcore.net/movie/${tmdbId}?autoPlay=true`, embed: false },
+          { name: 'Server 3', url: `https://vidsrc.cc/v2/embed/movie/${tmdbId}`, embed: false },
+          { name: 'Server 4', url: `https://embed.su/embed/movie/${tmdbId}`, embed: false }
+        );
+      }
+    }
+
+    console.log(`[Source] ${servers.length} servers ready`);
     
     // Check if local downloaded file exists
     const localDir = type === 'tv'
