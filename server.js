@@ -252,7 +252,7 @@ const analyzeManifestAndSave = async (tmdbId, m3u8Url) => {
   try {
     const headers = {
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-      'Referer': 'https://play.xpass.top/'
+      'Referer': 'https://flixtor.to/'
     };
     const res = await fetch(m3u8Url, { headers, timeout: 4000, agent: getAgent(m3u8Url) });
     if (res.ok) {
@@ -499,6 +499,23 @@ async function browserFlixtorGetStream(title, type, season, episode) {
     const pageText = await page.evaluate(() => document.body.innerText.substring(0, 300));
     const hasSearch = !(pageText.includes('servers are full'));
     console.log(`[Flixtor Browser] Site accessible: ${hasSearch}`);
+
+    if (!hasSearch) {
+      console.log('[Flixtor Browser] Servers are full — cannot stream right now');
+      if (!isRealBrowser) {
+        // Headless can't bypass this, give up
+        return null;
+      }
+      // Real browser — wait a bit and retry once
+      await new Promise(r => setTimeout(r, 5000));
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForFunction(() => !document.title.includes('Just a moment'), { timeout: 15000 }).catch(() => {});
+      const retryText = await page.evaluate(() => document.body.innerText.substring(0, 300));
+      if (retryText.includes('servers are full')) {
+        console.log('[Flixtor Browser] Still full after retry');
+        return null;
+      }
+    }
 
     // Type into search box
     console.log(`[Flixtor Browser] Searching: ${title}`);
@@ -794,8 +811,8 @@ const triggerQueueProcessing = async () => {
     let checkSuccess = false;
     try {
       const url = item.type === 'tv'
-        ? `https://vidgod.net/tv/${item.id}/1/1`
-        : `https://vidgod.net/movie/${item.id}`;
+        ? `https://flixtor.to/tv/${item.id}/1/1`
+        : `https://flixtor.to/movie/${item.id}`;
       
       const port = process.env.PORT || 3002;
       const resolveUrl = `http://127.0.0.1:${port}/api/resolve-stream?url=${encodeURIComponent(url)}`;
@@ -2560,6 +2577,109 @@ app.post('/api/report-quality/:type/:id', authenticate, async (req, res) => {
 
 let browserInstance = null;
 let isRealBrowser = false;
+let edgeLaunchAttempted = false;
+
+// Find Edge executable on Windows
+function findEdgePath() {
+  if (process.platform !== 'win32') return null;
+  const { execSync } = require('child_process');
+
+  // Try where.exe first (fastest)
+  try {
+    const result = execSync('where.exe msedge', { encoding: 'utf8', timeout: 5000 }).trim();
+    const first = result.split(/\r?\n/)[0];
+    if (first && fs.existsSync(first)) return first;
+  } catch (e) {}
+
+  // Check common install locations
+  const candidates = [
+    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+  ];
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+
+  // Try registry as last resort
+  try {
+    const regOut = execSync(
+      'reg query "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\msedge.exe" /ve',
+      { encoding: 'utf8', timeout: 5000 }
+    );
+    const match = regOut.match(/REG_SZ\s+(.+)/);
+    if (match && fs.existsSync(match[1].trim())) return match[1].trim();
+  } catch (e) {}
+
+  return null;
+}
+
+// Launch Edge with remote debugging port if not already running
+async function ensureEdgeDebugging() {
+  const http = await import('http');
+
+  // Check if port 9222 is already responding
+  const isAlive = await new Promise(resolve => {
+    const req = http.default.get('http://127.0.0.1:9222/json/version', { timeout: 2000 }, (res) => {
+      let data = '';
+      res.on('data', c => data += c);
+      res.on('end', () => resolve(true));
+    });
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+  });
+
+  if (isAlive) {
+    console.log('[Stream Resolver] Port 9222 already active');
+    return true;
+  }
+
+  if (edgeLaunchAttempted) {
+    console.log('[Stream Resolver] Edge launch already attempted this session, skipping');
+    return false;
+  }
+  edgeLaunchAttempted = true;
+
+  const edgePath = findEdgePath();
+  if (!edgePath) {
+    console.log('[Stream Resolver] Edge not found on this system');
+    return false;
+  }
+
+  console.log(`[Stream Resolver] Launching Edge: ${edgePath}`);
+  const { spawn } = require('child_process');
+  const edgeProc = spawn(edgePath, [
+    '--remote-debugging-port=9222',
+    '--restore-last-session',
+    '--no-first-run',
+  ], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: false,
+  });
+  edgeProc.unref();
+
+  // Wait up to 10 seconds for the debug port to come alive
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    const ready = await new Promise(resolve => {
+      const req = http.default.get('http://127.0.0.1:9222/json/version', { timeout: 2000 }, (res) => {
+        let data = '';
+        res.on('data', c => data += c);
+        res.on('end', () => resolve(true));
+      });
+      req.on('error', () => resolve(false));
+      req.on('timeout', () => { req.destroy(); resolve(false); });
+    });
+    if (ready) {
+      console.log('[Stream Resolver] Edge launched and debug port ready');
+      return true;
+    }
+  }
+
+  console.log('[Stream Resolver] Edge launched but debug port not responding after 10s');
+  return false;
+}
 
 async function getBrowser() {
   if (browserInstance && !browserInstance.connected) {
@@ -2572,12 +2692,16 @@ async function getBrowser() {
   }
 
   if (!browserInstance) {
+    // On Windows, try to launch Edge with debug port if not already running
+    if (process.platform === 'win32') {
+      await ensureEdgeDebugging();
+    }
+
     // Try connecting to user's real browser first (port 9222)
     try {
-      // Fetch the WebSocket debugger URL from Edge/Chrome
       const http = await import('http');
       const wsUrl = await new Promise((resolve, reject) => {
-        http.default.get('http://127.0.0.1:9222/json/version', (res) => {
+        const req = http.default.get('http://127.0.0.1:9222/json/version', { timeout: 3000 }, (res) => {
           let data = '';
           res.on('data', c => data += c);
           res.on('end', () => {
@@ -2587,7 +2711,9 @@ async function getBrowser() {
               resolve(info.webSocketDebuggerUrl);
             } catch (e) { reject(e); }
           });
-        }).on('error', reject);
+        });
+        req.on('error', reject);
+        req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
       });
 
       browserInstance = await puppeteer.connect({ browserWSEndpoint: wsUrl });
@@ -2603,8 +2729,9 @@ async function getBrowser() {
       console.log(`[Stream Resolver] No real browser on port 9222: ${e.message}`);
     }
 
+    // Fallback: headless Puppeteer (won't work for Flixtor VIP, but keeps server running)
     try {
-      console.log('[Stream Resolver] Launching headless browser...');
+      console.log('[Stream Resolver] WARNING: Falling back to headless browser — Flixtor VIP will NOT work');
       browserInstance = await puppeteer.launch({
         headless: true,
         executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
@@ -2860,7 +2987,7 @@ async function prefetchSegment(segmentUrl, controller) {
   }
 
   try {
-    const refererVal = segmentReferers.get(segmentUrl) || 'https://play.xpass.top/';
+    const refererVal = segmentReferers.get(segmentUrl) || 'https://flixtor.to/';
     const headers = {
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
       'Referer': refererVal
@@ -3048,15 +3175,15 @@ app.get('/api/hls-stream', async (req, res) => {
       const clientUA = req.headers['user-agent'] || 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
       const headers = {
         'User-Agent': clientUA,
-        'Referer': referer || 'https://play.xpass.top/'
+        'Referer': referer || 'https://flixtor.to/'
       };
 
       if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
         headers['Referer'] = 'https://flixtor.to/';
         headers['Origin'] = 'https://flixtor.to';
       } else if (url.includes('1x2.space')) {
-        headers['Referer'] = 'https://play.xpass.top/';
-        headers['Origin'] = 'https://play.xpass.top';
+        headers['Referer'] = 'https://flixtor.to/';
+        headers['Origin'] = 'https://flixtor.to';
         // Add stored CDN cookies
         try {
           const cdnDomain = new URL(url).hostname;
@@ -3218,7 +3345,7 @@ app.get('/api/hls-stream', async (req, res) => {
     const clientUA = req.headers['user-agent'] || 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     const headers = {
       'User-Agent': clientUA,
-      'Referer': referer || 'https://play.xpass.top/'
+      'Referer': referer || 'https://flixtor.to/'
     };
 
     if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
@@ -3414,133 +3541,7 @@ app.get('/api/resolve-stream', async (req, res) => {
 
   console.log(`[Stream Resolver] Resolving stream URL for: ${cleanUrl}`);
 
-  // LAYER 1: Fast direct XPass extraction
-  try {
-
-    if (id) {
-      console.log(`[Stream Resolver] Layer 1 (XPass Direct) attempting resolution for ID: ${id}`);
-      const xpassEmbedUrl = type === 'movie'
-        ? `https://play.xpass.top/e/movie/${id}`
-        : `https://play.xpass.top/e/tv/${id}/${season}/${episode}`;
-
-      const headers = {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'Referer': 'https://vidgod.net/'
-      };
-
-      let backupsFound = false;
-      let explicitErrorsFound = 0;
-      let totalBackupsParsed = 0;
-      const embedRes = await fetch(xpassEmbedUrl, { headers, timeout: 5000, agent: getAgent(xpassEmbedUrl) });
-      if (embedRes.ok) {
-        const html = await embedRes.text();
-        const backupsMatch = html.match(/var\s+backups\s*=\s*(\[.*?\])/);
-        if (backupsMatch) {
-          backupsFound = true;
-          const backups = JSON.parse(backupsMatch[1]);
-          // Sort backups to prioritize fast servers (VID, CF, Cloudflare, Fast) over slow ones (VIP, VRK, etc.)
-          backups.sort((a, b) => {
-            const nameA = (a.name || '').toLowerCase();
-            const nameB = (b.name || '').toLowerCase();
-            const isFastA = nameA.includes('vid') || nameA.includes('cf') || nameA.includes('cloudflare') || nameA.includes('fast');
-            const isFastB = nameB.includes('vid') || nameB.includes('cf') || nameB.includes('cloudflare') || nameB.includes('fast');
-            if (isFastA && !isFastB) return -1;
-            if (!isFastA && isFastB) return 1;
-            return 0;
-          });
-          for (const backup of backups) {
-            if (!backup.url) continue;
-            totalBackupsParsed++;
-            const playlistUrl = backup.url.startsWith('http') 
-              ? backup.url 
-              : `https://play.xpass.top${backup.url}`;
-
-            try {
-              const playRes = await fetch(playlistUrl, {
-                headers: { ...headers, 'Referer': xpassEmbedUrl },
-                timeout: 5000,
-                agent: getAgent(playlistUrl)
-              });
-              if (playRes.ok) {
-                const data = await playRes.json();
-                if (data?.playlist?.[0]?.sources) {
-                  const sources = data.playlist[0].sources;
-
-                  // Check if this backup explicitly returned an error page source
-                  const hasErrorFile = sources.some(s => s.file && s.file.includes('/video/error'));
-                  if (hasErrorFile) {
-                    explicitErrorsFound++;
-                    continue;
-                  }
-
-                  const validSource = sources.find(s => s.file && (s.file.includes('.m3u8') || s.file.includes('.mp4') || s.file.includes('.txt') || s.file.includes('master') || s.file.includes('playlist')));
-                  if (validSource?.file) {
-                    // Check if stream URL is actually reachable and returning a valid response (not 502, 404, etc.)
-                    let isStreamWorking = false;
-                    try {
-                      const streamRes = await fetch(validSource.file, {
-                        headers: { ...headers, 'Referer': xpassEmbedUrl },
-                        timeout: 3000,
-                        agent: getAgent(validSource.file)
-                      });
-                      if (streamRes.status >= 200 && streamRes.status < 400) {
-                        isStreamWorking = true;
-                      } else {
-                        console.log(`[Stream Resolver] Layer 1 stream check for backup ${backup.name} returned status: ${streamRes.status}`);
-                      }
-                    } catch (checkErr) {
-                      console.log(`[Stream Resolver] Layer 1 stream check failed for backup ${backup.name}:`, checkErr.message);
-                    }
-
-                    if (!isStreamWorking) {
-                      console.log(`[Stream Resolver] Skipping dead/unreachable stream URL: ${validSource.file}`);
-                      continue;
-                    }
-
-                    console.log(`[Stream Resolver] Layer 1 Success! Resolved stream URL via XPass: ${validSource.file}`);
-                    
-                    const subtitleTracks = data.playlist[0].tracks || [];
-                    if (id && subtitleTracks.length > 0) {
-                      const subCacheKey = type === 'tv' ? `tv_${id}_s${season}e${episode}` : `movie_${id}`;
-                      subtitlesCache.set(subCacheKey, { data: subtitleTracks, timestamp: Date.now() });
-                      console.log(`[Stream Resolver] Cached ${subtitleTracks.length} subtitle tracks for ${subCacheKey}`);
-                    }
-
-                    streamCache.set(cleanUrl, { m3u8Url: validSource.file, timestamp: Date.now() });
-                    
-                    // Update resolution status in DB to available
-                    updateResolutionStatus(id, true, validSource.file);
-                    if (type === 'tv') {
-                      updateResolutionStatus(`tv_${id}_s${season}e${episode}`, true, validSource.file);
-                    }
-
-                    const finalIsCam = isCamVal !== null ? isCamVal : (checkUrlIsCam(validSource.file) ? true : undefined);
-                    return res.json({ success: true, url: validSource.file, isCam: finalIsCam });
-                  }
-                }
-              }
-            } catch (err) {
-              console.log(`[Stream Resolver] Layer 1 backup ${backup.name} failed:`, err.message);
-            }
-          }
-        }
-      }
-
-      if (backupsFound && (explicitErrorsFound === totalBackupsParsed && totalBackupsParsed > 0)) {
-        console.log(`[Stream Resolver] Layer 1 found backups but all returned explicit errors. Failing fast.`);
-        if (type === 'tv') {
-          updateResolutionStatus(`tv_${id}_s${season}e${episode}`, false);
-        } else {
-          updateResolutionStatus(id, false);
-        }
-        return res.json({ success: false, error: 'No video sources available for this content.' });
-      }
-    }
-  } catch (err) {
-    console.log(`[Stream Resolver] Layer 1 Direct XPass failed, falling back to Puppeteer:`, err.message);
-  }
-
-  // LAYER 2: Puppeteer Crawler fallback
+  // Puppeteer Crawler — resolve via real browser
   console.log(`[Stream Resolver] Layer 2 (Puppeteer Crawler) attempting resolution...`);
   const browser = await getBrowser();
   if (!browser) {
@@ -3887,14 +3888,11 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       console.error(`[Source] Flixtor browser stream failed:`, flixtorErr.message);
     }
 
-    // Fallback to VidGod embed if Flixtor failed
+    // No fallback — Flixtor is the only source
     if (servers.length === 0) {
-      servers.push({
-        name: 'JFilms Premium',
-        url: type === 'tv'
-          ? `https://vidgod.net/tv/${id}/${season}/${episode}`
-          : `https://vidgod.net/movie/${id}`,
-        embed: true
+      return res.json({
+        success: false,
+        error: 'Stream currently unavailable. Please try again in a moment.'
       });
     }
     
@@ -4049,9 +4047,8 @@ async function startHlsCompilationJob(jobKey, type, id, season, episode, playlis
     const ytdlpPath = fs.existsSync('/home/jayndsel/bin/yt-dlp') ? '/home/jayndsel/bin/yt-dlp' : 'yt-dlp';
     const ffmpegPath = fs.existsSync('/home/jayndsel/bin/ffmpeg') ? '/home/jayndsel/bin/ffmpeg' : 'ffmpeg';
 
-    const isFlixtor = playlistUrl.includes('xcdn.to') || playlistUrl.includes('flixtor');
-    const referer = isFlixtor ? 'https://flixtor.to/' : 'https://play.xpass.top/';
-    const origin  = isFlixtor ? 'https://flixtor.to'  : 'https://play.xpass.top';
+    const referer = 'https://flixtor.to/';
+    const origin  = 'https://flixtor.to';
 
     // Use the master m3u8 (if given a sub-playlist, yt-dlp still handles it)
     const args = [
@@ -4379,65 +4376,28 @@ app.get('/api/download/:type/:id', authenticate, async (req, res) => {
       }
     }
 
-    // B. Use Flixtor HLS stream if available (real video segments), otherwise resolve via VidGod
+    // B. Use Flixtor HLS stream
     let m3u8Url = flixtorStreamUrl; // From step A2 — Flixtor's clean HLS stream
     let masterText = '';
-    let isFlixtor = false;
     let headers = {
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-      'Referer': 'https://play.xpass.top/',
-      'Origin': 'https://play.xpass.top'
+      'Referer': 'https://flixtor.to/',
+      'Origin': 'https://flixtor.to'
     };
 
-    if (m3u8Url) {
-      try {
-        isFlixtor = m3u8Url.includes('xcdn.to') || m3u8Url.includes('flixtor');
-        console.log(`[Download] Fetching Flixtor master manifest: ${m3u8Url.substring(0, 120)}`);
-        
-        masterText = await curlFetch(m3u8Url, { 'Referer': 'https://flixtor.to/', 'Origin': 'https://flixtor.to' });
-        if (!masterText.trim() || masterText.includes('<!DOCTYPE') || masterText.includes('<html')) {
-          throw new Error('Failed to fetch Flixtor master manifest (blocked by CDN or empty response)');
-        }
-      } catch (err) {
-        console.error(`[Download] Flixtor master manifest fetch failed, falling back to VidGod/XPass:`, err.message);
-        m3u8Url = null;
-        masterText = '';
-      }
-    }
-    
     if (!m3u8Url) {
-      const embedUrl = type === 'tv'
-        ? `https://vidgod.net/tv/${id}/${season}/${episode}`
-        : `https://vidgod.net/movie/${id}`;
+      throw new Error('No Flixtor stream URL available for download.');
+    }
 
-      const resolveUrl = `http://127.0.0.1:${PORT}/api/resolve-stream?url=${encodeURIComponent(embedUrl)}`;
-      const apiRes = await fetch(resolveUrl, {
-        headers: { 'Referer': 'https://jfilms.net' }
-      });
-      if (!apiRes.ok) throw new Error(`HTTP ${apiRes.status}`);
-      const data = await apiRes.json();
-      if (!data.success || !data.url) throw new Error(data.error || 'Failed to extract stream URL.');
-      m3u8Url = data.url;
-
-      // Check if VidGod direct URL is MP4
-      if (m3u8Url.includes('.mp4')) {
-        if (req.query.json === 'true') {
-          return res.json({ success: true, type: 'ready', url: m3u8Url });
-        }
-        return res.redirect(m3u8Url);
+    try {
+      console.log(`[Download] Fetching Flixtor master manifest: ${m3u8Url.substring(0, 120)}`);
+      masterText = await curlFetch(m3u8Url, { 'Referer': 'https://flixtor.to/', 'Origin': 'https://flixtor.to' });
+      if (!masterText.trim() || masterText.includes('<!DOCTYPE') || masterText.includes('<html')) {
+        throw new Error('Failed to fetch Flixtor master manifest (blocked by CDN or empty response)');
       }
-
-      console.log(`[Download] Fetching VidGod/XPass master manifest: ${m3u8Url.substring(0, 120)}`);
-      isFlixtor = false;
-      headers = {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'Referer': 'https://play.xpass.top/',
-        'Origin': 'https://play.xpass.top'
-      };
-
-      const masterRes = await fetch(m3u8Url, { headers });
-      if (!masterRes.ok) throw new Error(`Failed to fetch master manifest from VidGod: ${masterRes.status}`);
-      masterText = await masterRes.text();
+    } catch (err) {
+      console.error(`[Download] Flixtor master manifest fetch failed:`, err.message);
+      throw err;
     }
 
     console.log(`[Download] Master manifest content:\n${masterText.substring(0, 1000)}`);
@@ -4676,7 +4636,7 @@ app.get('/api/subtitles/:type/:id', async (req, res) => {
       console.log(`[Subtitles] Serving cached subtitles (count: ${cachedSubs.length}) for ${subCacheKey}`);
       const mapped = cachedSubs.map(s => {
         const decodedFile = decodeURIComponent(s.file);
-        const fileUrl = decodedFile.startsWith('http') ? decodedFile : `https://play.xpass.top${decodedFile}`;
+        const fileUrl = decodedFile.startsWith('http') ? decodedFile : `https://flixtor.to${decodedFile}`;
         return {
           language: s.label || s.language,
           url: `/api/subtitle-loader?url=${encodeURIComponent(fileUrl)}`,
@@ -5995,10 +5955,12 @@ app.use(express.static(path.resolve(__dirname, 'dist'), {
 // Diagnostic: test CDN connectivity from server (must be before catch-all)
 app.get('/api/cdn-test', async (req, res) => {
   try {
-    const cached = streamCache.get('https://play.xpass.top/e/movie/533535');
+    // Find any cached stream to test CDN connectivity
+    let cached = null;
+    for (const [key, val] of streamCache.entries()) { cached = val; break; }
     if (!cached) return res.json({ error: 'No cached stream. Play a movie first.' });
     const m3u8Url = cached.m3u8Url;
-    const masterResp = await fetch(m3u8Url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://play.xpass.top/' }, agent: getAgent(m3u8Url) });
+    const masterResp = await fetch(m3u8Url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://flixtor.to/' }, agent: getAgent(m3u8Url) });
     const masterText = await masterResp.text();
     let subUrl = null;
     for (const line of masterText.split('\n')) { const t = line.trim(); if (t && !t.startsWith('#') && (t.includes('m3u8') || t.includes('playlist') || t.includes('1x2.space'))) { subUrl = new URL(t, m3u8Url).toString(); break; } }
@@ -6006,7 +5968,7 @@ app.get('/api/cdn-test', async (req, res) => {
       for (const line of masterText.split('\n')) { const t = line.trim(); if (t && !t.startsWith('#') && !t.includes('jwp')) { subUrl = new URL(t, m3u8Url).toString(); break; } }
     }
     if (!subUrl) return res.json({ error: 'No sub-playlist', master: masterText.substring(0, 500) });
-    const subResp = await fetch(subUrl, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://play.xpass.top/' }, agent: getAgent(subUrl) });
+    const subResp = await fetch(subUrl, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://flixtor.to/' }, agent: getAgent(subUrl) });
     const subText = await subResp.text();
     let segUrl = null;
     for (const line of subText.split('\n')) { const t = line.trim(); if (t && !t.startsWith('#') && t.length > 5) { const abs = new URL(t, subUrl).toString(); if (abs.includes('1x2.space/content/')) { segUrl = abs; break; } } }

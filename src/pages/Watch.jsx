@@ -196,7 +196,7 @@ function Watch({ type }) {
   const controlsTimeoutRef = useRef(null);
 
   // Helper for embed determination
-  const isEmbedUrl = source ? (source.includes('vidgod.net') || source.includes('vidlink.pro') || source.includes('embed') || (!source.includes('.m3u8') && !source.includes('.mp4') && !source.includes('.txt') && !source.includes('master') && !source.includes('playlist'))) : false;
+  const isEmbedUrl = source ? (source.includes('embed') || (!source.includes('.m3u8') && !source.includes('.mp4') && !source.includes('.txt') && !source.includes('master') && !source.includes('playlist'))) : false;
 
   // Custom player overlay state
   const [isMuted, setIsMuted] = useState(false);
