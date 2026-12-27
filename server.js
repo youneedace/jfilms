@@ -425,23 +425,62 @@ function parsePsearchHtml(html) {
   return results;
 }
 
+async function browserFlixtorFetch(url, extraHeaders = {}) {
+  const browser = await getBrowser();
+  if (!browser) throw new Error('Browser not available');
+  const page = await browser.newPage();
+  try {
+    const cookie = getFlixtorCookie();
+    const cookiePairs = cookie.split('; ').map(pair => {
+      const [name, ...rest] = pair.split('=');
+      return { name: name.trim(), value: rest.join('='), domain: '.flixtor.to', path: '/' };
+    }).filter(c => c.name && c.value);
+    if (cookiePairs.length > 0) await page.setCookie(...cookiePairs);
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+    await page.setExtraHTTPHeaders({
+      'Accept': 'application/json, text/javascript, */*; q=0.01',
+      'X-Requested-With': 'XMLHttpRequest',
+      ...extraHeaders
+    });
+    const response = await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
+    const text = await response.text();
+    return text;
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 async function getFlixtorId(type, tmdbId, clientUA) {
   const cacheKey = `${type}_${tmdbId}`;
   if (flixtorIdMap.has(cacheKey)) {
     return flixtorIdMap.get(cacheKey);
   }
-  
+
   try {
     const tmdbType = type === 'tv' ? 'tv' : 'movie';
     const tmdbInfo = await fetchTMDB(`/${tmdbType}/${tmdbId}`);
     if (tmdbInfo && (tmdbInfo.title || tmdbInfo.name)) {
       const title = tmdbInfo.title || tmdbInfo.name;
       console.log(`[Flixtor Map] Searching Flixtor for: ${title}`);
-      const searchHtml = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(title)}`, clientUA ? { 'User-Agent': clientUA } : {});
-      if (!searchHtml || searchHtml.includes('<!DOCTYPE') || searchHtml.includes('cf-') || searchHtml.length < 10) {
-        console.log(`[Flixtor Map] Search returned invalid/blocked response (${searchHtml?.length || 0} chars): ${(searchHtml || '').substring(0, 120)}`);
+
+      let searchHtml;
+      // Try curl first, fall back to Puppeteer if Cloudflare blocks it
+      try {
+        searchHtml = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(title)}`, clientUA ? { 'User-Agent': clientUA } : {});
+      } catch (e) {
+        searchHtml = '';
       }
-      const searchResults = parsePsearchHtml(searchHtml);
+
+      if (!searchHtml || searchHtml.includes('<!DOCTYPE') || searchHtml.includes('cf-') || searchHtml.length < 10) {
+        console.log(`[Flixtor Map] curl blocked by Cloudflare, trying Puppeteer browser...`);
+        try {
+          searchHtml = await browserFlixtorFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(title)}`);
+        } catch (e) {
+          console.error(`[Flixtor Map] Puppeteer search also failed:`, e.message);
+        }
+      }
+
+      const searchResults = parsePsearchHtml(searchHtml || '');
       console.log(`[Flixtor Map] Found ${searchResults.length} results: ${searchResults.map(r => `${r.title} (${r.year}) [${r.type}] id=${r.id}`).join(', ')}`);
       const matches = searchResults.filter(r => r.type === type);
       if (matches.length > 0) {
@@ -3572,7 +3611,19 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
           : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
 
         console.log(`[Source] Flixtor ID: ${flixtorId}, calling AJAX API...`);
-        const raw = await curlFetch(flixtorPath, { 'Referer': watchUrl });
+        let raw;
+        try {
+          raw = await curlFetch(flixtorPath, { 'Referer': watchUrl });
+        } catch (e) { raw = ''; }
+        if (raw && (raw.includes('<!DOCTYPE') || raw.includes('cf-'))) {
+          console.log(`[Source] curl blocked by Cloudflare, trying Puppeteer for AJAX...`);
+          try {
+            raw = await browserFlixtorFetch(flixtorPath, { 'Referer': watchUrl });
+          } catch (e) {
+            console.error(`[Source] Puppeteer AJAX also failed:`, e.message);
+            raw = '';
+          }
+        }
         if (raw && !raw.includes('VIP Only') && !raw.includes('alert-info') && !raw.includes('<!DOCTYPE')) {
           const decoded = decryptFlixtor(raw.trim());
           const parsed = JSON.parse(decoded);
@@ -3594,40 +3645,7 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       console.error(`[Source] Flixtor VIP stream failed:`, flixtorErr.message);
     }
 
-    // Fallback to XPass/Puppeteer if Flixtor failed
-    if (servers.length === 0) {
-      try {
-        const xpassUrl = type === 'tv'
-          ? `https://play.xpass.top/e/tv/${id}/${season}/${episode}`
-          : `https://play.xpass.top/e/movie/${id}`;
-
-        console.log(`[Source] Falling back to XPass for ${type} ${id}`);
-        const resolveUrl = `http://127.0.0.1:${process.env.PORT || 3002}/api/resolve-stream?url=${encodeURIComponent(xpassUrl)}`;
-        const streamRes = await fetch(resolveUrl, {
-          headers: {
-            'Referer': 'https://jfilms1.onrender.com/',
-            'Origin': 'https://jfilms1.onrender.com'
-          },
-          timeout: 120000
-        });
-        const streamData = await streamRes.json();
-
-        if (streamData.success && streamData.url) {
-          servers.push({
-            name: 'JFilms Premium',
-            url: streamData.url,
-            embed: false
-          });
-          console.log(`[Source] XPass stream resolved for ${type} ${id}`);
-        } else {
-          console.log(`[Source] XPass resolution failed: ${streamData.error || 'unknown'}`);
-        }
-      } catch (resolveErr) {
-        console.error(`[Source] XPass resolution error:`, resolveErr.message);
-      }
-    }
-
-    // Fallback to VidGod embed if everything failed
+    // Fallback to VidGod embed if Flixtor failed
     if (servers.length === 0) {
       servers.push({
         name: 'JFilms Premium',
