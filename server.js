@@ -3494,8 +3494,16 @@ app.get('/api/resolve-stream', async (req, res) => {
     const RATE_LIMITED_CDNS = ['vip.1x2.space'];
     const PREFERRED_CDNS = ['tok.1x2.space', 'tik.1x2.space', 'mol.1x2.space'];
 
-    // Short-lived page load, resolved promise resolves as soon as we intercept the HLS request
-    page.goto(cleanUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(err => {
+    // Use XPass embed directly instead of vidgod.net (which may be down)
+    let resolveUrl = cleanUrl;
+    if (id && cleanUrl.includes('vidgod.net')) {
+      resolveUrl = type === 'movie'
+        ? `https://play.xpass.top/e/movie/${id}`
+        : `https://play.xpass.top/e/tv/${id}/${season}/${episode}`;
+      console.log(`[Stream Resolver] Layer 2 using XPass embed directly: ${resolveUrl}`);
+    }
+
+    page.goto(resolveUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(err => {
       console.log(`[Stream Resolver] Layer 2 page.goto error: ${err.message}`);
     });
 
@@ -3587,7 +3595,7 @@ app.get('/api/resolve-stream', async (req, res) => {
         const streamRes = await fetch(m3u8Url, {
           headers: {
             'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Referer': cleanUrl
+            'Referer': resolveUrl || cleanUrl
           },
           timeout: 3000,
           agent: getAgent(m3u8Url)
