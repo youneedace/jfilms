@@ -2463,7 +2463,7 @@ const cdnRateLimiter = {
   queue: [],
   active: 0,
   maxConcurrent: 1,
-  minDelay: 2000,
+  minDelay: 3000,
   lastRequestTime: 0,
   consecutiveFails: 0,
 
@@ -2509,15 +2509,15 @@ async function fetchWithCdnThrottle(url, options, maxRetries = 3) {
 
       if (response.status === 403 && needs4paThrottle && attempt < maxRetries - 1) {
         cdnRateLimiter.consecutiveFails++;
-        cdnRateLimiter.minDelay = Math.min(5000, 2000 + cdnRateLimiter.consecutiveFails * 1000);
-        const backoff = (attempt + 1) * 3000;
+        cdnRateLimiter.minDelay = Math.min(8000, 3000 + cdnRateLimiter.consecutiveFails * 2000);
+        const backoff = (attempt + 1) * 5000;
         console.log(`[CDN Throttle] 403 from 4pa.top, retry ${attempt + 1}/${maxRetries} after ${backoff}ms (delay now ${cdnRateLimiter.minDelay}ms)`);
         await new Promise(r => setTimeout(r, backoff));
         continue;
       }
       if (needs4paThrottle && response.ok) {
         if (cdnRateLimiter.consecutiveFails > 0) cdnRateLimiter.consecutiveFails = Math.max(0, cdnRateLimiter.consecutiveFails - 1);
-        if (cdnRateLimiter.minDelay > 2000) cdnRateLimiter.minDelay = Math.max(2000, cdnRateLimiter.minDelay - 500);
+        if (cdnRateLimiter.minDelay > 3000) cdnRateLimiter.minDelay = Math.max(3000, cdnRateLimiter.minDelay - 500);
       }
       return response;
     } catch (err) {
@@ -2718,7 +2718,8 @@ function triggerBackgroundPrefetch(segmentUrl) {
     } catch (e) {}
 
     const is4paCdn = segments[segmentIndex]?.includes('4pa.top');
-    const prefetchCount = is4paCdn ? 2 : 6;
+    if (is4paCdn) return;
+    const prefetchCount = 6;
     for (let i = 1; i <= prefetchCount; i++) {
       const nextIdx = segmentIndex + i;
       if (nextIdx >= segments.length) break;
