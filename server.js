@@ -2327,61 +2327,38 @@ async function getBrowser() {
   return browserInstance;
 }
 
-// Persistent CDP page for fetching CDN segments via real browser
-let cdpPage = null;
-let cdpClient = null;
-
-async function ensureCdpPage() {
-  if (cdpPage && cdpClient) {
-    try { await cdpPage.evaluate(() => true); return; } catch { cdpPage = null; cdpClient = null; }
-  }
-  const browser = await getBrowser();
-  if (!browser) return;
-  cdpPage = await browser.newPage();
-  await cdpPage.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
-  await cdpPage.evaluateOnNewDocument(() => { Object.defineProperty(navigator, 'webdriver', { get: () => false }); });
-  await cdpPage.goto('about:blank').catch(() => {});
-  cdpClient = await cdpPage.target().createCDPSession();
-  console.log('[HLS Proxy] CDP page initialized for segment fetching');
-}
-
+// Fetch a URL using Puppeteer page.goto (real browser TLS fingerprint)
 async function browserFetch(url) {
-  await ensureCdpPage();
-  if (!cdpClient) return { ok: false, error: 'CDP not available' };
+  const browser = await getBrowser();
+  if (!browser) return { ok: false, error: 'Browser not available' };
 
+  const page = await browser.newPage();
   try {
-    const result = await cdpClient.send('Network.loadNetworkResource', {
-      frameId: cdpPage.mainFrame()._id,
-      url: url,
-      options: { disableCache: false, includeCredentials: true }
+    await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+    await page.setRequestInterception(true);
+    page.on('request', req => {
+      const rt = req.resourceType();
+      if (rt === 'image' || rt === 'stylesheet' || rt === 'font') req.abort();
+      else req.continue();
     });
 
-    if (!result.resource.success) {
-      return { ok: false, status: result.resource.httpStatusCode || 0, error: `HTTP ${result.resource.httpStatusCode}` };
+    const response = await page.goto(url, { waitUntil: 'load', timeout: 15000 });
+    const status = response?.status() || 0;
+    if (!response || !response.ok()) {
+      console.log(`[browserFetch] page.goto failed: ${status} for ${url.substring(0, 60)}`);
+      return { ok: false, status, error: `HTTP ${status}` };
     }
-
-    const stream = result.resource.stream;
-    if (!stream) return { ok: false, error: 'No stream in response' };
-
-    const chunks = [];
-    let eof = false;
-    while (!eof) {
-      const chunk = await cdpClient.send('IO.read', { handle: stream, size: 1024 * 1024 });
-      chunks.push(chunk.base64Encoded ? Buffer.from(chunk.data, 'base64') : Buffer.from(chunk.data));
-      eof = chunk.eof;
-    }
-    await cdpClient.send('IO.close', { handle: stream }).catch(() => {});
-
-    const buffer = Buffer.concat(chunks);
+    const buffer = await response.buffer();
     const headerHex = buffer.slice(0, 16).toString('hex');
-    console.log(`[HLS Proxy] CDP fetch succeeded: ${buffer.length} bytes, header: ${headerHex}`);
+    const isTS = buffer[0] === 0x47;
+    const isHTML = buffer.slice(0, 50).toString('utf8').includes('<');
+    console.log(`[browserFetch] OK: ${buffer.length} bytes, header: ${headerHex}, isTS: ${isTS}, isHTML: ${isHTML}`);
     return { ok: true, status: 200, data: buffer.toString('base64'), length: buffer.length };
   } catch (e) {
-    // If CDP session broke, reset it
-    if (e.message.includes('detached') || e.message.includes('closed')) {
-      cdpPage = null; cdpClient = null;
-    }
+    console.log(`[browserFetch] Error: ${e.message}`);
     return { ok: false, error: e.message };
+  } finally {
+    await page.close().catch(() => {});
   }
 }
 
