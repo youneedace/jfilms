@@ -3633,6 +3633,8 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     // Resolve stream — try Flixtor first (uses xcdn.to CDN, no rate limit),
     // then fall back to XPass (uses mov3.4pa.top which rate-limits)
     const servers = [];
+    let streamSource = 'none';
+    let flixtorError = null;
 
     // Try Flixtor VIP stream first
     try {
@@ -3663,12 +3665,17 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
               embed: false
             });
             console.log(`[Source] Flixtor stream resolved: ${parsed.file.substring(0, 80)}...`);
+            streamSource = 'flixtor';
           }
         } else {
-          console.log(`[Source] Flixtor returned empty/VIP-blocked response`);
+          flixtorError = raw?.includes('VIP Only') ? 'VIP Only' : raw?.includes('alert-info') ? 'alert-info' : `short response (${raw?.trim().length} chars)`;
+          console.log(`[Source] Flixtor returned empty/VIP-blocked response: ${flixtorError}`);
         }
+      } else {
+        flixtorError = 'Flixtor ID not found';
       }
     } catch (flixtorErr) {
+      flixtorError = flixtorErr.message;
       console.error(`[Source] Flixtor stream error:`, flixtorErr.message);
     }
 
@@ -3697,6 +3704,7 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
             embed: false
           });
           console.log(`[Source] XPass stream resolved successfully for ${type} ${id}`);
+          streamSource = 'xpass';
         } else {
           console.log(`[Source] XPass stream resolution failed: ${streamData.error || 'unknown'}`);
         }
@@ -3757,7 +3765,8 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
         file: servers[0].url,
         embed: servers[0].embed,
         servers: servers,
-        tracks: []
+        tracks: [],
+        _debug: { streamSource, flixtorError }
       }
     });
   } catch (err) {
