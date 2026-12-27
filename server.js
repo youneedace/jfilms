@@ -5650,6 +5650,43 @@ app.use(express.static(path.resolve(__dirname, 'dist'), {
   maxAge: 1 * 86400000 // 1 day in milliseconds
 }));
 
+// Diagnostic: test CDN connectivity from server (must be before catch-all)
+app.get('/api/cdn-test', async (req, res) => {
+  try {
+    const cached = streamCache.get('https://play.xpass.top/e/movie/533535');
+    if (!cached) return res.json({ error: 'No cached stream. Play a movie first.' });
+    const m3u8Url = cached.m3u8Url;
+    const masterResp = await fetch(m3u8Url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://play.xpass.top/' }, agent: getAgent(m3u8Url) });
+    const masterText = await masterResp.text();
+    let subUrl = null;
+    for (const line of masterText.split('\n')) { const t = line.trim(); if (t && !t.startsWith('#')) { subUrl = new URL(t, m3u8Url).toString(); break; } }
+    if (!subUrl) return res.json({ error: 'No sub-playlist', master: masterText.substring(0, 300) });
+    const subResp = await fetch(subUrl, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://play.xpass.top/' }, agent: getAgent(subUrl) });
+    const subText = await subResp.text();
+    let segUrl = null;
+    for (const line of subText.split('\n')) { const t = line.trim(); if (t && !t.startsWith('#')) { segUrl = new URL(t, subUrl).toString(); break; } }
+    if (!segUrl) return res.json({ error: 'No segment', sub: subText.substring(0, 500) });
+    const results = { segmentUrl: segUrl.substring(0, 80) };
+    try {
+      const r = await fetch(segUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36' }, agent: getAgent(segUrl) });
+      const rh = {}; r.headers.forEach((v, k) => { rh[k] = v; });
+      results.serverFetch = { status: r.status, headers: rh };
+      if (r.status === 200) { const buf = await r.buffer(); results.serverFetch.size = buf.length; results.serverFetch.firstBytes = buf.slice(0, 16).toString('hex'); }
+      else { results.serverFetch.body = (await r.text()).substring(0, 200); }
+    } catch (e) { results.serverFetch = { error: e.message }; }
+    try {
+      const r = await fetch(segUrl, { method: 'OPTIONS', headers: { 'Origin': 'https://jfilms1.onrender.com', 'Access-Control-Request-Method': 'GET' }, agent: getAgent(segUrl) });
+      const rh = {}; r.headers.forEach((v, k) => { rh[k] = v; });
+      results.optionsPreflight = { status: r.status, headers: rh };
+    } catch (e) { results.optionsPreflight = { error: e.message }; }
+    try {
+      const bf = await browserFetch(segUrl);
+      results.browserFetch = { ok: bf.ok, status: bf.status, length: bf.length, error: bf.error };
+    } catch (e) { results.browserFetch = { error: e.message }; }
+    res.json(results);
+  } catch (e) { res.json({ error: e.message }); }
+});
+
 app.get('*', (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
   res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
@@ -5669,84 +5706,5 @@ httpServer.listen(PORT, () => {
   }
 });
 
-// Diagnostic: test CDN connectivity from server
-app.get('/api/cdn-test', async (req, res) => {
-  try {
-    // Auto-resolve: use cached stream for Venom (533535)
-    const cached = streamCache.get('https://play.xpass.top/e/movie/533535');
-    if (!cached) return res.json({ error: 'No cached stream. Play a movie first.' });
-
-    const m3u8Url = cached.m3u8Url;
-
-    // Fetch master playlist
-    const masterResp = await fetch(m3u8Url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://play.xpass.top/' }, agent: getAgent(m3u8Url) });
-    const masterText = await masterResp.text();
-
-    // Find first sub-playlist
-    const masterLines = masterText.split('\n');
-    let subUrl = null;
-    for (const line of masterLines) {
-      const t = line.trim();
-      if (t && !t.startsWith('#')) { subUrl = new URL(t, m3u8Url).toString(); break; }
-    }
-    if (!subUrl) return res.json({ error: 'No sub-playlist found', master: masterText.substring(0, 300) });
-
-    // Fetch sub-playlist
-    const subResp = await fetch(subUrl, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://play.xpass.top/' }, agent: getAgent(subUrl) });
-    const subText = await subResp.text();
-
-    // Find first segment URL
-    let segUrl = null;
-    for (const line of subText.split('\n')) {
-      const t = line.trim();
-      if (t && !t.startsWith('#')) { segUrl = new URL(t, subUrl).toString(); break; }
-    }
-    if (!segUrl) return res.json({ error: 'No segment found', sub: subText.substring(0, 500) });
-
-    // Test segment with different headers
-    const results = { segmentUrl: segUrl.substring(0, 80), m3u8Url: m3u8Url.substring(0, 80) };
-
-    // Test 1: Normal fetch (what our server does)
-    try {
-      const r = await fetch(segUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36' }, agent: getAgent(segUrl) });
-      const respHeaders = {};
-      r.headers.forEach((v, k) => { respHeaders[k] = v; });
-      results.serverFetch = { status: r.status, headers: respHeaders };
-      if (r.status === 200) {
-        const buf = await r.buffer();
-        results.serverFetch.size = buf.length;
-        results.serverFetch.firstBytes = buf.slice(0, 16).toString('hex');
-        results.serverFetch.isTS = buf[0] === 0x47;
-      } else {
-        results.serverFetch.body = (await r.text()).substring(0, 200);
-      }
-    } catch (e) { results.serverFetch = { error: e.message }; }
-
-    // Test 2: OPTIONS preflight (what browser sends for CORS)
-    try {
-      const r = await fetch(segUrl, {
-        method: 'OPTIONS',
-        headers: {
-          'Origin': 'https://jfilms1.onrender.com',
-          'Access-Control-Request-Method': 'GET',
-          'Access-Control-Request-Headers': 'range'
-        },
-        agent: getAgent(segUrl)
-      });
-      const respHeaders = {};
-      r.headers.forEach((v, k) => { respHeaders[k] = v; });
-      results.optionsPreflight = { status: r.status, headers: respHeaders };
-    } catch (e) { results.optionsPreflight = { error: e.message }; }
-
-    // Test 3: Puppeteer browserFetch
-    try {
-      const bf = await browserFetch(segUrl);
-      results.browserFetch = { ok: bf.ok, status: bf.status, length: bf.length, error: bf.error };
-    } catch (e) { results.browserFetch = { error: e.message }; }
-
-    res.json(results);
-  } catch (e) {
-    res.json({ error: e.message });
-  }
-});
+// Old cdn-test removed (moved before catch-all)
 
