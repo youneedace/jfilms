@@ -3749,8 +3749,17 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       const streamData = await streamRes.json();
 
       if (streamData.success && streamData.url) {
+        // Use XPass embed as primary (reliable, CDN doesn't block user's browser IP)
         servers.push({
           name: 'JFilms Premium',
+          url: type === 'tv'
+            ? `https://play.xpass.top/e/tv/${id}/${season}/${episode}`
+            : `https://play.xpass.top/e/movie/${id}`,
+          embed: true
+        });
+        // Also offer direct HLS as secondary option
+        servers.push({
+          name: 'Direct HLS',
           url: streamData.url,
           embed: false
         });
