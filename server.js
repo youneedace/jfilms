@@ -6,7 +6,6 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 let puppeteer;
-let puppeteerStealth = null;
 try {
   puppeteer = (await import('puppeteer')).default;
 } catch (e) {
@@ -15,15 +14,6 @@ try {
   } catch (e2) {
     console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
   }
-}
-try {
-  const pExtra = (await import('puppeteer-extra')).default;
-  const StealthPlugin = (await import('puppeteer-extra-plugin-stealth')).default;
-  pExtra.use(StealthPlugin());
-  puppeteerStealth = pExtra;
-  console.log('[Puppeteer] Stealth plugin loaded for Flixtor cookie refresh');
-} catch (e) {
-  console.log('[Puppeteer] Stealth plugin not available, using standard puppeteer');
 }
 import fetch from 'node-fetch';
 import crypto from 'crypto';
@@ -363,8 +353,6 @@ const HEADERS_BASE = {
 };
 
 let inMemoryCookies = '';
-let lastCookieRefresh = 0;
-let cookieRefreshInProgress = false;
 
 function getFlixtorCookie() {
   if (inMemoryCookies) return inMemoryCookies;
@@ -375,81 +363,6 @@ function getFlixtorCookie() {
     return data.cookieString || '';
   } catch (e) {
     return '_clrnc=3abba7c177d070ecb1238eadf3308262';
-  }
-}
-
-async function refreshFlixtorCookies() {
-  if (cookieRefreshInProgress) return false;
-  if (Date.now() - lastCookieRefresh < 10 * 60 * 1000) return false;
-  const launcher = puppeteerStealth || puppeteer;
-  if (!launcher) return false;
-
-  cookieRefreshInProgress = true;
-  lastCookieRefresh = Date.now();
-  let browser = null;
-
-  try {
-    console.log('[Flixtor Cookies] Launching stealth browser to get cookies from server IP...');
-    browser = await launcher.launch({
-      headless: 'new',
-      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
-             '--disable-blink-features=AutomationControlled']
-    });
-
-    const page = await browser.newPage();
-    await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
-
-    const existingCookies = getFlixtorCookie();
-    const vipMatch = existingCookies.match(/vipLogin=([^;]+)/);
-    if (vipMatch) {
-      await page.setCookie({
-        name: 'vipLogin',
-        value: decodeURIComponent(vipMatch[1]),
-        domain: '.flixtor.to',
-        path: '/'
-      });
-    }
-
-    console.log('[Flixtor Cookies] Navigating to flixtor.to...');
-    await page.goto('https://flixtor.to/', { waitUntil: 'networkidle2', timeout: 30000 });
-    await page.waitForTimeout(5000);
-
-    const title = await page.title();
-    console.log(`[Flixtor Cookies] Page title: ${title}`);
-
-    if (title.includes('Just a moment') || title.includes('Attention Required')) {
-      console.log('[Flixtor Cookies] Cloudflare challenge detected, waiting longer...');
-      await page.waitForTimeout(10000);
-    }
-
-    const cookies = await page.cookies('https://flixtor.to');
-    const cookieParts = [];
-    for (const c of cookies) {
-      cookieParts.push(`${c.name}=${c.value}`);
-    }
-
-    if (cookieParts.length > 0) {
-      const hasCfClearance = cookies.some(c => c.name === 'cf_clearance');
-      console.log(`[Flixtor Cookies] Got ${cookies.length} cookies, cf_clearance: ${hasCfClearance}`);
-
-      if (hasCfClearance) {
-        inMemoryCookies = cookieParts.join('; ');
-        console.log('[Flixtor Cookies] Cookies refreshed from server IP');
-        cookieRefreshInProgress = false;
-        return true;
-      }
-    }
-
-    console.log('[Flixtor Cookies] Could not get cf_clearance cookie');
-    cookieRefreshInProgress = false;
-    return false;
-  } catch (err) {
-    console.error('[Flixtor Cookies] Error:', err.message);
-    cookieRefreshInProgress = false;
-    return false;
-  } finally {
-    if (browser) try { await browser.close(); } catch {}
   }
 }
 
@@ -2473,58 +2386,6 @@ async function browserFetchInner(url) {
   }
 }
 
-// Persistent browser page for fast CDN segment fetching
-let cdnFetchPage = null;
-let cdnFetchPageBusy = false;
-const cdnFetchQueue = [];
-
-async function getCdnFetchPage() {
-  if (cdnFetchPage && !cdnFetchPage.isClosed()) return cdnFetchPage;
-  const browser = await getBrowser();
-  if (!browser) return null;
-  cdnFetchPage = await browser.newPage();
-  await cdnFetchPage.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
-  // Navigate to xpass origin to get correct CORS context
-  await cdnFetchPage.goto('https://play.xpass.top/', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
-  return cdnFetchPage;
-}
-
-async function cdnBrowserFetch(url) {
-  return new Promise((resolve) => {
-    const run = async () => {
-      cdnFetchPageBusy = true;
-      try {
-        const page = await getCdnFetchPage();
-        if (!page) { resolve({ ok: false, error: 'No page' }); cdnFetchPageBusy = false; return; }
-        const result = await page.evaluate(async (segUrl) => {
-          try {
-            const r = await fetch(segUrl, { mode: 'cors', credentials: 'omit' });
-            if (!r.ok) return { ok: false, status: r.status };
-            const ab = await r.arrayBuffer();
-            const bytes = new Uint8Array(ab);
-            let binary = '';
-            for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-            return { ok: true, data: btoa(binary), length: bytes.length };
-          } catch (e) {
-            return { ok: false, error: e.message };
-          }
-        }, url);
-        resolve(result);
-      } catch (e) {
-        console.log(`[cdnBrowserFetch] Error: ${e.message}`);
-        // Page might be dead, reset it
-        cdnFetchPage = null;
-        resolve({ ok: false, error: e.message });
-      } finally {
-        cdnFetchPageBusy = false;
-        if (cdnFetchQueue.length > 0) cdnFetchQueue.shift()();
-      }
-    };
-    if (!cdnFetchPageBusy) run();
-    else cdnFetchQueue.push(run);
-  });
-}
-
 // Clean shutdown hooks
 process.on('SIGINT', async () => {
   if (browserInstance) {
@@ -2597,83 +2458,13 @@ setInterval(() => {
   console.log(`[Cache Pruner] Cleaned up expired cache entries. Current sizes: liveVisitors=${liveVisitors.size}, cache=${cache.size}, streamCache=${streamCache.size}, subtitlesCache=${subtitlesCache.size}, imdbIdCache=${imdbIdCache.size}, tmdbCache=${tmdbCache.size}`);
 }, 5 * 60 * 1000); // Run every 5 minutes
 
-// Rate limiter for CDN domains that rate-limit by IP (e.g., 4pa.top)
-const cdnRateLimiter = {
-  queue: [],
-  active: 0,
-  maxConcurrent: 1,
-  minDelay: 3000,
-  lastRequestTime: 0,
-  consecutiveFails: 0,
-
-  async acquire() {
-    return new Promise(resolve => {
-      const tryRun = () => {
-        if (this.active < this.maxConcurrent) {
-          const now = Date.now();
-          const elapsed = now - this.lastRequestTime;
-          if (elapsed >= this.minDelay) {
-            this.active++;
-            this.lastRequestTime = Date.now();
-            resolve();
-          } else {
-            setTimeout(tryRun, this.minDelay - elapsed);
-          }
-        } else {
-          this.queue.push(tryRun);
-        }
-      };
-      tryRun();
-    });
-  },
-
-  release() {
-    this.active--;
-    if (this.queue.length > 0) {
-      const next = this.queue.shift();
-      setTimeout(next, this.minDelay);
-    }
-  }
-};
-
-async function fetchWithCdnThrottle(url, options, maxRetries = 3) {
-  const needs4paThrottle = url.includes('4pa.top');
-
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    if (needs4paThrottle) await cdnRateLimiter.acquire();
-
-    try {
-      const response = await fetch(url, options);
-      if (needs4paThrottle) cdnRateLimiter.release();
-
-      if (response.status === 403 && needs4paThrottle && attempt < maxRetries - 1) {
-        cdnRateLimiter.consecutiveFails++;
-        cdnRateLimiter.minDelay = Math.min(8000, 3000 + cdnRateLimiter.consecutiveFails * 2000);
-        const backoff = (attempt + 1) * 5000;
-        console.log(`[CDN Throttle] 403 from 4pa.top, retry ${attempt + 1}/${maxRetries} after ${backoff}ms (delay now ${cdnRateLimiter.minDelay}ms)`);
-        await new Promise(r => setTimeout(r, backoff));
-        continue;
-      }
-      if (needs4paThrottle && response.ok) {
-        if (cdnRateLimiter.consecutiveFails > 0) cdnRateLimiter.consecutiveFails = Math.max(0, cdnRateLimiter.consecutiveFails - 1);
-        if (cdnRateLimiter.minDelay > 3000) cdnRateLimiter.minDelay = Math.max(3000, cdnRateLimiter.minDelay - 500);
-      }
-      return response;
-    } catch (err) {
-      if (needs4paThrottle) cdnRateLimiter.release();
-      if (attempt === maxRetries - 1) throw err;
-      await new Promise(r => setTimeout(r, 1000));
-    }
-  }
-}
-
 // HLS segment prefetching mechanism to prevent buffering on slow hosts
 const playlistSegments = new Map();
 const prefetchQueue = [];
 const activePrefetches = new Set();
 const activePrefetchControllers = new Map(); // maps segmentUrl -> AbortController
 let activePrefetchWorkers = 0;
-const MAX_PREFETCH_WORKERS = 5;
+const MAX_PREFETCH_WORKERS = 5; // Capped to avoid host rate-limiting/blocking
 
 function addPlaylistSegments(playlistUrl, segmentUrls) {
   if (playlistSegments.size > 20) {
@@ -2685,8 +2476,7 @@ function addPlaylistSegments(playlistUrl, segmentUrls) {
 
 function getCachePath(segmentUrl) {
   const isTiktok = segmentUrl.includes('tiktokcdn.com') || segmentUrl.includes('tos-alisg-avt-');
-  const is4pa = segmentUrl.includes('4pa.top/');
-  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok || is4pa;
+  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok;
   const segmentHash = crypto.createHash('md5').update(segmentUrl).digest('hex');
   const ext = isTsSegment ? 'ts' : segmentUrl.includes('.aac') ? 'aac' : segmentUrl.includes('.m4s') ? 'm4s' : 'mp4';
   return path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
@@ -2736,8 +2526,7 @@ function saveSegmentReferer(segUrl, ref) {
 
 async function prefetchSegment(segmentUrl, controller) {
   const isTiktok = segmentUrl.includes('tiktokcdn.com') || segmentUrl.includes('tos-alisg-avt-');
-  const is4pa = segmentUrl.includes('4pa.top/');
-  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok || is4pa;
+  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok;
   const segmentHash = crypto.createHash('md5').update(segmentUrl).digest('hex');
   const ext = isTsSegment ? 'ts' : segmentUrl.includes('.aac') ? 'aac' : segmentUrl.includes('.m4s') ? 'm4s' : 'mp4';
   const cacheFilePath = path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
@@ -2769,17 +2558,13 @@ async function prefetchSegment(segmentUrl, controller) {
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
       'Referer': refererVal
     };
-    if (segmentUrl.includes('1x2.space') || segmentUrl.includes('4pa.top')) {
-      headers['Origin'] = 'https://play.xpass.top';
-    }
 
-    const fetchFn = segmentUrl.includes('4pa.top') ? fetchWithCdnThrottle : fetch;
-    const response = await fetchFn(segmentUrl, {
-      headers,
-      agent: getAgent(segmentUrl),
-      timeout: (segmentUrl.includes('1x2.space') || segmentUrl.includes('4pa.top')) ? 15000 : 10000,
+    const response = await fetch(segmentUrl, { 
+      headers, 
+      agent: getAgent(segmentUrl), 
+      timeout: 10000,
       signal: controller.signal
-    }, 2);
+    });
     if (response.ok) {
       const buffer = await response.buffer();
       const contentLengthStr = response.headers.get('content-length');
@@ -2856,9 +2641,7 @@ function triggerBackgroundPrefetch(segmentUrl) {
       }
     } catch (e) {}
 
-    const is4paCdn = segments[segmentIndex]?.includes('4pa.top');
-    if (is4paCdn) return;
-    const prefetchCount = 6;
+    const prefetchCount = 6; // Prefetch 6 segments ahead to buffer further ahead for smooth skips
     for (let i = 1; i <= prefetchCount; i++) {
       const nextIdx = segmentIndex + i;
       if (nextIdx >= segments.length) break;
@@ -2908,8 +2691,7 @@ app.get('/api/hls-stream', async (req, res) => {
 
   const isTiktok = url.includes('tiktokcdn.com') || url.includes('tos-alisg-avt-');
   const is1x2Content = url.includes('1x2.space/content/');
-  const is4paContent = url.includes('4pa.top/');
-  const isTsSegment = url.includes('.ts') || url.includes('seg.html') || url.includes('/seg/') || url.includes('enproxy') || isTiktok || is1x2Content || is4paContent;
+  const isTsSegment = url.includes('.ts') || url.includes('seg.html') || url.includes('/seg/') || url.includes('enproxy') || isTiktok || is1x2Content;
   const isSegment = isTsSegment || url.includes('.aac') || url.includes('.mp4') || url.includes('.m4s') || url.includes('.woff') || url.includes('.woff2');
 
   // Stream binary video/audio segments directly to client instead of redirecting.
@@ -2965,7 +2747,7 @@ app.get('/api/hls-stream', async (req, res) => {
       if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
         headers['Referer'] = 'https://flixtor.to/';
         headers['Origin'] = 'https://flixtor.to';
-      } else if (url.includes('1x2.space') || url.includes('4pa.top')) {
+      } else if (url.includes('1x2.space')) {
         headers['Referer'] = 'https://play.xpass.top/';
         headers['Origin'] = 'https://play.xpass.top';
         // Add stored CDN cookies
@@ -2983,102 +2765,18 @@ app.get('/api/hls-stream', async (req, res) => {
         saveSegmentReferer(url, referer);
       }
 
-      // For 1x2.space CDN: manually handle 302 redirect to avoid node-fetch redirect issues
-      let segmentResponse;
-      const is1x2 = url.includes('1x2.space');
-      if (is1x2) {
-        // Step 1: Get the redirect URL without following it
-        const redirectRes = await fetch(url, {
-          headers,
-          agent: getAgent(url),
-          timeout: 15000,
-          signal: controller.signal,
-          redirect: 'manual'
-        });
-        const redirectTarget = redirectRes.headers.get('location');
-        if (redirectRes.status >= 300 && redirectRes.status < 400 && redirectTarget) {
-          console.log(`[HLS Proxy] 1x2 redirect -> ${redirectTarget.substring(0, 80)}...`);
-          // Step 2: Fetch the actual content from the CDN target directly
-          const cdnHeaders = {
-            'Referer': 'https://play.xpass.top/',
-            'Origin': 'https://play.xpass.top',
-            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            'Accept': '*/*',
-            'Accept-Encoding': 'gzip, deflate, br'
-          };
-          segmentResponse = await fetch(redirectTarget, {
-            headers: cdnHeaders,
-            agent: getAgent(redirectTarget),
-            timeout: 15000,
-            signal: controller.signal
-          });
-        } else if (redirectRes.ok) {
-          segmentResponse = redirectRes;
-        } else {
-          segmentResponse = redirectRes;
-        }
-      } else {
-        const fetchFn = url.includes('4pa.top') ? fetchWithCdnThrottle : fetch;
-        segmentResponse = await fetchFn(url, {
-          headers,
-          agent: getAgent(url),
-          timeout: (url.includes('4pa.top')) ? 15000 : 10000,
-          signal: controller.signal
-        }, 2);
-      }
+      let segmentResponse = await fetch(url, {
+        headers,
+        agent: getAgent(url),
+        timeout: url.includes('1x2.space') ? 3000 : 10000,
+        signal: controller.signal
+      });
 
-      // Check for CDN rate-limit placeholder (tiny RIFF/WAV response) + retry once
-      let isRateLimited = false;
-      if (segmentResponse.ok && (is1x2 || url.includes('4pa.top'))) {
-        const buf = await segmentResponse.buffer();
-        if (buf.length < 500) {
-          console.log(`[HLS Proxy] Segment too small (${buf.length} bytes, starts: ${buf.slice(0,4).toString('hex')}), retrying after delay...`);
-          // Retry once after a delay
-          await new Promise(r => setTimeout(r, 1500));
-          try {
-            let retryRes;
-            if (is1x2) {
-              const rr = await fetch(url, { headers, agent: getAgent(url), timeout: 15000, signal: controller.signal, redirect: 'manual' });
-              const rt = rr.headers.get('location');
-              if (rr.status >= 300 && rr.status < 400 && rt) {
-                retryRes = await fetch(rt, {
-                  headers: { 'Referer': 'https://play.xpass.top/', 'Origin': 'https://play.xpass.top', 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36', 'Accept': '*/*' },
-                  agent: getAgent(rt), timeout: 15000, signal: controller.signal
-                });
-              } else {
-                retryRes = rr;
-              }
-            } else {
-              retryRes = await fetch(url, { headers, agent: getAgent(url), timeout: 15000, signal: controller.signal });
-            }
-            if (retryRes.ok) {
-              const retryBuf = await retryRes.buffer();
-              if (retryBuf.length > 500) {
-                console.log(`[HLS Proxy] Retry successful: ${retryBuf.length} bytes`);
-                // Reconstruct a fake response with the buffer
-                segmentResponse = { ok: true, status: 200, headers: retryRes.headers, buffer: () => Promise.resolve(retryBuf) };
-              } else {
-                console.log(`[HLS Proxy] Retry still small: ${retryBuf.length} bytes`);
-                isRateLimited = true;
-              }
-            }
-          } catch (retryErr) {
-            console.log(`[HLS Proxy] Retry failed: ${retryErr.message}`);
-            isRateLimited = true;
-          }
-        } else {
-          // Buffer was fine, reconstruct response with it
-          segmentResponse = { ok: true, status: 200, headers: segmentResponse.headers, buffer: () => Promise.resolve(buf) };
-        }
-      }
-
-      // If CDN blocks Node.js fetch (403) or returns rate-limit placeholder, use browser fetch
-      if ((!segmentResponse.ok || isRateLimited) && (is1x2 || url.includes('4pa.top'))) {
-        if (!isRateLimited) console.log(`[HLS Proxy] Node fetch got ${segmentResponse.status}, trying browser fetch...`);
-        else console.log(`[HLS Proxy] Rate-limited, trying browser fetch...`);
+      // If CDN blocks Node.js fetch (403), use Puppeteer's real browser to fetch
+      if (!segmentResponse.ok && url.includes('1x2.space')) {
+        console.log(`[HLS Proxy] Node fetch got ${segmentResponse.status}, trying Puppeteer browser fetch...`);
         try {
-          // Use fast cdnBrowserFetch for 1x2.space (uses persistent page with fetch API)
-          const browserResult = is1x2 ? await cdnBrowserFetch(url) : await browserFetchQueued(url);
+          const browserResult = await browserFetchQueued(url);
           if (browserResult.ok && browserResult.data) {
             const buffer = Buffer.from(browserResult.data, 'base64');
             const headerHex = buffer.slice(0, 16).toString('hex');
@@ -3095,11 +2793,8 @@ app.get('/api/hls-stream', async (req, res) => {
 
             let finalBuffer = buffer;
             // Strip PNG header if present (some CDNs prepend a fake PNG header)
-            if (buffer.length > 50 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
-              const iendMarker = Buffer.from('IEND');
-              const iendPos = buffer.indexOf(iendMarker);
-              const pngEnd = iendPos >= 0 ? iendPos + 8 : 67;
-              finalBuffer = buffer.slice(pngEnd);
+            if (buffer.length > 120 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+              finalBuffer = buffer.slice(120);
             }
 
             // Auto-detect content type from actual bytes
@@ -3137,53 +2832,20 @@ app.get('/api/hls-stream', async (req, res) => {
         }
       }
 
-      if (!segmentResponse.ok && !isRateLimited) {
+      if (!segmentResponse.ok) {
         const errBody = await segmentResponse.text().catch(() => '');
         console.error(`[HLS Proxy] Segment fetch FAILED: ${segmentResponse.status} ${segmentResponse.statusText} for ${url.substring(0, 80)} | Body: ${errBody.substring(0, 100)}`);
         return res.status(segmentResponse.status).send(`Failed to fetch segment: ${segmentResponse.statusText}`);
       }
 
       const buffer = await segmentResponse.buffer();
-
-      // Double-check for rate-limit placeholder (RIFF header or tiny response)
-      if (buffer.length < 500 && (is1x2 || url.includes('4pa.top'))) {
-        console.log(`[HLS Proxy] Segment buffer too small (${buffer.length} bytes), rate-limited. Trying browser fetch...`);
-        try {
-          const browserResult = is1x2 ? await cdnBrowserFetch(url) : await browserFetchQueued(url);
-          if (browserResult.ok && browserResult.data) {
-            const browserBuffer = Buffer.from(browserResult.data, 'base64');
-            if (browserBuffer.length > 500) {
-              let bFinal = browserBuffer;
-              if (browserBuffer.length > 50 && browserBuffer[0] === 0x89 && browserBuffer[1] === 0x50 && browserBuffer[2] === 0x4e && browserBuffer[3] === 0x47) {
-                const iendPos = browserBuffer.indexOf(Buffer.from('IEND'));
-                const pngEnd = iendPos >= 0 ? iendPos + 8 : 67;
-                bFinal = browserBuffer.slice(pngEnd);
-              }
-              res.setHeader('Content-Type', ext === 'ts' ? 'video/mp2t' : 'video/mp4');
-              res.setHeader('Content-Length', bFinal.length);
-              res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
-              res.send(bFinal);
-              return;
-            }
-          }
-        } catch (e) {
-          console.log(`[HLS Proxy] Puppeteer fallback failed: ${e.message}`);
-        }
-        return res.status(503).send('Segment rate-limited');
-      }
-
       let finalBuffer = buffer;
-      const hasPngHeader = buffer.length > 50 &&
+      const hasPngHeader = buffer.length > 120 &&
           buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
           buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a;
       if (hasPngHeader) {
-        // Find the IEND chunk to determine actual PNG header size
-        const iendMarker = Buffer.from('IEND');
-        const iendPos = buffer.indexOf(iendMarker);
-        // PNG IEND chunk: 4-byte length (0) + 4-byte type "IEND" + 4-byte CRC = ends 8 bytes after "IEND" text
-        const pngEnd = iendPos >= 0 ? iendPos + 8 : 67;
-        console.log(`[HLS Proxy] Stripping ${pngEnd}-byte PNG header from segment: ${segmentHash}`);
-        finalBuffer = buffer.slice(pngEnd);
+        console.log(`[HLS Proxy] Stripping 120-byte PNG header from segment: ${segmentHash}`);
+        finalBuffer = buffer.slice(120);
       }
 
       const contentType = ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'm4s' ? 'video/iso.segment' : 'video/mp4';
@@ -3251,8 +2913,7 @@ app.get('/api/hls-stream', async (req, res) => {
     if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
       headers['Referer'] = 'https://flixtor.to/';
       headers['Origin'] = 'https://flixtor.to';
-    } else if (url.includes('1x2.space') || url.includes('4pa.top')) {
-      headers['Origin'] = 'https://play.xpass.top';
+    } else if (url.includes('1x2.space')) {
       try {
         const cdnDomain = new URL(url).hostname;
         const stored = cdnCookies.get(cdnDomain);
@@ -3305,8 +2966,7 @@ app.get('/api/hls-stream', async (req, res) => {
       const absoluteUrl = new URL(trimmed, parentUrl).toString();
       const isTiktokUrl = absoluteUrl.includes('tiktokcdn.com') || absoluteUrl.includes('tos-alisg-avt-');
       const is1x2Content = absoluteUrl.includes('1x2.space/content/');
-      const is4paContent = absoluteUrl.includes('4pa.top/');
-      const isTsSegmentUrl = absoluteUrl.includes('.ts') || absoluteUrl.includes('seg.html') || absoluteUrl.includes('/seg/') || absoluteUrl.includes('enproxy') || isTiktokUrl || is1x2Content || is4paContent;
+      const isTsSegmentUrl = absoluteUrl.includes('.ts') || absoluteUrl.includes('seg.html') || absoluteUrl.includes('/seg/') || absoluteUrl.includes('enproxy') || isTiktokUrl || is1x2Content;
       const isSegmentUrl = isTsSegmentUrl || absoluteUrl.includes('.aac') || absoluteUrl.includes('.mp4') || absoluteUrl.includes('.m4s') || absoluteUrl.includes('.woff') || absoluteUrl.includes('.woff2');
 
       if (isSegmentUrl) {
@@ -3627,16 +3287,10 @@ app.get('/api/resolve-stream', async (req, res) => {
 
     await page.setRequestInterception(true);
 
-    let allM3u8Urls = [];
     const checkRequest = (requestUrl) => {
       const isM3U8 = requestUrl.includes('.m3u8') || (requestUrl.includes('.txt') && (requestUrl.includes('master') || requestUrl.includes('playlist')));
-      if (isM3U8 && !requestUrl.includes('subtitles') && !requestUrl.includes('caption') && !requestUrl.includes('jwpltx.com') && !requestUrl.includes('ping.gif')) {
-        allM3u8Urls.push(requestUrl);
-        // Prefer master/playlist URLs over sub-variant URLs
-        const isMaster = requestUrl.includes('master.m3u8') || requestUrl.includes('playlist.m3u8') || requestUrl.includes('/720p/') || requestUrl.includes('/1080p/') || requestUrl.includes('/480p/');
-        if (!m3u8Url || isMaster) {
-          m3u8Url = requestUrl;
-        }
+      if (isM3U8 && !requestUrl.includes('subtitles') && !requestUrl.includes('caption')) {
+        m3u8Url = requestUrl;
         resolved = true;
       }
     };
@@ -3667,124 +3321,14 @@ app.get('/api/resolve-stream', async (req, res) => {
       }
     });
 
-    // CDN hostnames known to rate-limit server IPs
-    const RATE_LIMITED_CDNS = ['vip.1x2.space'];
-    const PREFERRED_CDNS = ['tok.1x2.space', 'tik.1x2.space', 'mol.1x2.space'];
+    // Short-lived page load, resolved promise resolves as soon as we intercept the HLS request
+    page.goto(cleanUrl, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
 
-    // Use XPass embed directly instead of vidgod.net (which may be down)
-    let resolveUrl = cleanUrl;
-    if (id && cleanUrl.includes('vidgod.net')) {
-      resolveUrl = type === 'movie'
-        ? `https://play.xpass.top/e/movie/${id}`
-        : `https://play.xpass.top/e/tv/${id}/${season}/${episode}`;
-      console.log(`[Stream Resolver] Layer 2 using XPass embed directly: ${resolveUrl}`);
-    }
-
-    page.goto(resolveUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(err => {
-      console.log(`[Stream Resolver] Layer 2 page.goto error: ${err.message}`);
-    });
-
-    // Polling lookup for intercepted request (30s timeout for slow containers)
+    // Polling lookup for intercepted request
     let checkAttempts = 0;
-    while (checkAttempts < 300 && !resolved) {
+    while (checkAttempts < 120 && !resolved) {
       await new Promise(r => setTimeout(r, 100));
       checkAttempts++;
-    }
-    // Extra wait for more m3u8 URLs to arrive (master + variants)
-    if (resolved && allM3u8Urls.length > 0) {
-      await new Promise(r => setTimeout(r, 2000));
-      const best = allM3u8Urls.find(u => u.includes('master.m3u8') || u.includes('playlist.m3u8') || u.includes('/720p/') || u.includes('/1080p/'));
-      if (best) m3u8Url = best;
-    }
-    console.log(`[Stream Resolver] Layer 2 poll completed after ${checkAttempts * 100}ms, resolved=${resolved}, url=${m3u8Url ? 'found' : 'none'} (${allM3u8Urls.length} total m3u8 URLs)`);
-
-    // If the default server uses a rate-limited CDN, try alternative servers
-    if (m3u8Url) {
-      try {
-        const defaultCdn = new URL(m3u8Url).hostname;
-        if (RATE_LIMITED_CDNS.includes(defaultCdn)) {
-          console.log(`[Stream Resolver] Default CDN ${defaultCdn} is rate-limited, trying alternative servers...`);
-          const firstM3u8 = m3u8Url; // save as fallback
-
-          // Click the Servers button (cloud icon near bottom-right of JWPlayer)
-          try {
-            await page.evaluate(() => {
-              const serverBtn = [...document.querySelectorAll('.jw-icon')].find(el => el.getAttribute('aria-label') === 'Servers');
-              if (serverBtn) serverBtn.click();
-            });
-            await new Promise(r => setTimeout(r, 1500));
-
-            // Get server list — find all visible text elements matching server name patterns
-            const servers = await page.evaluate(() => {
-              const items = [];
-              const serverPattern = /^(VIP|FIL|LUL|MOL|MIX|SAF|VXR|VRK|TOK|TIK|CF|FAST)\s*\d*$/i;
-              const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
-              while (walker.nextNode()) {
-                const el = walker.currentNode;
-                const rect = el.getBoundingClientRect();
-                if (rect.width <= 0 || rect.height <= 0) continue;
-                // Get own text only (not children's text)
-                const ownText = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join('');
-                if (ownText && serverPattern.test(ownText) && !el.classList.contains('active-source')) {
-                  items.push({ text: ownText, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) });
-                }
-              }
-              return items;
-            });
-
-            console.log(`[Stream Resolver] Found ${servers.length} alternative servers: ${servers.map(s => s.text).join(', ')}`);
-
-            for (const server of servers) {
-              m3u8Url = null;
-              allM3u8Urls = [];
-              resolved = false;
-              await page.mouse.click(server.x, server.y);
-
-              // Wait longer for all m3u8 requests to come in (master + variants)
-              let serverCheck = 0;
-              while (serverCheck < 80 && !resolved) {
-                await new Promise(r => setTimeout(r, 100));
-                serverCheck++;
-              }
-              // Extra wait for more m3u8 URLs to arrive
-              if (resolved) await new Promise(r => setTimeout(r, 2000));
-
-              // Pick best URL: prefer master/playlist over sub-variants
-              if (allM3u8Urls.length > 0) {
-                const best = allM3u8Urls.find(u => u.includes('master.m3u8') || u.includes('playlist.m3u8') || u.includes('/720p/') || u.includes('/1080p/'));
-                if (best) m3u8Url = best;
-                else m3u8Url = allM3u8Urls[0];
-              }
-
-              if (m3u8Url) {
-                const altCdn = new URL(m3u8Url).hostname;
-                if (!RATE_LIMITED_CDNS.includes(altCdn)) {
-                  console.log(`[Stream Resolver] Server ${server.text} uses non-rate-limited CDN: ${altCdn} (picked from ${allM3u8Urls.length} URLs)`);
-                  break;
-                }
-                console.log(`[Stream Resolver] Server ${server.text} also uses rate-limited CDN: ${altCdn}, trying next...`);
-              }
-
-              // Re-open menu
-              await page.evaluate(() => {
-                const serverBtn = [...document.querySelectorAll('.jw-icon')].find(el => el.getAttribute('aria-label') === 'Servers');
-                if (serverBtn) serverBtn.click();
-              });
-              await new Promise(r => setTimeout(r, 1000));
-            }
-          } catch (serverErr) {
-            console.log(`[Stream Resolver] Server switching failed: ${serverErr.message}`);
-          }
-
-          // If no better CDN found, fall back to first
-          if (!m3u8Url || RATE_LIMITED_CDNS.includes(new URL(m3u8Url).hostname)) {
-            m3u8Url = firstM3u8;
-            console.log(`[Stream Resolver] No non-rate-limited server found, using default: ${defaultCdn}`);
-          }
-        }
-      } catch (cdnCheckErr) {
-        console.log(`[Stream Resolver] CDN check error: ${cdnCheckErr.message}`);
-      }
     }
 
     if (m3u8Url) {
@@ -3794,7 +3338,7 @@ app.get('/api/resolve-stream', async (req, res) => {
         const streamRes = await fetch(m3u8Url, {
           headers: {
             'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Referer': resolveUrl || cleanUrl
+            'Referer': cleanUrl
           },
           timeout: 3000,
           agent: getAgent(m3u8Url)
@@ -4004,94 +3548,36 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       }
     }
 
-    // Resolve stream — try Flixtor first (uses xcdn.to CDN, no rate limit),
-    // then fall back to XPass (uses mov3.4pa.top which rate-limits)
+    // Resolve stream via XPass/Puppeteer to get direct m3u8 URL
     const servers = [];
-    let streamSource = 'none';
-    let flixtorError = null;
-
-    // Try Flixtor VIP stream first — refresh cookies from server IP if needed
     try {
-      let flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
-      if (!flixtorId && !cookieRefreshInProgress) {
-        console.log('[Source] Flixtor ID lookup failed, refreshing cookies from server IP...');
-        const refreshed = await refreshFlixtorCookies();
-        if (refreshed) {
-          flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
-        }
-      }
-      if (flixtorId) {
-        const watchUrl = type === 'tv'
-          ? `${FLIXTOR}/watch/tv/${flixtorId}/season-${season}/episode-${episode}`
-          : `${FLIXTOR}/watch/movie/${flixtorId}/`;
-        const apiType = type === 'tv' ? 'e' : 'm';
-        const flixtorPath = type === 'tv'
-          ? `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}/${season}/${episode}`
-          : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
+      const xpassUrl = type === 'tv'
+        ? `https://play.xpass.top/e/tv/${id}/${season}/${episode}`
+        : `https://play.xpass.top/e/movie/${id}`;
 
-        console.log(`[Source] Trying Flixtor stream for ${type} ${id} (Flixtor ID: ${flixtorId})`);
-        const raw = await curlFetch(flixtorPath, {
-          'Referer': watchUrl,
-          'User-Agent': req.headers['user-agent'] || HEADERS_BASE['User-Agent']
+      console.log(`[Source] Resolving stream via internal resolve-stream for ${type} ${id}`);
+      const resolveUrl = `http://127.0.0.1:${process.env.PORT || 3002}/api/resolve-stream?url=${encodeURIComponent(xpassUrl)}`;
+      const streamRes = await fetch(resolveUrl, {
+        headers: {
+          'Referer': 'https://jfilms1.onrender.com/',
+          'Origin': 'https://jfilms1.onrender.com'
+        },
+        timeout: 120000
+      });
+      const streamData = await streamRes.json();
+
+      if (streamData.success && streamData.url) {
+        servers.push({
+          name: 'JFilms Premium',
+          url: streamData.url,
+          embed: false
         });
-
-        if (raw && !raw.includes('VIP Only') && !raw.includes('alert-info') && raw.trim().length > 10) {
-          const decoded = decryptFlixtor(raw.trim());
-          const parsed = JSON.parse(decoded);
-          if (parsed && parsed.file) {
-            const proxyUrl = `/api/hls-stream?url=${encodeURIComponent(parsed.file)}&ref=${encodeURIComponent('https://flixtor.to/')}`;
-            servers.push({
-              name: 'JFilms Premium',
-              url: proxyUrl,
-              embed: false
-            });
-            console.log(`[Source] Flixtor stream resolved: ${parsed.file.substring(0, 80)}...`);
-            streamSource = 'flixtor';
-          }
-        } else {
-          flixtorError = raw?.includes('VIP Only') ? 'VIP Only' : raw?.includes('alert-info') ? 'alert-info' : `short response (${raw?.trim().length} chars)`;
-          console.log(`[Source] Flixtor returned empty/VIP-blocked response: ${flixtorError}`);
-        }
+        console.log(`[Source] Stream resolved successfully for ${type} ${id}`);
       } else {
-        flixtorError = 'Flixtor ID not found';
+        console.log(`[Source] Stream resolution failed: ${streamData.error || 'unknown'}`);
       }
-    } catch (flixtorErr) {
-      flixtorError = flixtorErr.message;
-      console.error(`[Source] Flixtor stream error:`, flixtorErr.message);
-    }
-
-    // Fall back to XPass/Puppeteer if Flixtor failed
-    if (servers.length === 0) {
-      try {
-        const xpassUrl = type === 'tv'
-          ? `https://play.xpass.top/e/tv/${id}/${season}/${episode}`
-          : `https://play.xpass.top/e/movie/${id}`;
-
-        console.log(`[Source] Resolving stream via internal resolve-stream for ${type} ${id}`);
-        const resolveUrl = `http://127.0.0.1:${process.env.PORT || 3002}/api/resolve-stream?url=${encodeURIComponent(xpassUrl)}`;
-        const streamRes = await fetch(resolveUrl, {
-          headers: {
-            'Referer': 'https://jfilms1.onrender.com/',
-            'Origin': 'https://jfilms1.onrender.com'
-          },
-          timeout: 120000
-        });
-        const streamData = await streamRes.json();
-
-        if (streamData.success && streamData.url) {
-          servers.push({
-            name: 'JFilms Premium',
-            url: streamData.url,
-            embed: false
-          });
-          console.log(`[Source] XPass stream resolved successfully for ${type} ${id}`);
-          streamSource = 'xpass';
-        } else {
-          console.log(`[Source] XPass stream resolution failed: ${streamData.error || 'unknown'}`);
-        }
-      } catch (resolveErr) {
-        console.error(`[Source] XPass stream resolution error:`, resolveErr.message);
-      }
+    } catch (resolveErr) {
+      console.error(`[Source] Stream resolution error:`, resolveErr.message);
     }
 
     // Fallback to VidGod embed if direct resolution failed
@@ -4146,8 +3632,7 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
         file: servers[0].url,
         embed: servers[0].embed,
         servers: servers,
-        tracks: [],
-        _debug: { streamSource, flixtorError }
+        tracks: []
       }
     });
   } catch (err) {
