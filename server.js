@@ -5659,13 +5659,16 @@ app.get('/api/cdn-test', async (req, res) => {
     const masterResp = await fetch(m3u8Url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://play.xpass.top/' }, agent: getAgent(m3u8Url) });
     const masterText = await masterResp.text();
     let subUrl = null;
-    for (const line of masterText.split('\n')) { const t = line.trim(); if (t && !t.startsWith('#')) { subUrl = new URL(t, m3u8Url).toString(); break; } }
-    if (!subUrl) return res.json({ error: 'No sub-playlist', master: masterText.substring(0, 300) });
+    for (const line of masterText.split('\n')) { const t = line.trim(); if (t && !t.startsWith('#') && (t.includes('m3u8') || t.includes('playlist') || t.includes('1x2.space'))) { subUrl = new URL(t, m3u8Url).toString(); break; } }
+    if (!subUrl) {
+      for (const line of masterText.split('\n')) { const t = line.trim(); if (t && !t.startsWith('#') && !t.includes('jwp')) { subUrl = new URL(t, m3u8Url).toString(); break; } }
+    }
+    if (!subUrl) return res.json({ error: 'No sub-playlist', master: masterText.substring(0, 500) });
     const subResp = await fetch(subUrl, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://play.xpass.top/' }, agent: getAgent(subUrl) });
     const subText = await subResp.text();
     let segUrl = null;
-    for (const line of subText.split('\n')) { const t = line.trim(); if (t && !t.startsWith('#')) { segUrl = new URL(t, subUrl).toString(); break; } }
-    if (!segUrl) return res.json({ error: 'No segment', sub: subText.substring(0, 500) });
+    for (const line of subText.split('\n')) { const t = line.trim(); if (t && !t.startsWith('#') && t.length > 5) { const abs = new URL(t, subUrl).toString(); if (abs.includes('1x2.space/content/')) { segUrl = abs; break; } } }
+    if (!segUrl) return res.json({ error: 'No 1x2 segment found', sub: subText.substring(0, 800) });
     const results = { segmentUrl: segUrl.substring(0, 80) };
     try {
       const r = await fetch(segUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36' }, agent: getAgent(segUrl) });
