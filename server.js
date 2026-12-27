@@ -2758,15 +2758,23 @@ app.get('/api/hls-stream', async (req, res) => {
             const headerHex = buffer.slice(0, 16).toString('hex');
             console.log(`[HLS Proxy] Puppeteer browser fetch succeeded: ${buffer.length} bytes, header: ${headerHex}`);
 
-            // Skip PNG header check and serve
             let finalBuffer = buffer;
-            const hasPngHeader = buffer.length > 120 &&
-                buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
-            if (hasPngHeader) {
+            // Strip PNG header if present (some CDNs prepend a fake PNG header)
+            if (buffer.length > 120 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
               finalBuffer = buffer.slice(120);
             }
 
-            const contentType = ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'm4s' ? 'video/iso.segment' : 'video/mp4';
+            // Auto-detect content type from actual bytes
+            let contentType = 'application/octet-stream';
+            if (finalBuffer[0] === 0x47) {
+              contentType = 'video/mp2t'; // MPEG-TS
+            } else if (finalBuffer.length > 7 && finalBuffer[4] === 0x66 && finalBuffer[5] === 0x74 && finalBuffer[6] === 0x79 && finalBuffer[7] === 0x70) {
+              contentType = 'video/mp4'; // fMP4/MP4
+            } else if (finalBuffer.length > 3 && finalBuffer[0] === 0x1a && finalBuffer[1] === 0x45 && finalBuffer[2] === 0xdf && finalBuffer[3] === 0xa3) {
+              contentType = 'video/webm'; // WebM/MKV
+            } else {
+              contentType = 'video/mp2t'; // Default to TS for HLS
+            }
             res.setHeader('Content-Type', contentType);
             res.setHeader('Content-Length', finalBuffer.length);
             res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
@@ -2932,12 +2940,6 @@ app.get('/api/hls-stream', async (req, res) => {
         segmentUrls.push(absoluteUrl);
         if (referer) {
           saveSegmentReferer(absoluteUrl, referer);
-        }
-
-        // For 1x2.space content segments, let the user's browser fetch directly from CDN
-        // Server proxy gets 403 from this CDN (datacenter IP blocking)
-        if (is1x2Content) {
-          return absoluteUrl;
         }
 
         const encodedUrl = Buffer.from(absoluteUrl).toString('base64');
