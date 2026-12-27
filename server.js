@@ -5512,4 +5512,16 @@ app.get('*', (req, res) => {
   res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
 });
 
-httpServer.listen(PORT, () => console.log(`Live on ${PORT}`));
+httpServer.listen(PORT, () => {
+  console.log(`Live on ${PORT}`);
+  // Auto-refresh cookies on startup if no valid cookies exist
+  if (!getFlixtorCookie() || getFlixtorCookie() === '_clrnc=3abba7c177d070ecb1238eadf3308262') {
+    console.log('[Startup] No valid cookies found, running cookie refresher...');
+    import('./cookie-refresher.js').then(m => {
+      if (m.refreshCookies) m.refreshCookies().then(ok => {
+        if (ok) console.log('[Startup] Cookie refresh succeeded');
+        else console.log('[Startup] Cookie refresh failed - streams may not work');
+      }).catch(e => console.log('[Startup] Cookie refresh error:', e.message));
+    }).catch(e => console.log('[Startup] Could not load cookie-refresher:', e.message));
+  }
+});

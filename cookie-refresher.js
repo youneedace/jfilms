@@ -131,3 +131,5 @@ if (args.includes('--loop')) {
 } else {
   refreshCookies().then(ok => process.exit(ok ? 0 : 1));
 }
+
+export { refreshCookies };
