@@ -761,6 +761,52 @@ async function browserFlixtorSearch(title, type) {
       '[data-href*="/watch/"]'
     ];
 
+    // Helper: extract title and year from URL slug (e.g. /watch/movie/123/the-passenger-2025)
+    function titleFromSlug(parts, watchIdx) {
+      const slug = parts[watchIdx + 3] || '';
+      if (!slug) return { title: '', year: '' };
+      // Check if last part of slug is a 4-digit year
+      const slugParts = slug.split('-');
+      let year = '';
+      const lastPart = slugParts[slugParts.length - 1];
+      if (/^(19|20)\d{2}$/.test(lastPart)) {
+        year = lastPart;
+        slugParts.pop();
+      }
+      // Convert remaining slug to title (hyphens to spaces, capitalize words)
+      const title = slugParts.join(' ').replace(/\b\w/g, c => c.toUpperCase());
+      return { title, year };
+    }
+
+    // Helper: extract title from any element using multiple strategies
+    function extractTitle(el, parts, watchIdx) {
+      // Strategy 1: DOM child elements
+      const titleEl = el.querySelector('.title, .name, h3, h4, strong, span:not(.btn):not(.badge)');
+      let elTitle = titleEl ? titleEl.textContent.trim() : '';
+      // Strategy 2: img alt text
+      if (!elTitle || elTitle === 'Watch Now') {
+        const img = el.querySelector('img');
+        elTitle = img ? (img.alt || '').trim() : '';
+      }
+      // Strategy 3: element title attribute
+      if (!elTitle || elTitle === 'Watch Now') {
+        elTitle = el.getAttribute('title') || '';
+      }
+      // Strategy 4: aria-label
+      if (!elTitle || elTitle === 'Watch Now') {
+        elTitle = el.getAttribute('aria-label') || '';
+      }
+      // Strategy 5: URL slug (always works)
+      if (!elTitle || elTitle === 'Watch Now' || elTitle === 'Unknown') {
+        const fromSlug = titleFromSlug(parts, watchIdx);
+        return fromSlug;
+      }
+      // Extract year from caption elements
+      const captionEl = el.querySelector('.caption, .year, .meta, small');
+      const yearText = captionEl ? captionEl.textContent.replace(/\D/g, '').substring(0, 4) : '';
+      return { title: elTitle, year: yearText || titleFromSlug(parts, watchIdx).year };
+    }
+
     // First try .search-result elements (Flixtor's psearch structure)
     document.querySelectorAll('.search-result[data-href], [data-href*="/watch/"]').forEach(el => {
       const href = el.getAttribute('data-href') || '';
@@ -770,10 +816,7 @@ async function browserFlixtorSearch(title, type) {
         if (watchIdx >= 0 && parts[watchIdx + 1] && parts[watchIdx + 2]) {
           const elType = parts[watchIdx + 1] === 'tv' ? 'tv' : 'movie';
           const id = parts[watchIdx + 2];
-          const titleEl = el.querySelector('.title, .name, h3, h4, strong');
-          const elTitle = titleEl ? titleEl.textContent.trim() : '';
-          const captionEl = el.querySelector('.caption, .year, .meta, small');
-          const yearText = captionEl ? captionEl.textContent.replace(/\D/g, '').substring(0, 4) : '';
+          const { title: elTitle, year: yearText } = extractTitle(el, parts, watchIdx);
           if (id && !items.find(i => i.id === id)) {
             items.push({ id, type: elType, title: elTitle || 'Unknown', year: yearText });
           }
@@ -792,19 +835,7 @@ async function browserFlixtorSearch(title, type) {
             if (watchIdx >= 0 && parts[watchIdx + 1] && parts[watchIdx + 2]) {
               const elType = parts[watchIdx + 1] === 'tv' ? 'tv' : 'movie';
               const id = parts[watchIdx + 2];
-              // Try to get title from child elements, not the whole link text
-              const titleEl = el.querySelector('.title, .name, h3, h4, strong, span:not(.btn):not(.badge)');
-              let elTitle = titleEl ? titleEl.textContent.trim() : '';
-              if (!elTitle || elTitle === 'Watch Now') {
-                // Try img alt text
-                const img = el.querySelector('img');
-                elTitle = img ? (img.alt || '').trim() : '';
-              }
-              if (!elTitle || elTitle === 'Watch Now') {
-                elTitle = el.getAttribute('title') || '';
-              }
-              const captionEl = el.querySelector('.caption, .year, .meta, small');
-              const yearText = captionEl ? captionEl.textContent.replace(/\D/g, '').substring(0, 4) : '';
+              const { title: elTitle, year: yearText } = extractTitle(el, parts, watchIdx);
               if (id && !items.find(i => i.id === id)) {
                 items.push({ id, type: elType, title: elTitle || 'Unknown', year: yearText });
               }
@@ -877,36 +908,50 @@ async function getFlixtorId(type, tmdbId, clientUA) {
         const releaseYear = (tmdbInfo.release_date || tmdbInfo.first_air_date || '').substring(0, 4);
         const titleLower = title.toLowerCase().trim();
 
+        // Normalize for comparison (lowercase, remove non-alphanumeric)
+        const normalize = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const titleNorm = normalize(title);
+
         // 1. Best match: exact title + year
         if (releaseYear) {
           const exactMatch = matches.find(m =>
-            m.year === releaseYear && m.title && m.title.toLowerCase().trim() === titleLower
+            m.year === releaseYear && normalize(m.title) === titleNorm
           );
           if (exactMatch) { matchedId = exactMatch.id; }
           else {
             // 2. Title contains match + year
             const titleYearMatch = matches.find(m =>
-              m.year === releaseYear && m.title && m.title.toLowerCase().includes(titleLower)
+              m.year === releaseYear && m.title && normalize(m.title).includes(titleNorm)
             );
             if (titleYearMatch) { matchedId = titleYearMatch.id; }
             else {
-              // 3. Year only match
-              const yearMatch = matches.find(m => m.year === releaseYear);
-              if (yearMatch) { matchedId = yearMatch.id; }
+              // 2b. Search title contains result title + year (for partial slug titles)
+              const reverseTitleYear = matches.find(m =>
+                m.year === releaseYear && m.title && titleNorm.includes(normalize(m.title))
+              );
+              if (reverseTitleYear) { matchedId = reverseTitleYear.id; }
               else {
-                // 4. Title only match (no year available in results)
-                const titleMatch = matches.find(m =>
-                  m.title && m.title.toLowerCase().trim() === titleLower
-                );
-                if (titleMatch) matchedId = titleMatch.id;
+                // 3. Year only match (first movie of same type with matching year)
+                const yearMatch = matches.find(m => m.year === releaseYear);
+                if (yearMatch) { matchedId = yearMatch.id; }
+                else {
+                  // 4. Title only match (no year available in results)
+                  const titleMatch = matches.find(m => normalize(m.title) === titleNorm);
+                  if (titleMatch) matchedId = titleMatch.id;
+                  else {
+                    // 4b. Partial title match
+                    const partialMatch = matches.find(m =>
+                      m.title && (normalize(m.title).includes(titleNorm) || titleNorm.includes(normalize(m.title)))
+                    );
+                    if (partialMatch) matchedId = partialMatch.id;
+                  }
+                }
               }
             }
           }
         } else {
           // No release year from TMDB — match by title
-          const titleMatch = matches.find(m =>
-            m.title && m.title.toLowerCase().trim() === titleLower
-          );
+          const titleMatch = matches.find(m => normalize(m.title) === titleNorm);
           if (titleMatch) matchedId = titleMatch.id;
         }
 
