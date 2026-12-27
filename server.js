@@ -2342,7 +2342,7 @@ async function browserFetch(url) {
       else req.continue();
     });
 
-    const response = await page.goto(url, { waitUntil: 'load', timeout: 15000 });
+    const response = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
     const status = response?.status() || 0;
     if (!response || !response.ok()) {
       console.log(`[browserFetch] page.goto failed: ${status} for ${url.substring(0, 60)}`);
@@ -2744,7 +2744,7 @@ app.get('/api/hls-stream', async (req, res) => {
       let segmentResponse = await fetch(url, {
         headers,
         agent: getAgent(url),
-        timeout: 10000,
+        timeout: url.includes('1x2.space') ? 3000 : 10000,
         signal: controller.signal
       });
 
@@ -2757,6 +2757,15 @@ app.get('/api/hls-stream', async (req, res) => {
             const buffer = Buffer.from(browserResult.data, 'base64');
             const headerHex = buffer.slice(0, 16).toString('hex');
             console.log(`[HLS Proxy] Puppeteer browser fetch succeeded: ${buffer.length} bytes, header: ${headerHex}`);
+
+            // Check if client is still connected
+            if (res.writableEnded || res.destroyed) {
+              console.log('[HLS Proxy] Client disconnected, caching segment anyway');
+              const segmentHash2 = crypto.createHash('md5').update(url).digest('hex');
+              const cacheFilePath2 = path.join(HLS_CACHE_DIR, `${segmentHash2}.ts`);
+              fs.writeFile(cacheFilePath2, buffer, () => {});
+              return;
+            }
 
             let finalBuffer = buffer;
             // Strip PNG header if present (some CDNs prepend a fake PNG header)

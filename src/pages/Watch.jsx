@@ -1136,9 +1136,11 @@ function Watch({ type }) {
         // Retry settings
         manifestLoadingMaxRetry: 8,
         levelLoadingMaxRetry: 8,
-        fragLoadingMaxRetry: 10,
-        fragLoadingRetryDelay: 500,  // wait 0.5s before retrying failed chunks (was 1s)
-        // Follow redirects (our proxy does 302 for segments)
+        fragLoadingMaxRetry: 15,
+        fragLoadingRetryDelay: 1000,
+        fragLoadingTimeOut: 60000,     // 60s timeout for segments (Puppeteer fetch is slow)
+        manifestLoadingTimeOut: 30000,
+        levelLoadingTimeOut: 30000,
         xhrSetup: (xhr, url) => {
           xhr.withCredentials = false;
         }
