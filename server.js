@@ -3458,7 +3458,7 @@ app.get('/api/resolve-stream', async (req, res) => {
 
     const checkRequest = (requestUrl) => {
       const isM3U8 = requestUrl.includes('.m3u8') || (requestUrl.includes('.txt') && (requestUrl.includes('master') || requestUrl.includes('playlist')));
-      if (isM3U8 && !requestUrl.includes('subtitles') && !requestUrl.includes('caption')) {
+      if (isM3U8 && !requestUrl.includes('subtitles') && !requestUrl.includes('caption') && !requestUrl.includes('jwpltx.com') && !requestUrl.includes('ping.gif')) {
         m3u8Url = requestUrl;
         resolved = true;
       }
