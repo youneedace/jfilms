@@ -3490,6 +3490,10 @@ app.get('/api/resolve-stream', async (req, res) => {
       }
     });
 
+    // CDN hostnames known to rate-limit server IPs
+    const RATE_LIMITED_CDNS = ['vip.1x2.space'];
+    const PREFERRED_CDNS = ['tok.1x2.space', 'tik.1x2.space', 'mol.1x2.space'];
+
     // Short-lived page load, resolved promise resolves as soon as we intercept the HLS request
     page.goto(cleanUrl, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
 
@@ -3498,6 +3502,79 @@ app.get('/api/resolve-stream', async (req, res) => {
     while (checkAttempts < 120 && !resolved) {
       await new Promise(r => setTimeout(r, 100));
       checkAttempts++;
+    }
+
+    // If the default server uses a rate-limited CDN, try alternative servers
+    if (m3u8Url) {
+      try {
+        const defaultCdn = new URL(m3u8Url).hostname;
+        if (RATE_LIMITED_CDNS.includes(defaultCdn)) {
+          console.log(`[Stream Resolver] Default CDN ${defaultCdn} is rate-limited, trying alternative servers...`);
+          const firstM3u8 = m3u8Url; // save as fallback
+
+          // Click the Servers button (cloud icon near bottom-right of JWPlayer)
+          try {
+            await page.evaluate(() => {
+              const serverBtn = [...document.querySelectorAll('.jw-icon')].find(el => el.getAttribute('aria-label') === 'Servers');
+              if (serverBtn) serverBtn.click();
+            });
+            await new Promise(r => setTimeout(r, 1500));
+
+            // Get server list
+            const servers = await page.evaluate(() => {
+              const items = [];
+              document.querySelectorAll('[class*=source], [class*=server]').forEach(el => {
+                const rect = el.getBoundingClientRect();
+                const text = el.textContent?.trim();
+                if (rect.width > 0 && rect.height > 0 && text && text.length < 10 && !el.classList.contains('active-source')) {
+                  items.push({ text, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) });
+                }
+              });
+              return items;
+            });
+
+            console.log(`[Stream Resolver] Found ${servers.length} alternative servers: ${servers.map(s => s.text).join(', ')}`);
+
+            for (const server of servers) {
+              m3u8Url = null;
+              resolved = false;
+              await page.mouse.click(server.x, server.y);
+
+              let serverCheck = 0;
+              while (serverCheck < 60 && !resolved) {
+                await new Promise(r => setTimeout(r, 100));
+                serverCheck++;
+              }
+
+              if (m3u8Url) {
+                const altCdn = new URL(m3u8Url).hostname;
+                if (!RATE_LIMITED_CDNS.includes(altCdn)) {
+                  console.log(`[Stream Resolver] Server ${server.text} uses non-rate-limited CDN: ${altCdn}`);
+                  break;
+                }
+                console.log(`[Stream Resolver] Server ${server.text} also uses rate-limited CDN: ${altCdn}, trying next...`);
+              }
+
+              // Re-open menu
+              await page.evaluate(() => {
+                const serverBtn = [...document.querySelectorAll('.jw-icon')].find(el => el.getAttribute('aria-label') === 'Servers');
+                if (serverBtn) serverBtn.click();
+              });
+              await new Promise(r => setTimeout(r, 1000));
+            }
+          } catch (serverErr) {
+            console.log(`[Stream Resolver] Server switching failed: ${serverErr.message}`);
+          }
+
+          // If no better CDN found, fall back to first
+          if (!m3u8Url || RATE_LIMITED_CDNS.includes(new URL(m3u8Url).hostname)) {
+            m3u8Url = firstM3u8;
+            console.log(`[Stream Resolver] No non-rate-limited server found, using default: ${defaultCdn}`);
+          }
+        }
+      } catch (cdnCheckErr) {
+        console.log(`[Stream Resolver] CDN check error: ${cdnCheckErr.message}`);
+      }
     }
 
     if (m3u8Url) {
