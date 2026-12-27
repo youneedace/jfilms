@@ -475,12 +475,6 @@ async function browserFlixtorGetStream(title, type, season, episode) {
   const page = await browser.newPage();
   try {
     await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
-    const cookie = getFlixtorCookie();
-    const cookiePairs = cookie.split('; ').map(pair => {
-      const [name, ...rest] = pair.split('=');
-      return { name: name.trim(), value: rest.join('='), domain: '.flixtor.to', path: '/' };
-    }).filter(c => c.name && c.value);
-    if (cookiePairs.length > 0) await page.setCookie(...cookiePairs);
 
     let m3u8Url = null;
     await page.setRequestInterception(true);
@@ -493,12 +487,38 @@ async function browserFlixtorGetStream(title, type, season, episode) {
       req.continue();
     });
 
-    // Load homepage first to pass Cloudflare
-    console.log(`[Flixtor Browser] Loading homepage...`);
+    // Step 1: Navigate WITHOUT cookies to let Cloudflare solve naturally
+    console.log(`[Flixtor Browser] Loading homepage (no cookies)...`);
     await page.goto('https://flixtor.to/', { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(() => !document.title.includes('Just a moment'), { timeout: 30000 }).catch(() => {});
     await new Promise(r => setTimeout(r, 1500));
     console.log(`[Flixtor Browser] Homepage: "${await page.title()}"`);
+
+    // Step 2: Now set VIP cookies and reload
+    const cookie = getFlixtorCookie();
+    const vipCookies = cookie.split('; ').map(pair => {
+      const [name, ...rest] = pair.split('=');
+      return { name: name.trim(), value: rest.join('='), domain: '.flixtor.to', path: '/' };
+    }).filter(c => c.name && c.value && (c.name === 'vipLogin' || c.name === '_clrnc' || c.name === 'hqs_theme'));
+
+    if (vipCookies.length > 0) {
+      console.log(`[Flixtor Browser] Setting VIP cookies: ${vipCookies.map(c => c.name).join(', ')}`);
+      await page.setCookie(...vipCookies);
+    }
+
+    // Reload with VIP cookies
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
+    await new Promise(r => setTimeout(r, 1500));
+
+    // Check if we're past the "servers full" gate
+    const pageText = await page.evaluate(() => document.body.innerText.substring(0, 300));
+    const isServersFull = pageText.includes('servers are full');
+    console.log(`[Flixtor Browser] After VIP reload - servers full: ${isServersFull}`);
+    if (isServersFull) {
+      // Log all cookies for debugging
+      const allCookies = await page.cookies();
+      console.log(`[Flixtor Browser] Cookies: ${allCookies.map(c => `${c.name}=${c.value.substring(0,10)}...`).join(', ')}`);
+    }
 
     // Type into search box
     console.log(`[Flixtor Browser] Searching: ${title}`);
