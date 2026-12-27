@@ -491,6 +491,29 @@ async function ajaxFlixtorGetStream(tmdbId, type, season, episode, clientUA) {
   }
 }
 
+// Fetch a Flixtor URL using the stealth browser (bypasses Cloudflare)
+async function browserFlixtorFetch(url) {
+  const browser = await getBrowser();
+  if (!browser) throw new Error('No browser available');
+  const page = await browser.newPage();
+  try {
+    await page.goto('https://flixtor.to/', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+    const result = await page.evaluate(async (fetchUrl) => {
+      const resp = await fetch(fetchUrl, {
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          'Accept': 'application/json, text/javascript, */*; q=0.01',
+        },
+        credentials: 'include',
+      });
+      return resp.text();
+    }, url);
+    return result;
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 function parsePsearchHtml(html) {
   const $ = cheerio.load(html);
   const results = [];
@@ -738,22 +761,57 @@ async function browserFlixtorSearch(title, type) {
       '[data-href*="/watch/"]'
     ];
 
-    for (const sel of selectors) {
-      document.querySelectorAll(sel).forEach(el => {
-        const href = el.getAttribute('href') || el.getAttribute('data-href') || '';
-        if (href.includes('/watch/')) {
-          const parts = href.split('/').filter(Boolean);
-          const watchIdx = parts.indexOf('watch');
-          if (watchIdx >= 0 && parts[watchIdx + 1] && parts[watchIdx + 2]) {
-            const elType = parts[watchIdx + 1] === 'tv' ? 'tv' : 'movie';
-            const id = parts[watchIdx + 2];
-            const elTitle = el.textContent.trim().replace(/\s+/g, ' ').substring(0, 100);
-            if (id && !items.find(i => i.id === id)) {
-              items.push({ id, type: elType, title: elTitle, year: '' });
-            }
+    // First try .search-result elements (Flixtor's psearch structure)
+    document.querySelectorAll('.search-result[data-href], [data-href*="/watch/"]').forEach(el => {
+      const href = el.getAttribute('data-href') || '';
+      if (href.includes('/watch/')) {
+        const parts = href.split('/').filter(Boolean);
+        const watchIdx = parts.indexOf('watch');
+        if (watchIdx >= 0 && parts[watchIdx + 1] && parts[watchIdx + 2]) {
+          const elType = parts[watchIdx + 1] === 'tv' ? 'tv' : 'movie';
+          const id = parts[watchIdx + 2];
+          const titleEl = el.querySelector('.title, .name, h3, h4, strong');
+          const elTitle = titleEl ? titleEl.textContent.trim() : '';
+          const captionEl = el.querySelector('.caption, .year, .meta, small');
+          const yearText = captionEl ? captionEl.textContent.replace(/\D/g, '').substring(0, 4) : '';
+          if (id && !items.find(i => i.id === id)) {
+            items.push({ id, type: elType, title: elTitle || 'Unknown', year: yearText });
           }
         }
-      });
+      }
+    });
+
+    // Fallback: anchor elements with /watch/ in href
+    if (items.length === 0) {
+      for (const sel of selectors) {
+        document.querySelectorAll(sel).forEach(el => {
+          const href = el.getAttribute('href') || el.getAttribute('data-href') || '';
+          if (href.includes('/watch/')) {
+            const parts = href.split('/').filter(Boolean);
+            const watchIdx = parts.indexOf('watch');
+            if (watchIdx >= 0 && parts[watchIdx + 1] && parts[watchIdx + 2]) {
+              const elType = parts[watchIdx + 1] === 'tv' ? 'tv' : 'movie';
+              const id = parts[watchIdx + 2];
+              // Try to get title from child elements, not the whole link text
+              const titleEl = el.querySelector('.title, .name, h3, h4, strong, span:not(.btn):not(.badge)');
+              let elTitle = titleEl ? titleEl.textContent.trim() : '';
+              if (!elTitle || elTitle === 'Watch Now') {
+                // Try img alt text
+                const img = el.querySelector('img');
+                elTitle = img ? (img.alt || '').trim() : '';
+              }
+              if (!elTitle || elTitle === 'Watch Now') {
+                elTitle = el.getAttribute('title') || '';
+              }
+              const captionEl = el.querySelector('.caption, .year, .meta, small');
+              const yearText = captionEl ? captionEl.textContent.replace(/\D/g, '').substring(0, 4) : '';
+              if (id && !items.find(i => i.id === id)) {
+                items.push({ id, type: elType, title: elTitle || 'Unknown', year: yearText });
+              }
+            }
+          }
+        });
+      }
     }
 
     return { items, inputFound: true };
@@ -817,10 +875,41 @@ async function getFlixtorId(type, tmdbId, clientUA) {
       if (matches.length > 0) {
         let matchedId = matches[0].id;
         const releaseYear = (tmdbInfo.release_date || tmdbInfo.first_air_date || '').substring(0, 4);
+        const titleLower = title.toLowerCase().trim();
+
+        // 1. Best match: exact title + year
         if (releaseYear) {
-          const yearMatch = matches.find(m => m.year === releaseYear);
-          if (yearMatch) matchedId = yearMatch.id;
+          const exactMatch = matches.find(m =>
+            m.year === releaseYear && m.title && m.title.toLowerCase().trim() === titleLower
+          );
+          if (exactMatch) { matchedId = exactMatch.id; }
+          else {
+            // 2. Title contains match + year
+            const titleYearMatch = matches.find(m =>
+              m.year === releaseYear && m.title && m.title.toLowerCase().includes(titleLower)
+            );
+            if (titleYearMatch) { matchedId = titleYearMatch.id; }
+            else {
+              // 3. Year only match
+              const yearMatch = matches.find(m => m.year === releaseYear);
+              if (yearMatch) { matchedId = yearMatch.id; }
+              else {
+                // 4. Title only match (no year available in results)
+                const titleMatch = matches.find(m =>
+                  m.title && m.title.toLowerCase().trim() === titleLower
+                );
+                if (titleMatch) matchedId = titleMatch.id;
+              }
+            }
+          }
+        } else {
+          // No release year from TMDB — match by title
+          const titleMatch = matches.find(m =>
+            m.title && m.title.toLowerCase().trim() === titleLower
+          );
+          if (titleMatch) matchedId = titleMatch.id;
         }
+
         console.log(`[Flixtor Map] Mapped TMDB ${tmdbId} to Flixtor ${matchedId}`);
         flixtorIdMap.set(cacheKey, matchedId);
         return matchedId;
