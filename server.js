@@ -2934,6 +2934,12 @@ app.get('/api/hls-stream', async (req, res) => {
           saveSegmentReferer(absoluteUrl, referer);
         }
 
+        // For 1x2.space content segments, let the user's browser fetch directly from CDN
+        // Server proxy gets 403 from this CDN (datacenter IP blocking)
+        if (is1x2Content) {
+          return absoluteUrl;
+        }
+
         const encodedUrl = Buffer.from(absoluteUrl).toString('base64');
         return `/api/hls-stream?url=${encodeURIComponent(encodedUrl)}` + (referer ? `&referer=${encodeURIComponent(referer)}` : '');
       } else {
