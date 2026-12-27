@@ -493,33 +493,43 @@ async function ajaxFlixtorGetStream(tmdbId, type, season, episode, clientUA) {
 
 // Fetch a Flixtor URL using the stealth browser (bypasses Cloudflare)
 async function browserFlixtorFetch(url) {
-  // Use a NEW page from the same browser (shares cookies/session)
-  // Navigate directly to the AJAX URL — this uses the browser's full cookie jar
-  const browser = await getBrowser();
-  if (!browser) return '';
-
-  // Make sure the persistent page has established the session first
-  await ensureFlixtorPage();
-
-  let page = null;
+  // Use the established Flixtor page and call AJAX via jQuery/XHR from INSIDE the page
+  // This is exactly how Flixtor's own autocomplete works — same cookies, same origin
+  const page = await ensureFlixtorPage();
   try {
-    page = await browser.newPage();
-    // Set headers to look like an AJAX request
-    await page.setExtraHTTPHeaders({
-      'X-Requested-With': 'XMLHttpRequest',
-      'Accept': 'application/json, text/javascript, */*; q=0.01',
-    });
-
-    const response = await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
-    const text = await response.text();
-    console.log(`[browserFlixtorFetch] Got ${text.length} chars from ${url.substring(0, 80)}...`);
-    if (text.length < 200) console.log(`[browserFlixtorFetch] Content: ${text.substring(0, 200)}`);
-    return text;
+    const result = await page.evaluate(async (fetchUrl) => {
+      // Try jQuery first — Flixtor uses jQuery for its own AJAX calls
+      if (typeof jQuery !== 'undefined' || typeof $ !== 'undefined') {
+        const jq = typeof jQuery !== 'undefined' ? jQuery : $;
+        try {
+          return await new Promise((resolve, reject) => {
+            jq.ajax({
+              url: fetchUrl,
+              type: 'GET',
+              dataType: 'html',
+              headers: { 'X-Requested-With': 'XMLHttpRequest' },
+              success: (data) => resolve(typeof data === 'string' ? data : JSON.stringify(data)),
+              error: (xhr, status, err) => reject(new Error(err || status))
+            });
+          });
+        } catch(e) { /* fall through to XHR */ }
+      }
+      // Fallback: raw XMLHttpRequest
+      return await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', fetchUrl, true);
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.onload = () => resolve(xhr.responseText);
+        xhr.onerror = () => reject(new Error('XHR failed'));
+        xhr.send();
+      });
+    }, url);
+    console.log(`[browserFlixtorFetch] Got ${result ? result.length : 0} chars via in-page AJAX`);
+    if (result && result.length < 300) console.log(`[browserFlixtorFetch] Preview: ${result.substring(0, 300)}`);
+    return result || '';
   } catch(e) {
     console.error(`[browserFlixtorFetch] Error: ${e.message}`);
     return '';
-  } finally {
-    if (page) try { await page.close(); } catch(e) {}
   }
 }
 
