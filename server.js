@@ -2688,7 +2688,8 @@ app.get('/api/hls-stream', async (req, res) => {
         headers['Referer'] = 'https://flixtor.to/';
         headers['Origin'] = 'https://flixtor.to';
       } else if (url.includes('1x2.space')) {
-        delete headers['Referer'];
+        headers['Referer'] = 'https://tok.1x2.space/';
+        headers['Origin'] = 'https://tok.1x2.space';
       }
 
       if (referer) {
@@ -2702,6 +2703,8 @@ app.get('/api/hls-stream', async (req, res) => {
         signal: controller.signal
       });
       if (!segmentResponse.ok) {
+        const errBody = await segmentResponse.text().catch(() => '');
+        console.error(`[HLS Proxy] Segment fetch FAILED: ${segmentResponse.status} ${segmentResponse.statusText} for ${url.substring(0, 80)} | Body: ${errBody.substring(0, 100)}`);
         return res.status(segmentResponse.status).send(`Failed to fetch segment: ${segmentResponse.statusText}`);
       }
 
@@ -5524,5 +5527,26 @@ httpServer.listen(PORT, () => {
       }).catch(e => console.log('[Startup] Cookie refresh error:', e.message));
     }).catch(e => console.log('[Startup] Could not load cookie-refresher:', e.message));
   }
+});
+
+// Diagnostic: test CDN connectivity from server
+app.get('/api/cdn-test', async (req, res) => {
+  const testUrl = req.query.url;
+  if (!testUrl) return res.json({ error: 'need url param' });
+  const results = {};
+  const variations = [
+    { name: 'no-headers', headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36' } },
+    { name: 'xpass-referer', headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://play.xpass.top/', 'Origin': 'https://play.xpass.top' } },
+    { name: 'self-referer', headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://tok.1x2.space/', 'Origin': 'https://tok.1x2.space' } },
+  ];
+  for (const v of variations) {
+    try {
+      const r = await fetch(testUrl, { headers: v.headers, agent: getAgent(testUrl), timeout: 10000 });
+      results[v.name] = { status: r.status, contentLength: r.headers.get('content-length') };
+      if (r.status !== 200) results[v.name].body = (await r.text()).substring(0, 100);
+      else r.body?.resume();
+    } catch (e) { results[v.name] = { error: e.message }; }
+  }
+  res.json(results);
 });
 
