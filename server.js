@@ -2327,36 +2327,61 @@ async function getBrowser() {
   return browserInstance;
 }
 
-// Fetch a URL using Puppeteer page.goto (real browser TLS fingerprint, bypasses CORS)
-async function browserFetch(url) {
+// Persistent CDP page for fetching CDN segments via real browser
+let cdpPage = null;
+let cdpClient = null;
+
+async function ensureCdpPage() {
+  if (cdpPage && cdpClient) {
+    try { await cdpPage.evaluate(() => true); return; } catch { cdpPage = null; cdpClient = null; }
+  }
   const browser = await getBrowser();
-  if (!browser) return { ok: false, error: 'Browser not available' };
+  if (!browser) return;
+  cdpPage = await browser.newPage();
+  await cdpPage.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+  await cdpPage.evaluateOnNewDocument(() => { Object.defineProperty(navigator, 'webdriver', { get: () => false }); });
+  await cdpPage.goto('about:blank').catch(() => {});
+  cdpClient = await cdpPage.target().createCDPSession();
+  console.log('[HLS Proxy] CDP page initialized for segment fetching');
+}
 
-  const page = await browser.newPage();
+async function browserFetch(url) {
+  await ensureCdpPage();
+  if (!cdpClient) return { ok: false, error: 'CDP not available' };
+
   try {
-    await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
-
-    // Disable loading images/css/fonts for faster segment fetch
-    await page.setRequestInterception(true);
-    page.on('request', req => {
-      const rt = req.resourceType();
-      if (rt === 'image' || rt === 'stylesheet' || rt === 'font') {
-        req.abort();
-      } else {
-        req.continue();
-      }
+    const result = await cdpClient.send('Network.loadNetworkResource', {
+      frameId: cdpPage.mainFrame()._id,
+      url: url,
+      options: { disableCache: false, includeCredentials: true }
     });
 
-    const response = await page.goto(url, { waitUntil: 'load', timeout: 15000 });
-    if (!response || !response.ok()) {
-      return { ok: false, status: response?.status() || 0, statusText: response?.statusText() || 'unknown' };
+    if (!result.resource.success) {
+      return { ok: false, status: result.resource.httpStatusCode || 0, error: `HTTP ${result.resource.httpStatusCode}` };
     }
-    const buffer = await response.buffer();
+
+    const stream = result.resource.stream;
+    if (!stream) return { ok: false, error: 'No stream in response' };
+
+    const chunks = [];
+    let eof = false;
+    while (!eof) {
+      const chunk = await cdpClient.send('IO.read', { handle: stream, size: 1024 * 1024 });
+      chunks.push(chunk.base64Encoded ? Buffer.from(chunk.data, 'base64') : Buffer.from(chunk.data));
+      eof = chunk.eof;
+    }
+    await cdpClient.send('IO.close', { handle: stream }).catch(() => {});
+
+    const buffer = Buffer.concat(chunks);
+    const headerHex = buffer.slice(0, 16).toString('hex');
+    console.log(`[HLS Proxy] CDP fetch succeeded: ${buffer.length} bytes, header: ${headerHex}`);
     return { ok: true, status: 200, data: buffer.toString('base64'), length: buffer.length };
   } catch (e) {
+    // If CDP session broke, reset it
+    if (e.message.includes('detached') || e.message.includes('closed')) {
+      cdpPage = null; cdpClient = null;
+    }
     return { ok: false, error: e.message };
-  } finally {
-    await page.close().catch(() => {});
   }
 }
 
