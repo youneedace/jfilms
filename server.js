@@ -2327,8 +2327,32 @@ async function getBrowser() {
   return browserInstance;
 }
 
-// Fetch a URL using Puppeteer page.goto (real browser TLS fingerprint)
-async function browserFetch(url) {
+// Semaphore to limit concurrent Puppeteer page operations
+let browserFetchActive = 0;
+const BROWSER_FETCH_MAX_CONCURRENT = 3;
+const browserFetchQueue = [];
+
+function browserFetchQueued(url) {
+  return new Promise((resolve) => {
+    const run = () => {
+      browserFetchActive++;
+      browserFetchInner(url).then(result => {
+        browserFetchActive--;
+        resolve(result);
+        if (browserFetchQueue.length > 0) {
+          browserFetchQueue.shift()();
+        }
+      });
+    };
+    if (browserFetchActive < BROWSER_FETCH_MAX_CONCURRENT) {
+      run();
+    } else {
+      browserFetchQueue.push(run);
+    }
+  });
+}
+
+async function browserFetchInner(url) {
   const browser = await getBrowser();
   if (!browser) return { ok: false, error: 'Browser not available' };
 
@@ -2752,7 +2776,7 @@ app.get('/api/hls-stream', async (req, res) => {
       if (!segmentResponse.ok && url.includes('1x2.space')) {
         console.log(`[HLS Proxy] Node fetch got ${segmentResponse.status}, trying Puppeteer browser fetch...`);
         try {
-          const browserResult = await browserFetch(url, 15000);
+          const browserResult = await browserFetchQueued(url);
           if (browserResult.ok && browserResult.data) {
             const buffer = Buffer.from(browserResult.data, 'base64');
             const headerHex = buffer.slice(0, 16).toString('hex');
@@ -5694,7 +5718,7 @@ app.get('/api/cdn-test', async (req, res) => {
       results.optionsPreflight = { status: r.status, headers: rh };
     } catch (e) { results.optionsPreflight = { error: e.message }; }
     try {
-      const bf = await browserFetch(segUrl);
+      const bf = await browserFetchQueued(segUrl);
       results.browserFetch = { ok: bf.ok, status: bf.status, length: bf.length, error: bf.error };
     } catch (e) { results.browserFetch = { error: e.message }; }
     res.json(results);
