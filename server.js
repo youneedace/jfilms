@@ -724,32 +724,44 @@ async function browserFlixtorSearch(title, type) {
     await new Promise(r => setTimeout(r, 2000));
   }
 
-  // Find and use the search input directly on the page
-  const searchResults = await page.evaluate(async (searchTitle) => {
-    // Find search input - try common selectors
-    const searchInput = document.querySelector('input[name="q"], input[type="search"], input.search-input, input[placeholder*="earch"], #search-input, .nav-search input, input[name="search"]');
-    if (!searchInput) {
-      // Try clicking a search icon/button first
-      const searchBtn = document.querySelector('.search-btn, .search-icon, [data-toggle="search"], a[href*="search"], .nav-search, button[aria-label*="earch"]');
-      if (searchBtn) searchBtn.click();
+  // Use Puppeteer's page.type() for real keystrokes instead of setting input.value
+  const inputSelector = 'input[name="q"], input[type="search"], input.search-input, input[placeholder*="earch"], #search-input, input[name="search"]';
+
+  // Try clicking search icon first if input not visible
+  try {
+    const inputEl = await page.$(inputSelector);
+    if (!inputEl) {
+      const searchBtn = await page.$('.search-btn, .search-icon, [data-toggle="search"], a[href*="search"], .nav-search, button[aria-label*="earch"]');
+      if (searchBtn) await searchBtn.click();
       await new Promise(r => setTimeout(r, 500));
     }
+  } catch(e) {}
 
-    const input = document.querySelector('input[name="q"], input[type="search"], input.search-input, input[placeholder*="earch"], #search-input, input[name="search"]');
-    if (!input) {
-      return { error: 'No search input found', html: document.body.innerHTML.substring(0, 500) };
-    }
+  // Clear existing text and type the search query with real keystrokes
+  try {
+    await page.click(inputSelector, { clickCount: 3 }); // Select all existing text
+    await page.keyboard.press('Backspace');
+    await page.type(inputSelector, title, { delay: 50 }); // Real keystrokes with delay
+  } catch(e) {
+    console.log(`[Flixtor Browser] Could not type in search:`, e.message);
+    // Fallback to evaluate-based typing
+    await page.evaluate((searchTitle) => {
+      const input = document.querySelector('input[name="q"], input[type="search"], input.search-input, input[placeholder*="earch"], #search-input, input[name="search"]');
+      if (input) {
+        input.value = '';
+        input.focus();
+        input.value = searchTitle;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('keyup', { bubbles: true }));
+      }
+    }, title);
+  }
 
-    // Clear and type
-    input.value = '';
-    input.focus();
-    input.value = searchTitle;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('keyup', { bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent('keyup', { key: 'a', bubbles: true }));
+  // Wait for autocomplete results
+  await new Promise(r => setTimeout(r, 2000));
 
-    // Wait for autocomplete/dropdown results
-    await new Promise(r => setTimeout(r, 3000));
+  // Extract results from the page
+  const searchResults = await page.evaluate(async () => {
 
     // Look for search results in any dropdown/autocomplete container
     const items = [];
@@ -870,30 +882,45 @@ async function getFlixtorId(type, tmdbId, clientUA) {
     const tmdbInfo = await fetchTMDB(`/${tmdbType}/${tmdbId}`);
     if (tmdbInfo && (tmdbInfo.title || tmdbInfo.name)) {
       const title = tmdbInfo.title || tmdbInfo.name;
-      console.log(`[Flixtor Map] Searching Flixtor for: ${title}`);
+      const imdbId = tmdbInfo.imdb_id || '';
+      console.log(`[Flixtor Map] Searching Flixtor for: ${title}${imdbId ? ` (IMDB: ${imdbId})` : ''}`);
 
-      let searchHtml;
-      // Try curl first, fall back to Puppeteer if Cloudflare blocks it
-      try {
-        searchHtml = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(title)}`, clientUA ? { 'User-Agent': clientUA } : {});
-      } catch (e) {
-        searchHtml = '';
+      let searchResults = [];
+
+      // Strategy 1: Try curl AJAX search (fastest if not blocked)
+      for (const query of [title, imdbId].filter(Boolean)) {
+        if (searchResults.length > 0) break;
+        try {
+          const searchHtml = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(query)}`, clientUA ? { 'User-Agent': clientUA } : {});
+          if (searchHtml && !searchHtml.includes('<!DOCTYPE') && !searchHtml.includes('cf-') && searchHtml.length >= 10) {
+            searchResults = parsePsearchHtml(searchHtml);
+            if (searchResults.length > 0) {
+              console.log(`[Flixtor Map] curl search worked for: ${query}`);
+            }
+          }
+        } catch (e) {}
       }
 
-      if (!searchHtml || searchHtml.includes('<!DOCTYPE') || searchHtml.includes('cf-') || searchHtml.length < 10) {
+      // Strategy 2: Try browser AJAX fetch
+      if (searchResults.length === 0) {
         console.log(`[Flixtor Map] curl blocked by Cloudflare, trying Puppeteer browser...`);
-        try {
-          searchHtml = await browserFlixtorFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(title)}`);
-        } catch (e) {
-          console.error(`[Flixtor Map] Puppeteer search also failed:`, e.message);
+        for (const query of [title, imdbId].filter(Boolean)) {
+          if (searchResults.length > 0) break;
+          try {
+            const searchHtml = await browserFlixtorFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(query)}`);
+            if (searchHtml && !searchHtml.includes('<!DOCTYPE') && !searchHtml.includes('cf-') && searchHtml.length >= 10) {
+              searchResults = parsePsearchHtml(searchHtml);
+              if (searchResults.length > 0) {
+                console.log(`[Flixtor Map] Browser AJAX search worked for: ${query}`);
+              }
+            }
+          } catch (e) {}
         }
       }
 
-      let searchResults = parsePsearchHtml(searchHtml || '');
-
-      // If AJAX search failed, try browser DOM search as final fallback
-      if (searchResults.length === 0 && searchHtml && (searchHtml.includes('<!DOCTYPE') || searchHtml.length > 5000)) {
-        console.log(`[Flixtor Map] AJAX returned full page, trying browser search page...`);
+      // Strategy 3: Browser DOM search with real keystrokes (final fallback)
+      if (searchResults.length === 0) {
+        console.log(`[Flixtor Map] AJAX failed, trying browser search with real keystrokes...`);
         try {
           searchResults = await browserFlixtorSearch(title, type);
         } catch (e) {
