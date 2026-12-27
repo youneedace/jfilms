@@ -493,40 +493,99 @@ async function ajaxFlixtorGetStream(tmdbId, type, season, episode, clientUA) {
 
 // Fetch a Flixtor URL using the stealth browser (bypasses Cloudflare)
 async function browserFlixtorFetch(url) {
-  // Use the established Flixtor page and call AJAX via jQuery/XHR from INSIDE the page
-  // This is exactly how Flixtor's own autocomplete works — same cookies, same origin
+  // Type in the REAL search box and intercept the AJAX response the site sends
+  // This is the ONLY way that works — mimics exactly what a real user does
   const page = await ensureFlixtorPage();
+  const queryMatch = url.match(/[?&]q=([^&]+)/);
+  if (!queryMatch) return '';
+  const query = decodeURIComponent(queryMatch[1]);
+  console.log(`[browserFlixtorFetch] Intercepting search AJAX for: ${query}`);
+
   try {
-    const result = await page.evaluate(async (fetchUrl) => {
-      // Try jQuery first — Flixtor uses jQuery for its own AJAX calls
-      if (typeof jQuery !== 'undefined' || typeof $ !== 'undefined') {
-        const jq = typeof jQuery !== 'undefined' ? jQuery : $;
+    // Make sure we're on the flixtor homepage
+    const currentUrl = page.url();
+    if (!currentUrl.startsWith('https://flixtor.to')) {
+      await page.goto('https://flixtor.to/', { waitUntil: 'domcontentloaded', timeout: 15000 });
+      await new Promise(r => setTimeout(r, 2000));
+    }
+
+    // Set up response interception BEFORE typing
+    const responsePromise = new Promise((resolve) => {
+      const timeout = setTimeout(() => { page.removeAllListeners('response'); resolve(''); }, 12000);
+      const handler = async (response) => {
         try {
-          return await new Promise((resolve, reject) => {
-            jq.ajax({
-              url: fetchUrl,
-              type: 'GET',
-              dataType: 'html',
-              headers: { 'X-Requested-With': 'XMLHttpRequest' },
-              success: (data) => resolve(typeof data === 'string' ? data : JSON.stringify(data)),
-              error: (xhr, status, err) => reject(new Error(err || status))
-            });
-          });
-        } catch(e) { /* fall through to XHR */ }
+          if (response.url().includes('/ajax/psearch')) {
+            const text = await response.text();
+            if (text && text.length > 10 && !text.includes('<!DOCTYPE')) {
+              console.log(`[browserFlixtorFetch] Intercepted psearch response: ${text.length} chars`);
+              page.off('response', handler);
+              clearTimeout(timeout);
+              resolve(text);
+            }
+          }
+        } catch(e) {}
+      };
+      page.on('response', handler);
+    });
+
+    // Focus search input via JavaScript — try many selectors
+    const focused = await page.evaluate(() => {
+      const selectors = [
+        'input[name="q"]', 'input[type="search"]', 'input.search-input',
+        'input[placeholder*="earch"]', '#search-input', 'input[name="search"]',
+        '.search input', 'header input', 'nav input', 'input[type="text"]'
+      ];
+      for (const sel of selectors) {
+        const el = document.querySelector(sel);
+        if (el && (el.offsetParent !== null || getComputedStyle(el).display !== 'none')) {
+          el.focus();
+          el.value = '';
+          el.dispatchEvent(new Event('focus', { bubbles: true }));
+          return sel;
+        }
       }
-      // Fallback: raw XMLHttpRequest
-      return await new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('GET', fetchUrl, true);
-        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-        xhr.onload = () => resolve(xhr.responseText);
-        xhr.onerror = () => reject(new Error('XHR failed'));
-        xhr.send();
-      });
-    }, url);
-    console.log(`[browserFlixtorFetch] Got ${result ? result.length : 0} chars via in-page AJAX`);
-    if (result && result.length < 300) console.log(`[browserFlixtorFetch] Preview: ${result.substring(0, 300)}`);
-    return result || '';
+      // Last resort: find ANY visible input
+      for (const inp of document.querySelectorAll('input')) {
+        if (inp.offsetParent !== null && inp.type !== 'hidden') {
+          inp.focus();
+          inp.value = '';
+          inp.dispatchEvent(new Event('focus', { bubbles: true }));
+          return 'fallback-input';
+        }
+      }
+      return null;
+    });
+    console.log(`[browserFlixtorFetch] Focused: ${focused}`);
+    if (!focused) return '';
+
+    // Clear any existing text with keyboard
+    await page.keyboard.down('Control');
+    await page.keyboard.press('KeyA');
+    await page.keyboard.up('Control');
+    await page.keyboard.press('Backspace');
+    await new Promise(r => setTimeout(r, 200));
+
+    // Type search query with realistic delay — triggers autocomplete
+    await page.keyboard.type(query, { delay: 60 });
+
+    // Wait for the intercepted AJAX response
+    const result = await responsePromise;
+    console.log(`[browserFlixtorFetch] Final result: ${result ? result.length : 0} chars`);
+
+    // Clean up — clear search and blur
+    await page.evaluate(() => {
+      const active = document.activeElement;
+      if (active && active.tagName === 'INPUT') {
+        active.value = '';
+        active.dispatchEvent(new Event('input', { bubbles: true }));
+        active.blur();
+      }
+      // Close any dropdown
+      const esc = new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true });
+      document.dispatchEvent(esc);
+    });
+
+    return result;
   } catch(e) {
     console.error(`[browserFlixtorFetch] Error: ${e.message}`);
     return '';
