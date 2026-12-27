@@ -2574,7 +2574,23 @@ async function getBrowser() {
   if (!browserInstance) {
     // Try connecting to user's real browser first (port 9222)
     try {
-      browserInstance = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9222' });
+      // Fetch the WebSocket debugger URL from Edge/Chrome
+      const http = await import('http');
+      const wsUrl = await new Promise((resolve, reject) => {
+        http.default.get('http://127.0.0.1:9222/json/version', (res) => {
+          let data = '';
+          res.on('data', c => data += c);
+          res.on('end', () => {
+            try {
+              const info = JSON.parse(data);
+              console.log(`[Stream Resolver] Found browser: ${info.Browser}`);
+              resolve(info.webSocketDebuggerUrl);
+            } catch (e) { reject(e); }
+          });
+        }).on('error', reject);
+      });
+
+      browserInstance = await puppeteer.connect({ browserWSEndpoint: wsUrl });
       isRealBrowser = true;
       console.log('[Stream Resolver] Connected to real browser on port 9222!');
       browserInstance.on('disconnected', () => {
@@ -2584,7 +2600,7 @@ async function getBrowser() {
       });
       return browserInstance;
     } catch (e) {
-      // Real browser not available, launch headless
+      console.log(`[Stream Resolver] No real browser on port 9222: ${e.message}`);
     }
 
     try {
