@@ -1257,7 +1257,7 @@ function Watch({ type }) {
 
   // Resolve direct stream from embed URL
   useEffect(() => {
-    if (!source) {
+    if (!source || isEmbed) {
       setResolvedSource(null);
       setIsResolving(false);
       setResolvingError(null);
@@ -1323,7 +1323,7 @@ function Watch({ type }) {
     return () => {
       active = false;
     };
-  }, [source, id, season, episode, isEmbedUrl, retryTime]);
+  }, [source, isEmbed, id, season, episode, isEmbedUrl, retryTime]);
 
   const handleSkipIntro = useCallback(() => {
     const v = videoRef.current;
@@ -2132,7 +2132,18 @@ function Watch({ type }) {
                     className={`relative w-full h-full group bg-black select-none overflow-hidden rounded-2xl ${isPlaying ? 'video-container-playing' : ''} video-container-active`}
                     onClick={handlePlayerClick}
                   >
-                    {resolvedSource ? (
+                    {isEmbed && source ? (
+                      <iframe
+                        ref={embedIframeRef}
+                        key={`${id}-${season}-${episode}-${loopKey}`}
+                        src={source}
+                        className="w-full h-full border-0"
+                        allowFullScreen
+                        allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+                        referrerPolicy="origin"
+                        title={info.title || 'Video Player'}
+                      />
+                    ) : resolvedSource ? (
                       <>
                         {/* Dynamic Ambient Glow Backlight */}
                         <div ref={ambientGlowRef} className="player-glow-backdrop" />
@@ -2718,9 +2729,12 @@ function Watch({ type }) {
                     <button 
                       key={server.name}
                       onClick={() => {
-                        const updatedUrl = appendStartTimeToUrl(server.url, embedProgressRef.current);
+                        const updatedUrl = server.embed
+                          ? appendStartTimeToUrl(server.url, embedProgressRef.current)
+                          : server.url;
                         sourceLoadedTimeRef.current = Date.now();
                         receivedEmbedMessageRef.current = false;
+                        setIsEmbed(Boolean(server.embed));
                         setSource(updatedUrl);
                         setLoopKey(prev => prev + 1); // Force iframe recreation on server switch
                         setCurrentServerIndex(idx);

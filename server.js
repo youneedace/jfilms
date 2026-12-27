@@ -3701,48 +3701,24 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       }
     }
 
-    // Resolve stream via XPass/Puppeteer to get direct m3u8 URL
-    const servers = [];
-    try {
-      const xpassUrl = type === 'tv'
-        ? `https://play.xpass.top/e/tv/${id}/${season}/${episode}`
-        : `https://play.xpass.top/e/movie/${id}`;
-
-      console.log(`[Source] Resolving stream via internal resolve-stream for ${type} ${id}`);
-      const resolveUrl = `http://127.0.0.1:${process.env.PORT || 3002}/api/resolve-stream?url=${encodeURIComponent(xpassUrl)}`;
-      const streamRes = await fetch(resolveUrl, {
-        headers: {
-          'Referer': 'https://jfilms1.onrender.com/',
-          'Origin': 'https://jfilms1.onrender.com'
-        },
-        timeout: 120000
-      });
-      const streamData = await streamRes.json();
-
-      if (streamData.success && streamData.url) {
-        servers.push({
-          name: 'JFilms Premium',
-          url: streamData.url,
-          embed: false
-        });
-        console.log(`[Source] Stream resolved successfully for ${type} ${id}`);
-      } else {
-        console.log(`[Source] Stream resolution failed: ${streamData.error || 'unknown'}`);
-      }
-    } catch (resolveErr) {
-      console.error(`[Source] Stream resolution error:`, resolveErr.message);
-    }
-
-    // Fallback to VidGod embed if direct resolution failed
-    if (servers.length === 0) {
-      servers.push({
+    // Use XPass & VidLink embed players directly so the user's browser fetches
+    // CDN segments from their own IP (bypassing datacenter IP Cloudflare blocks).
+    const servers = [
+      {
         name: 'JFilms Premium',
         url: type === 'tv'
-          ? `https://vidgod.net/tv/${id}/${season}/${episode}`
-          : `https://vidgod.net/movie/${id}`,
+          ? `https://play.xpass.top/e/tv/${id}/${season}/${episode}`
+          : `https://play.xpass.top/e/movie/${id}`,
         embed: true
-      });
-    }
+      },
+      {
+        name: 'Server 2',
+        url: type === 'tv'
+          ? `https://vidlink.pro/tv/${id}/${season}/${episode}`
+          : `https://vidlink.pro/movie/${id}`,
+        embed: true
+      }
+    ];
     
     // Check if local downloaded file exists
     const localDir = type === 'tv'
