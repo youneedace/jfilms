@@ -2473,6 +2473,58 @@ async function browserFetchInner(url) {
   }
 }
 
+// Persistent browser page for fast CDN segment fetching
+let cdnFetchPage = null;
+let cdnFetchPageBusy = false;
+const cdnFetchQueue = [];
+
+async function getCdnFetchPage() {
+  if (cdnFetchPage && !cdnFetchPage.isClosed()) return cdnFetchPage;
+  const browser = await getBrowser();
+  if (!browser) return null;
+  cdnFetchPage = await browser.newPage();
+  await cdnFetchPage.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+  // Navigate to xpass origin to get correct CORS context
+  await cdnFetchPage.goto('https://play.xpass.top/', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+  return cdnFetchPage;
+}
+
+async function cdnBrowserFetch(url) {
+  return new Promise((resolve) => {
+    const run = async () => {
+      cdnFetchPageBusy = true;
+      try {
+        const page = await getCdnFetchPage();
+        if (!page) { resolve({ ok: false, error: 'No page' }); cdnFetchPageBusy = false; return; }
+        const result = await page.evaluate(async (segUrl) => {
+          try {
+            const r = await fetch(segUrl, { mode: 'cors', credentials: 'omit' });
+            if (!r.ok) return { ok: false, status: r.status };
+            const ab = await r.arrayBuffer();
+            const bytes = new Uint8Array(ab);
+            let binary = '';
+            for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+            return { ok: true, data: btoa(binary), length: bytes.length };
+          } catch (e) {
+            return { ok: false, error: e.message };
+          }
+        }, url);
+        resolve(result);
+      } catch (e) {
+        console.log(`[cdnBrowserFetch] Error: ${e.message}`);
+        // Page might be dead, reset it
+        cdnFetchPage = null;
+        resolve({ ok: false, error: e.message });
+      } finally {
+        cdnFetchPageBusy = false;
+        if (cdnFetchQueue.length > 0) cdnFetchQueue.shift()();
+      }
+    };
+    if (!cdnFetchPageBusy) run();
+    else cdnFetchQueue.push(run);
+  });
+}
+
 // Clean shutdown hooks
 process.on('SIGINT', async () => {
   if (browserInstance) {
@@ -3020,12 +3072,13 @@ app.get('/api/hls-stream', async (req, res) => {
         }
       }
 
-      // If CDN blocks Node.js fetch (403) or returns rate-limit placeholder, use Puppeteer
+      // If CDN blocks Node.js fetch (403) or returns rate-limit placeholder, use browser fetch
       if ((!segmentResponse.ok || isRateLimited) && (is1x2 || url.includes('4pa.top'))) {
-        if (!isRateLimited) console.log(`[HLS Proxy] Node fetch got ${segmentResponse.status}, trying Puppeteer browser fetch...`);
-        else console.log(`[HLS Proxy] Rate-limited, trying Puppeteer browser fetch...`);
+        if (!isRateLimited) console.log(`[HLS Proxy] Node fetch got ${segmentResponse.status}, trying browser fetch...`);
+        else console.log(`[HLS Proxy] Rate-limited, trying browser fetch...`);
         try {
-          const browserResult = await browserFetchQueued(url);
+          // Use fast cdnBrowserFetch for 1x2.space (uses persistent page with fetch API)
+          const browserResult = is1x2 ? await cdnBrowserFetch(url) : await browserFetchQueued(url);
           if (browserResult.ok && browserResult.data) {
             const buffer = Buffer.from(browserResult.data, 'base64');
             const headerHex = buffer.slice(0, 16).toString('hex');
@@ -3093,10 +3146,10 @@ app.get('/api/hls-stream', async (req, res) => {
       const buffer = await segmentResponse.buffer();
 
       // Double-check for rate-limit placeholder (RIFF header or tiny response)
-      if (buffer.length < 500 && (url.includes('1x2.space') || url.includes('4pa.top'))) {
-        console.log(`[HLS Proxy] Segment buffer too small (${buffer.length} bytes), rate-limited. Trying Puppeteer...`);
+      if (buffer.length < 500 && (is1x2 || url.includes('4pa.top'))) {
+        console.log(`[HLS Proxy] Segment buffer too small (${buffer.length} bytes), rate-limited. Trying browser fetch...`);
         try {
-          const browserResult = await browserFetchQueued(url);
+          const browserResult = is1x2 ? await cdnBrowserFetch(url) : await browserFetchQueued(url);
           if (browserResult.ok && browserResult.data) {
             const browserBuffer = Buffer.from(browserResult.data, 'base64');
             if (browserBuffer.length > 500) {
