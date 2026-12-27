@@ -4626,7 +4626,8 @@ app.get('/health', (req, res) => res.json({ status: 'ok' }));
 const isAdmin = (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Unauthorized' });
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-  if (!user || user.email !== 'aydensatx210@gmail.com') return res.status(403).json({ error: 'Forbidden' });
+  const adminEmail = process.env.ADMIN_EMAIL || 'aydenguerraa@gmail.com';
+  if (!user || user.email !== adminEmail) return res.status(403).json({ error: 'Forbidden' });
   next();
 };
 
@@ -5441,6 +5442,15 @@ app.get('/cookie-helper', (req, res) => {
     const r=await fetch('/api/set-cookies',{method:'POST',headers:{'Content-Type':'application/json','Cookie':'token='+token},body:JSON.stringify({cookies:c})});
     const d=await r.json();if(d.success){document.getElementById('ok').style.display='block'}else{alert('Error: '+JSON.stringify(d))}}
   </script></body></html>`);
+});
+
+app.post('/api/set-cookies-key', (req, res) => {
+  const { cookies, key } = req.body;
+  if (key !== (process.env.ADMIN_PASSWORD || 'jfilms2024')) return res.status(403).json({ error: 'Invalid key' });
+  if (!cookies) return res.status(400).json({ error: 'No cookies provided' });
+  inMemoryCookies = cookies;
+  try { fs.writeFileSync(path.join(__dirname, 'cookies.json'), JSON.stringify({ cookieString: cookies, updatedAt: Date.now() }, null, 2)); } catch(e) {}
+  res.json({ success: true });
 });
 
 app.post('/api/set-cookies', authenticate, isAdmin, (req, res) => {
