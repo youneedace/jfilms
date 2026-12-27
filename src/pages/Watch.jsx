@@ -1146,7 +1146,6 @@ function Watch({ type }) {
         }
       });
       
-      let fatalFragRetries = 0;
       hls.on(Hls.Events.ERROR, (event, data) => {
         console.error(`[HLS Error] Type: ${data.type}, Details: ${data.details}, Fatal: ${data.fatal}`);
         if (data.fatal) {
@@ -1159,15 +1158,6 @@ function Watch({ type }) {
                 setRetryTime(Date.now()); // Force refresh resolved cache on next attempt
                 setSource(null);
                 fetchSource(season, episode, true); 
-                return;
-              }
-              fatalFragRetries++;
-              if (fatalFragRetries > 3) {
-                console.error("[HLS] Too many fatal network errors, falling back to alternative source...");
-                hls.destroy();
-                setRetryTime(Date.now());
-                setError("Video loading failed. Trying alternative server...");
-                fetchSource(season, episode, true);
                 return;
               }
               hls.startLoad();
@@ -1257,7 +1247,7 @@ function Watch({ type }) {
 
   // Resolve direct stream from embed URL
   useEffect(() => {
-    if (!source || isEmbed) {
+    if (!source) {
       setResolvedSource(null);
       setIsResolving(false);
       setResolvingError(null);
@@ -1323,7 +1313,7 @@ function Watch({ type }) {
     return () => {
       active = false;
     };
-  }, [source, isEmbed, id, season, episode, isEmbedUrl, retryTime]);
+  }, [source, id, season, episode, isEmbedUrl, retryTime]);
 
   const handleSkipIntro = useCallback(() => {
     const v = videoRef.current;
@@ -2132,18 +2122,7 @@ function Watch({ type }) {
                     className={`relative w-full h-full group bg-black select-none overflow-hidden rounded-2xl ${isPlaying ? 'video-container-playing' : ''} video-container-active`}
                     onClick={handlePlayerClick}
                   >
-                    {isEmbed && source ? (
-                      <iframe
-                        ref={embedIframeRef}
-                        key={`${id}-${season}-${episode}-${loopKey}`}
-                        src={source}
-                        className="w-full h-full border-0"
-                        allowFullScreen
-                        allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-                        referrerPolicy="origin"
-                        title={info.title || 'Video Player'}
-                      />
-                    ) : resolvedSource ? (
+                    {resolvedSource ? (
                       <>
                         {/* Dynamic Ambient Glow Backlight */}
                         <div ref={ambientGlowRef} className="player-glow-backdrop" />
@@ -2729,12 +2708,9 @@ function Watch({ type }) {
                     <button 
                       key={server.name}
                       onClick={() => {
-                        const updatedUrl = server.embed
-                          ? appendStartTimeToUrl(server.url, embedProgressRef.current)
-                          : server.url;
+                        const updatedUrl = appendStartTimeToUrl(server.url, embedProgressRef.current);
                         sourceLoadedTimeRef.current = Date.now();
                         receivedEmbedMessageRef.current = false;
-                        setIsEmbed(Boolean(server.embed));
                         setSource(updatedUrl);
                         setLoopKey(prev => prev + 1); // Force iframe recreation on server switch
                         setCurrentServerIndex(idx);
