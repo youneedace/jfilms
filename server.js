@@ -474,7 +474,11 @@ async function browserFlixtorGetStream(title, type, season, episode) {
   if (!browser) throw new Error('Browser not available');
   const page = await browser.newPage();
   try {
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+    console.log(`[Flixtor Browser] Mode: ${isRealBrowser ? 'REAL browser (your Edge/Chrome)' : 'headless'}`);
+
+    if (!isRealBrowser) {
+      await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+    }
 
     let m3u8Url = null;
     await page.setRequestInterception(true);
@@ -487,59 +491,14 @@ async function browserFlixtorGetStream(title, type, season, episode) {
       req.continue();
     });
 
-    // Step 1: Navigate WITHOUT cookies to let Cloudflare solve naturally
-    console.log(`[Flixtor Browser] Loading homepage (no cookies)...`);
+    // Navigate to Flixtor — real browser already has VIP session
     await page.goto('https://flixtor.to/', { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(() => !document.title.includes('Just a moment'), { timeout: 30000 }).catch(() => {});
     await new Promise(r => setTimeout(r, 1500));
-    console.log(`[Flixtor Browser] Homepage: "${await page.title()}"`);
 
-    // Step 2: Clear Puppeteer's cookies, set ALL user cookies, reload
-    const cookie = getFlixtorCookie();
-    const userCookies = cookie.split('; ').map(pair => {
-      const [name, ...rest] = pair.split('=');
-      return { name: name.trim(), value: rest.join('='), domain: '.flixtor.to', path: '/' };
-    }).filter(c => c.name && c.value);
-
-    const existing = await page.cookies();
-    if (existing.length > 0) await page.deleteCookie(...existing);
-    if (userCookies.length > 0) {
-      console.log(`[Flixtor Browser] Setting user cookies: ${userCookies.map(c => c.name).join(', ')}`);
-      await page.setCookie(...userCookies);
-    }
-
-    await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
-    await page.waitForFunction(() => !document.title.includes('Just a moment'), { timeout: 15000 }).catch(() => {});
-    await new Promise(r => setTimeout(r, 1500));
-
-    let pageText = await page.evaluate(() => document.body.innerText.substring(0, 500));
-    let isServersFull = pageText.includes('servers are full');
-    console.log(`[Flixtor Browser] After cookie reload - servers full: ${isServersFull}`);
-
-    if (isServersFull) {
-      // Try clicking VIP Menu link
-      const vipHref = await page.evaluate(() => {
-        const links = [...document.querySelectorAll('a')];
-        const vip = links.find(a => a.textContent.trim().includes('VIP'));
-        return vip ? vip.href : null;
-      });
-      if (vipHref) {
-        console.log(`[Flixtor Browser] Navigating to VIP: ${vipHref}`);
-        await page.goto(vipHref, { waitUntil: 'domcontentloaded', timeout: 15000 });
-        await new Promise(r => setTimeout(r, 2000));
-        // Go back to home
-        await page.goto('https://flixtor.to/home', { waitUntil: 'domcontentloaded', timeout: 15000 });
-        await new Promise(r => setTimeout(r, 1500));
-        pageText = await page.evaluate(() => document.body.innerText.substring(0, 500));
-        isServersFull = pageText.includes('servers are full');
-        console.log(`[Flixtor Browser] After VIP nav - servers full: ${isServersFull}`);
-      }
-
-      if (isServersFull) {
-        const dbgCookies = await page.cookies();
-        console.log(`[Flixtor Browser] Cookies: ${dbgCookies.map(c => `${c.name}=${c.value.substring(0,15)}...`).join(', ')}`);
-      }
-    }
+    const pageText = await page.evaluate(() => document.body.innerText.substring(0, 300));
+    const hasSearch = !(pageText.includes('servers are full'));
+    console.log(`[Flixtor Browser] Site accessible: ${hasSearch}`);
 
     // Type into search box
     console.log(`[Flixtor Browser] Searching: ${title}`);
@@ -2600,19 +2559,36 @@ app.post('/api/report-quality/:type/:id', authenticate, async (req, res) => {
 });
 
 let browserInstance = null;
+let isRealBrowser = false;
 
 async function getBrowser() {
   if (browserInstance && !browserInstance.connected) {
     console.log('[Stream Resolver] Browser singleton is disconnected. Recreating...');
     try {
-      await browserInstance.close().catch(() => {});
+      if (!isRealBrowser) await browserInstance.close().catch(() => {});
     } catch (e) {}
     browserInstance = null;
+    isRealBrowser = false;
   }
 
   if (!browserInstance) {
+    // Try connecting to user's real browser first (port 9222)
     try {
-      console.log('[Stream Resolver] Launching browser singleton...');
+      browserInstance = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9222' });
+      isRealBrowser = true;
+      console.log('[Stream Resolver] Connected to real browser on port 9222!');
+      browserInstance.on('disconnected', () => {
+        console.log('[Stream Resolver] Real browser disconnected.');
+        browserInstance = null;
+        isRealBrowser = false;
+      });
+      return browserInstance;
+    } catch (e) {
+      // Real browser not available, launch headless
+    }
+
+    try {
+      console.log('[Stream Resolver] Launching headless browser...');
       browserInstance = await puppeteer.launch({
         headless: true,
         executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
@@ -2627,10 +2603,12 @@ async function getBrowser() {
           '--no-zygote'
         ]
       });
-      
+      isRealBrowser = false;
+
       browserInstance.on('disconnected', () => {
         console.log('[Stream Resolver] Browser disconnected event received.');
         browserInstance = null;
+        isRealBrowser = false;
       });
     } catch (e) {
       console.error('[Stream Resolver] Puppeteer launch error:', e.message);
