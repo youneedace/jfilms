@@ -7,12 +7,21 @@ import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 let puppeteer;
 try {
-  puppeteer = (await import('puppeteer')).default;
+  const puppeteerExtra = (await import('puppeteer-extra')).default;
+  const StealthPlugin = (await import('puppeteer-extra-plugin-stealth')).default;
+  puppeteerExtra.use(StealthPlugin());
+  puppeteer = puppeteerExtra;
+  console.log('[Puppeteer] Using puppeteer-extra with stealth plugin');
 } catch (e) {
   try {
-    puppeteer = (await import('puppeteer-core')).default;
+    puppeteer = (await import('puppeteer')).default;
+    console.log('[Puppeteer] Using standard puppeteer (no stealth)');
   } catch (e2) {
-    console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
+    try {
+      puppeteer = (await import('puppeteer-core')).default;
+    } catch (e3) {
+      console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
+    }
   }
 }
 import fetch from 'node-fetch';
@@ -2318,6 +2327,8 @@ async function getBrowser() {
       browserInstance.on('disconnected', () => {
         console.log('[Stream Resolver] Browser disconnected event received.');
         browserInstance = null;
+        browserPagePool = [];
+        browserPagePoolReady = false;
       });
     } catch (e) {
       console.error('[Stream Resolver] Puppeteer launch error:', e.message);
@@ -2389,6 +2400,81 @@ async function browserFetchInner(url) {
     return { ok: false, error: e.message };
   } finally {
     await page.close().catch(() => {});
+  }
+}
+
+// Pool of reusable Puppeteer pages for fast segment fetching
+// Uses Chrome's real TLS stack to avoid fingerprint detection
+const BROWSER_PAGE_POOL_SIZE = 6;
+let browserPagePool = [];
+let browserPagePoolReady = false;
+
+async function initBrowserPagePool() {
+  if (browserPagePoolReady) return;
+  const browser = await getBrowser();
+  if (!browser) return;
+
+  for (let i = 0; i < BROWSER_PAGE_POOL_SIZE; i++) {
+    try {
+      const page = await browser.newPage();
+      await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+      await page.setExtraHTTPHeaders({
+        'Referer': 'https://play.xpass.top/',
+        'Origin': 'https://play.xpass.top'
+      });
+      await page.setRequestInterception(true);
+      page.on('request', req => {
+        const rt = req.resourceType();
+        if (rt === 'image' || rt === 'stylesheet' || rt === 'font') req.abort();
+        else req.continue();
+      });
+      browserPagePool.push({ page, busy: false });
+    } catch (e) {
+      console.log(`[PagePool] Failed to create page ${i}: ${e.message}`);
+    }
+  }
+  browserPagePoolReady = browserPagePool.length > 0;
+  console.log(`[PagePool] Initialized with ${browserPagePool.length} pages`);
+}
+
+async function pooledBrowserFetch(url) {
+  if (!browserPagePoolReady) await initBrowserPagePool();
+
+  let slot = browserPagePool.find(s => !s.busy);
+  if (!slot) {
+    await new Promise(r => setTimeout(r, 500));
+    slot = browserPagePool.find(s => !s.busy);
+    if (!slot) return { ok: false, error: 'All browser pages busy' };
+  }
+
+  slot.busy = true;
+  try {
+    const response = await slot.page.goto(url, { waitUntil: 'commit', timeout: 15000 });
+    const status = response?.status() || 0;
+    if (!response || !response.ok()) {
+      return { ok: false, status, error: `HTTP ${status}` };
+    }
+    const buffer = await response.buffer();
+    return { ok: true, status: 200, data: buffer.toString('base64'), length: buffer.length };
+  } catch (e) {
+    try {
+      await slot.page.close().catch(() => {});
+      const browser = await getBrowser();
+      if (browser) {
+        slot.page = await browser.newPage();
+        await slot.page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+        await slot.page.setExtraHTTPHeaders({ 'Referer': 'https://play.xpass.top/', 'Origin': 'https://play.xpass.top' });
+        await slot.page.setRequestInterception(true);
+        slot.page.on('request', req => {
+          const rt = req.resourceType();
+          if (rt === 'image' || rt === 'stylesheet' || rt === 'font') req.abort();
+          else req.continue();
+        });
+      }
+    } catch {}
+    return { ok: false, error: e.message };
+  } finally {
+    slot.busy = false;
   }
 }
 
@@ -2787,6 +2873,57 @@ app.get('/api/hls-stream', async (req, res) => {
         headers['sec-fetch-dest'] = 'empty';
         headers['sec-fetch-mode'] = 'cors';
         headers['sec-fetch-site'] = 'cross-site';
+      }
+
+      // For 4pa.top: use pooled browser fetch first (Chrome's real TLS stack)
+      // This avoids TLS fingerprint detection that blocks Node.js fetch after a few requests
+      if (url.includes('4pa.top')) {
+        console.log(`[HLS Proxy] Using pooled browser fetch for 4pa.top segment`);
+        try {
+          const browserResult = await pooledBrowserFetch(url);
+          if (browserResult.ok && browserResult.data) {
+            const buffer = Buffer.from(browserResult.data, 'base64');
+            console.log(`[HLS Proxy] Pooled browser fetch OK: ${buffer.length} bytes`);
+
+            if (res.writableEnded || res.destroyed) {
+              const segmentHash2 = crypto.createHash('md5').update(url).digest('hex');
+              const cacheFilePath2 = path.join(HLS_CACHE_DIR, `${segmentHash2}.ts`);
+              fs.writeFile(cacheFilePath2, buffer, () => {});
+              return;
+            }
+
+            let finalBuffer = buffer;
+            if (buffer.length > 120 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+              finalBuffer = buffer.slice(120);
+            }
+
+            let contentType = 'video/mp2t';
+            if (finalBuffer.length > 7 && finalBuffer[4] === 0x66 && finalBuffer[5] === 0x74 && finalBuffer[6] === 0x79 && finalBuffer[7] === 0x70) {
+              contentType = 'video/mp4';
+            }
+            res.setHeader('Content-Type', contentType);
+            res.setHeader('Content-Length', finalBuffer.length);
+            res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+            res.send(finalBuffer);
+
+            // Cache async
+            const uniqueId2 = crypto.randomBytes(4).toString('hex');
+            const tempFilePath2 = `${cacheFilePath}.${uniqueId2}.tmp`;
+            fs.writeFile(tempFilePath2, finalBuffer, (err) => {
+              if (!err && !fs.existsSync(cacheFilePath)) {
+                fs.rename(tempFilePath2, cacheFilePath, () => {});
+              } else {
+                try { fs.unlinkSync(tempFilePath2); } catch {}
+              }
+            });
+            res.on('finish', () => { triggerBackgroundPrefetch(url); });
+            return;
+          } else {
+            console.log(`[HLS Proxy] Pooled browser fetch failed: ${browserResult.error || browserResult.status}, falling back to Node fetch`);
+          }
+        } catch (bcErr) {
+          console.log(`[HLS Proxy] Pooled browser fetch error: ${bcErr.message}, falling back to Node fetch`);
+        }
       }
 
       let segmentResponse = await fetch(url, {
