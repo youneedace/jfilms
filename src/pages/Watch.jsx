@@ -1233,19 +1233,9 @@ function Watch({ type }) {
         setQualityLevels(levels);
         setCurrentLevel(-1);
         resumeProgress();
-        console.log('[HLS] Starting playback');
-        
-        if (!identPlayed) {
-          setShowIdent(true);
-          playIdentSound();
-          identTimeoutRef.current = setTimeout(() => {
-            setShowIdent(false);
-            setIdentPlayed(true);
-            attemptAutoPlay('HLS play after ident');
-          }, 3000);
-        } else {
-          attemptAutoPlay('HLS play');
-        }
+        console.log('[HLS] Starting playback immediately');
+        setIdentPlayed(true);
+        attemptAutoPlay('HLS play');
       });
 
       hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
@@ -2232,8 +2222,8 @@ function Watch({ type }) {
                         )}
 
                         {/* Persistent play button when paused or autoplay blocked */}
-                        {!isPlaying && !loading && !showIdent && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-black/30 cursor-pointer z-10">
+                        {!isPlaying && !showIdent && resolvedSource && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/30 cursor-pointer z-30" onClick={togglePlay}>
                             <div className="bg-black/60 hover:bg-black/85 p-6 rounded-full border border-white/10 transition-all transform hover:scale-110 active:scale-95 shadow-2xl">
                               <Play size={44} className="text-white fill-white ml-1" />
                             </div>
