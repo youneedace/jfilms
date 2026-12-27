@@ -2359,6 +2359,12 @@ async function browserFetchInner(url) {
   const page = await browser.newPage();
   try {
     await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+    if (url.includes('1x2.space') || url.includes('4pa.top')) {
+      await page.setExtraHTTPHeaders({
+        'Referer': 'https://play.xpass.top/',
+        'Origin': 'https://play.xpass.top'
+      });
+    }
     await page.setRequestInterception(true);
     page.on('request', req => {
       const rt = req.resourceType();
@@ -2771,12 +2777,39 @@ app.get('/api/hls-stream', async (req, res) => {
         saveSegmentReferer(url, referer);
       }
 
+      // Add Accept header to look more like a real browser
+      if (url.includes('1x2.space') || url.includes('4pa.top')) {
+        headers['Accept'] = '*/*';
+        headers['Accept-Language'] = 'en-US,en;q=0.9';
+        headers['sec-ch-ua'] = '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"';
+        headers['sec-ch-ua-mobile'] = '?0';
+        headers['sec-ch-ua-platform'] = '"macOS"';
+        headers['sec-fetch-dest'] = 'empty';
+        headers['sec-fetch-mode'] = 'cors';
+        headers['sec-fetch-site'] = 'cross-site';
+      }
+
       let segmentResponse = await fetch(url, {
         headers,
         agent: getAgent(url),
-        timeout: (url.includes('1x2.space') || url.includes('4pa.top')) ? 3000 : 10000,
+        timeout: (url.includes('1x2.space') || url.includes('4pa.top')) ? 15000 : 10000,
         signal: controller.signal
       });
+
+      // Capture cookies from successful CDN responses for future requests
+      if (segmentResponse.ok && (url.includes('1x2.space') || url.includes('4pa.top'))) {
+        try {
+          const setCookies = segmentResponse.headers.raw()['set-cookie'];
+          if (setCookies && setCookies.length > 0) {
+            const cdnDomain = new URL(url).hostname;
+            const cookieStr = setCookies.map(c => c.split(';')[0]).join('; ');
+            const existing = cdnCookies.get(cdnDomain);
+            const merged = existing && existing.cookies ? existing.cookies + '; ' + cookieStr : cookieStr;
+            cdnCookies.set(cdnDomain, { cookies: merged, timestamp: Date.now() });
+            console.log(`[HLS Proxy] Captured cookies from segment response for ${cdnDomain}`);
+          }
+        } catch {}
+      }
 
       // If CDN blocks Node.js fetch (403), use Puppeteer's real browser to fetch
       if (!segmentResponse.ok && (url.includes('1x2.space') || url.includes('4pa.top'))) {
@@ -2920,6 +2953,12 @@ app.get('/api/hls-stream', async (req, res) => {
       headers['Referer'] = 'https://flixtor.to/';
       headers['Origin'] = 'https://flixtor.to';
     } else if (url.includes('1x2.space') || url.includes('4pa.top')) {
+      headers['Referer'] = 'https://play.xpass.top/';
+      headers['Origin'] = 'https://play.xpass.top';
+      headers['Accept'] = '*/*';
+      headers['sec-fetch-dest'] = 'empty';
+      headers['sec-fetch-mode'] = 'cors';
+      headers['sec-fetch-site'] = 'cross-site';
       try {
         const cdnDomain = new URL(url).hostname;
         const stored = cdnCookies.get(cdnDomain);
