@@ -7,21 +7,12 @@ import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 let puppeteer;
 try {
-  const puppeteerExtra = (await import('puppeteer-extra')).default;
-  const StealthPlugin = (await import('puppeteer-extra-plugin-stealth')).default;
-  puppeteerExtra.use(StealthPlugin());
-  puppeteer = puppeteerExtra;
-  console.log('[Puppeteer] Using puppeteer-extra with stealth plugin');
+  puppeteer = (await import('puppeteer')).default;
 } catch (e) {
   try {
-    puppeteer = (await import('puppeteer')).default;
-    console.log('[Puppeteer] Using standard puppeteer (no stealth)');
+    puppeteer = (await import('puppeteer-core')).default;
   } catch (e2) {
-    try {
-      puppeteer = (await import('puppeteer-core')).default;
-    } catch (e3) {
-      console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
-    }
+    console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
   }
 }
 import fetch from 'node-fetch';
@@ -2327,8 +2318,6 @@ async function getBrowser() {
       browserInstance.on('disconnected', () => {
         console.log('[Stream Resolver] Browser disconnected event received.');
         browserInstance = null;
-        browserPagePool = [];
-        browserPagePoolReady = false;
       });
     } catch (e) {
       console.error('[Stream Resolver] Puppeteer launch error:', e.message);
@@ -2370,12 +2359,6 @@ async function browserFetchInner(url) {
   const page = await browser.newPage();
   try {
     await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
-    if (url.includes('1x2.space') || url.includes('4pa.top')) {
-      await page.setExtraHTTPHeaders({
-        'Referer': 'https://play.xpass.top/',
-        'Origin': 'https://play.xpass.top'
-      });
-    }
     await page.setRequestInterception(true);
     page.on('request', req => {
       const rt = req.resourceType();
@@ -2400,81 +2383,6 @@ async function browserFetchInner(url) {
     return { ok: false, error: e.message };
   } finally {
     await page.close().catch(() => {});
-  }
-}
-
-// Pool of reusable Puppeteer pages for fast segment fetching
-// Uses Chrome's real TLS stack to avoid fingerprint detection
-const BROWSER_PAGE_POOL_SIZE = 6;
-let browserPagePool = [];
-let browserPagePoolReady = false;
-
-async function initBrowserPagePool() {
-  if (browserPagePoolReady) return;
-  const browser = await getBrowser();
-  if (!browser) return;
-
-  for (let i = 0; i < BROWSER_PAGE_POOL_SIZE; i++) {
-    try {
-      const page = await browser.newPage();
-      await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
-      await page.setExtraHTTPHeaders({
-        'Referer': 'https://play.xpass.top/',
-        'Origin': 'https://play.xpass.top'
-      });
-      await page.setRequestInterception(true);
-      page.on('request', req => {
-        const rt = req.resourceType();
-        if (rt === 'image' || rt === 'stylesheet' || rt === 'font') req.abort();
-        else req.continue();
-      });
-      browserPagePool.push({ page, busy: false });
-    } catch (e) {
-      console.log(`[PagePool] Failed to create page ${i}: ${e.message}`);
-    }
-  }
-  browserPagePoolReady = browserPagePool.length > 0;
-  console.log(`[PagePool] Initialized with ${browserPagePool.length} pages`);
-}
-
-async function pooledBrowserFetch(url) {
-  if (!browserPagePoolReady) await initBrowserPagePool();
-
-  let slot = browserPagePool.find(s => !s.busy);
-  if (!slot) {
-    await new Promise(r => setTimeout(r, 500));
-    slot = browserPagePool.find(s => !s.busy);
-    if (!slot) return { ok: false, error: 'All browser pages busy' };
-  }
-
-  slot.busy = true;
-  try {
-    const response = await slot.page.goto(url, { waitUntil: 'commit', timeout: 15000 });
-    const status = response?.status() || 0;
-    if (!response || !response.ok()) {
-      return { ok: false, status, error: `HTTP ${status}` };
-    }
-    const buffer = await response.buffer();
-    return { ok: true, status: 200, data: buffer.toString('base64'), length: buffer.length };
-  } catch (e) {
-    try {
-      await slot.page.close().catch(() => {});
-      const browser = await getBrowser();
-      if (browser) {
-        slot.page = await browser.newPage();
-        await slot.page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
-        await slot.page.setExtraHTTPHeaders({ 'Referer': 'https://play.xpass.top/', 'Origin': 'https://play.xpass.top' });
-        await slot.page.setRequestInterception(true);
-        slot.page.on('request', req => {
-          const rt = req.resourceType();
-          if (rt === 'image' || rt === 'stylesheet' || rt === 'font') req.abort();
-          else req.continue();
-        });
-      }
-    } catch {}
-    return { ok: false, error: e.message };
-  } finally {
-    slot.busy = false;
   }
 }
 
@@ -2568,8 +2476,7 @@ function addPlaylistSegments(playlistUrl, segmentUrls) {
 
 function getCachePath(segmentUrl) {
   const isTiktok = segmentUrl.includes('tiktokcdn.com') || segmentUrl.includes('tos-alisg-avt-');
-  const is4pa = segmentUrl.includes('4pa.top/');
-  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok || is4pa;
+  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok;
   const segmentHash = crypto.createHash('md5').update(segmentUrl).digest('hex');
   const ext = isTsSegment ? 'ts' : segmentUrl.includes('.aac') ? 'aac' : segmentUrl.includes('.m4s') ? 'm4s' : 'mp4';
   return path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
@@ -2619,8 +2526,7 @@ function saveSegmentReferer(segUrl, ref) {
 
 async function prefetchSegment(segmentUrl, controller) {
   const isTiktok = segmentUrl.includes('tiktokcdn.com') || segmentUrl.includes('tos-alisg-avt-');
-  const is4pa = segmentUrl.includes('4pa.top/');
-  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok || is4pa;
+  const isTsSegment = segmentUrl.includes('.ts') || segmentUrl.includes('seg.html') || segmentUrl.includes('/seg/') || segmentUrl.includes('enproxy') || isTiktok;
   const segmentHash = crypto.createHash('md5').update(segmentUrl).digest('hex');
   const ext = isTsSegment ? 'ts' : segmentUrl.includes('.aac') ? 'aac' : segmentUrl.includes('.m4s') ? 'm4s' : 'mp4';
   const cacheFilePath = path.join(HLS_CACHE_DIR, `${segmentHash}.${ext}`);
@@ -2652,14 +2558,11 @@ async function prefetchSegment(segmentUrl, controller) {
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
       'Referer': refererVal
     };
-    if (segmentUrl.includes('1x2.space') || segmentUrl.includes('4pa.top')) {
-      headers['Origin'] = 'https://play.xpass.top';
-    }
 
-    const response = await fetch(segmentUrl, {
-      headers,
-      agent: getAgent(segmentUrl),
-      timeout: (segmentUrl.includes('1x2.space') || segmentUrl.includes('4pa.top')) ? 3000 : 10000,
+    const response = await fetch(segmentUrl, { 
+      headers, 
+      agent: getAgent(segmentUrl), 
+      timeout: 10000,
       signal: controller.signal
     });
     if (response.ok) {
@@ -2788,8 +2691,7 @@ app.get('/api/hls-stream', async (req, res) => {
 
   const isTiktok = url.includes('tiktokcdn.com') || url.includes('tos-alisg-avt-');
   const is1x2Content = url.includes('1x2.space/content/');
-  const is4paContent = url.includes('4pa.top/');
-  const isTsSegment = url.includes('.ts') || url.includes('seg.html') || url.includes('/seg/') || url.includes('enproxy') || isTiktok || is1x2Content || is4paContent;
+  const isTsSegment = url.includes('.ts') || url.includes('seg.html') || url.includes('/seg/') || url.includes('enproxy') || isTiktok || is1x2Content;
   const isSegment = isTsSegment || url.includes('.aac') || url.includes('.mp4') || url.includes('.m4s') || url.includes('.woff') || url.includes('.woff2');
 
   // Stream binary video/audio segments directly to client instead of redirecting.
@@ -2845,7 +2747,7 @@ app.get('/api/hls-stream', async (req, res) => {
       if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
         headers['Referer'] = 'https://flixtor.to/';
         headers['Origin'] = 'https://flixtor.to';
-      } else if (url.includes('1x2.space') || url.includes('4pa.top')) {
+      } else if (url.includes('1x2.space')) {
         headers['Referer'] = 'https://play.xpass.top/';
         headers['Origin'] = 'https://play.xpass.top';
         // Add stored CDN cookies
@@ -2863,93 +2765,15 @@ app.get('/api/hls-stream', async (req, res) => {
         saveSegmentReferer(url, referer);
       }
 
-      // Add Accept header to look more like a real browser
-      if (url.includes('1x2.space') || url.includes('4pa.top')) {
-        headers['Accept'] = '*/*';
-        headers['Accept-Language'] = 'en-US,en;q=0.9';
-        headers['sec-ch-ua'] = '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"';
-        headers['sec-ch-ua-mobile'] = '?0';
-        headers['sec-ch-ua-platform'] = '"macOS"';
-        headers['sec-fetch-dest'] = 'empty';
-        headers['sec-fetch-mode'] = 'cors';
-        headers['sec-fetch-site'] = 'cross-site';
-      }
-
-      // For 4pa.top: use pooled browser fetch first (Chrome's real TLS stack)
-      // This avoids TLS fingerprint detection that blocks Node.js fetch after a few requests
-      if (url.includes('4pa.top')) {
-        console.log(`[HLS Proxy] Using pooled browser fetch for 4pa.top segment`);
-        try {
-          const browserResult = await pooledBrowserFetch(url);
-          if (browserResult.ok && browserResult.data) {
-            const buffer = Buffer.from(browserResult.data, 'base64');
-            console.log(`[HLS Proxy] Pooled browser fetch OK: ${buffer.length} bytes`);
-
-            if (res.writableEnded || res.destroyed) {
-              const segmentHash2 = crypto.createHash('md5').update(url).digest('hex');
-              const cacheFilePath2 = path.join(HLS_CACHE_DIR, `${segmentHash2}.ts`);
-              fs.writeFile(cacheFilePath2, buffer, () => {});
-              return;
-            }
-
-            let finalBuffer = buffer;
-            if (buffer.length > 120 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
-              finalBuffer = buffer.slice(120);
-            }
-
-            let contentType = 'video/mp2t';
-            if (finalBuffer.length > 7 && finalBuffer[4] === 0x66 && finalBuffer[5] === 0x74 && finalBuffer[6] === 0x79 && finalBuffer[7] === 0x70) {
-              contentType = 'video/mp4';
-            }
-            res.setHeader('Content-Type', contentType);
-            res.setHeader('Content-Length', finalBuffer.length);
-            res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
-            res.send(finalBuffer);
-
-            // Cache async
-            const uniqueId2 = crypto.randomBytes(4).toString('hex');
-            const tempFilePath2 = `${cacheFilePath}.${uniqueId2}.tmp`;
-            fs.writeFile(tempFilePath2, finalBuffer, (err) => {
-              if (!err && !fs.existsSync(cacheFilePath)) {
-                fs.rename(tempFilePath2, cacheFilePath, () => {});
-              } else {
-                try { fs.unlinkSync(tempFilePath2); } catch {}
-              }
-            });
-            res.on('finish', () => { triggerBackgroundPrefetch(url); });
-            return;
-          } else {
-            console.log(`[HLS Proxy] Pooled browser fetch failed: ${browserResult.error || browserResult.status}, falling back to Node fetch`);
-          }
-        } catch (bcErr) {
-          console.log(`[HLS Proxy] Pooled browser fetch error: ${bcErr.message}, falling back to Node fetch`);
-        }
-      }
-
       let segmentResponse = await fetch(url, {
         headers,
         agent: getAgent(url),
-        timeout: (url.includes('1x2.space') || url.includes('4pa.top')) ? 15000 : 10000,
+        timeout: url.includes('1x2.space') ? 3000 : 10000,
         signal: controller.signal
       });
 
-      // Capture cookies from successful CDN responses for future requests
-      if (segmentResponse.ok && (url.includes('1x2.space') || url.includes('4pa.top'))) {
-        try {
-          const setCookies = segmentResponse.headers.raw()['set-cookie'];
-          if (setCookies && setCookies.length > 0) {
-            const cdnDomain = new URL(url).hostname;
-            const cookieStr = setCookies.map(c => c.split(';')[0]).join('; ');
-            const existing = cdnCookies.get(cdnDomain);
-            const merged = existing && existing.cookies ? existing.cookies + '; ' + cookieStr : cookieStr;
-            cdnCookies.set(cdnDomain, { cookies: merged, timestamp: Date.now() });
-            console.log(`[HLS Proxy] Captured cookies from segment response for ${cdnDomain}`);
-          }
-        } catch {}
-      }
-
       // If CDN blocks Node.js fetch (403), use Puppeteer's real browser to fetch
-      if (!segmentResponse.ok && (url.includes('1x2.space') || url.includes('4pa.top'))) {
+      if (!segmentResponse.ok && url.includes('1x2.space')) {
         console.log(`[HLS Proxy] Node fetch got ${segmentResponse.status}, trying Puppeteer browser fetch...`);
         try {
           const browserResult = await browserFetchQueued(url);
@@ -3089,13 +2913,7 @@ app.get('/api/hls-stream', async (req, res) => {
     if (url.includes('xcdn.to') || url.includes('flixtor.to')) {
       headers['Referer'] = 'https://flixtor.to/';
       headers['Origin'] = 'https://flixtor.to';
-    } else if (url.includes('1x2.space') || url.includes('4pa.top')) {
-      headers['Referer'] = 'https://play.xpass.top/';
-      headers['Origin'] = 'https://play.xpass.top';
-      headers['Accept'] = '*/*';
-      headers['sec-fetch-dest'] = 'empty';
-      headers['sec-fetch-mode'] = 'cors';
-      headers['sec-fetch-site'] = 'cross-site';
+    } else if (url.includes('1x2.space')) {
       try {
         const cdnDomain = new URL(url).hostname;
         const stored = cdnCookies.get(cdnDomain);
@@ -3147,7 +2965,7 @@ app.get('/api/hls-stream', async (req, res) => {
 
       const absoluteUrl = new URL(trimmed, parentUrl).toString();
       const isTiktokUrl = absoluteUrl.includes('tiktokcdn.com') || absoluteUrl.includes('tos-alisg-avt-');
-      const is1x2Content = absoluteUrl.includes('1x2.space/content/') || absoluteUrl.includes('4pa.top/');
+      const is1x2Content = absoluteUrl.includes('1x2.space/content/');
       const isTsSegmentUrl = absoluteUrl.includes('.ts') || absoluteUrl.includes('seg.html') || absoluteUrl.includes('/seg/') || absoluteUrl.includes('enproxy') || isTiktokUrl || is1x2Content;
       const isSegmentUrl = isTsSegmentUrl || absoluteUrl.includes('.aac') || absoluteUrl.includes('.mp4') || absoluteUrl.includes('.m4s') || absoluteUrl.includes('.woff') || absoluteUrl.includes('.woff2');
 
@@ -3749,17 +3567,8 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       const streamData = await streamRes.json();
 
       if (streamData.success && streamData.url) {
-        // Use XPass embed as primary (reliable, CDN doesn't block user's browser IP)
         servers.push({
           name: 'JFilms Premium',
-          url: type === 'tv'
-            ? `https://play.xpass.top/e/tv/${id}/${season}/${episode}`
-            : `https://play.xpass.top/e/movie/${id}`,
-          embed: true
-        });
-        // Also offer direct HLS as secondary option
-        servers.push({
-          name: 'Direct HLS',
           url: streamData.url,
           embed: false
         });

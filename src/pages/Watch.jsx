@@ -1260,13 +1260,6 @@ function Watch({ type }) {
       return;
     }
 
-    // When the source is flagged as embed, skip stream resolution and use iframe directly
-    if (isEmbed) {
-      setResolvedSource(null);
-      setIsResolving(false);
-      return;
-    }
-
     let active = true;
     const fetchResolvedStream = async () => {
       try {
@@ -1320,7 +1313,7 @@ function Watch({ type }) {
     return () => {
       active = false;
     };
-  }, [source, id, season, episode, isEmbedUrl, isEmbed, retryTime]);
+  }, [source, id, season, episode, isEmbedUrl, retryTime]);
 
   const handleSkipIntro = useCallback(() => {
     const v = videoRef.current;
@@ -2129,16 +2122,7 @@ function Watch({ type }) {
                     className={`relative w-full h-full group bg-black select-none overflow-hidden rounded-2xl ${isPlaying ? 'video-container-playing' : ''} video-container-active`}
                     onClick={handlePlayerClick}
                   >
-                    {isEmbed && source ? (
-                      <iframe
-                        key={`embed-${id}-${season}-${episode}-${loopKey}`}
-                        src={source}
-                        className="w-full h-full border-0"
-                        allowFullScreen
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                        referrerPolicy="origin"
-                      />
-                    ) : resolvedSource ? (
+                    {resolvedSource ? (
                       <>
                         {/* Dynamic Ambient Glow Backlight */}
                         <div ref={ambientGlowRef} className="player-glow-backdrop" />
