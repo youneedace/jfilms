@@ -5,7 +5,16 @@ import cors from 'cors';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
-import puppeteer from 'puppeteer';
+let puppeteer;
+try {
+  puppeteer = (await import('puppeteer')).default;
+} catch (e) {
+  try {
+    puppeteer = (await import('puppeteer-core')).default;
+  } catch (e2) {
+    console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
+  }
+}
 import fetch from 'node-fetch';
 import crypto from 'crypto';
 import * as cheerio from 'cheerio';
