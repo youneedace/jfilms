@@ -2850,7 +2850,7 @@ app.get('/api/hls-stream', async (req, res) => {
         agent: getAgent(url),
         timeout: (url.includes('1x2.space') || url.includes('4pa.top')) ? 15000 : 10000,
         signal: controller.signal
-      }, 3);
+      }, 2);
 
       // If CDN blocks Node.js fetch (403), use Puppeteer's real browser to fetch
       if (!segmentResponse.ok && (url.includes('1x2.space') || url.includes('4pa.top'))) {

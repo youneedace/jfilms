@@ -1136,8 +1136,9 @@ function Watch({ type }) {
         // Retry settings
         manifestLoadingMaxRetry: 8,
         levelLoadingMaxRetry: 8,
-        fragLoadingMaxRetry: 15,
-        fragLoadingRetryDelay: 1000,
+        fragLoadingMaxRetry: 20,
+        fragLoadingRetryDelay: 5000,
+        fragLoadingMaxRetryTimeout: 30000,
         fragLoadingTimeOut: 60000,     // 60s timeout for segments (Puppeteer fetch is slow)
         manifestLoadingTimeOut: 30000,
         levelLoadingTimeOut: 30000,
