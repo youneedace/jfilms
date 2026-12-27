@@ -415,6 +415,82 @@ function decryptFlixtor(h) {
   return r.join("");
 }
 
+// Fast AJAX-based Flixtor stream resolver — no browser navigation, instant response
+async function ajaxFlixtorGetStream(tmdbId, type, season, episode, clientUA) {
+  const flixtorId = await getFlixtorId(type, tmdbId, clientUA);
+  if (!flixtorId) {
+    console.log(`[Flixtor AJAX] No Flixtor ID found for TMDB ${tmdbId}`);
+    return null;
+  }
+
+  const apiType = type === 'tv' ? 'e' : 'm';
+  const ajaxUrl = type === 'tv'
+    ? `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}/${season}/${episode}`
+    : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
+
+  console.log(`[Flixtor AJAX] Fetching stream: ${ajaxUrl}`);
+
+  // Try curl first (fastest — direct HTTP call with VIP cookies)
+  let raw = '';
+  try {
+    raw = await curlFetch(ajaxUrl, {
+      'Referer': `${FLIXTOR}/watch/${type === 'tv' ? 'tv' : 'movie'}/${flixtorId}`,
+    });
+  } catch (e) {
+    console.log(`[Flixtor AJAX] curl failed: ${e.message}`);
+  }
+
+  // If curl got blocked by Cloudflare, use the stealth browser to make the AJAX call
+  if (!raw || raw.includes('<!DOCTYPE') || raw.includes('cf-') || raw.includes('challenge-platform') || raw.length < 10) {
+    console.log(`[Flixtor AJAX] curl blocked, using stealth browser fetch...`);
+    try {
+      const browser = await getBrowser();
+      if (!browser) throw new Error('No browser available');
+      const page = await browser.newPage();
+      try {
+        // Navigate to Flixtor first to establish cookies/session
+        await page.goto(`${FLIXTOR}/`, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+
+        // Make the AJAX call from within the page context (bypasses Cloudflare)
+        raw = await page.evaluate(async (url) => {
+          const resp = await fetch(url, {
+            headers: {
+              'X-Requested-With': 'XMLHttpRequest',
+              'Accept': 'application/json, text/javascript, */*; q=0.01',
+            },
+            credentials: 'include',
+          });
+          return resp.text();
+        }, ajaxUrl);
+      } finally {
+        await page.close().catch(() => {});
+      }
+    } catch (e) {
+      console.error(`[Flixtor AJAX] Browser fetch failed: ${e.message}`);
+      return null;
+    }
+  }
+
+  if (!raw || raw.includes('VIP Only') || raw.includes('alert-info')) {
+    console.log(`[Flixtor AJAX] Response blocked or VIP-only`);
+    return null;
+  }
+
+  try {
+    const decoded = decryptFlixtor(raw.trim());
+    const parsed = JSON.parse(decoded);
+    if (parsed && parsed.file) {
+      console.log(`[Flixtor AJAX] Got stream URL: ${parsed.file.substring(0, 80)}...`);
+      return { file: parsed.file, flixtorId };
+    }
+    console.log(`[Flixtor AJAX] No 'file' in decoded response`);
+    return null;
+  } catch (e) {
+    console.error(`[Flixtor AJAX] Decrypt/parse failed: ${e.message}`);
+    return null;
+  }
+}
+
 function parsePsearchHtml(html) {
   const $ = cheerio.load(html);
   const results = [];
@@ -3902,19 +3978,17 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
 
     const servers = [];
 
-    // Try Flixtor via stealth browser with VIP cookies
-    const tmdbData = await fetchTMDB(`/${type}/${id}`).catch(() => null);
-    const title = tmdbData ? (tmdbData.title || tmdbData.name || 'Unknown') : 'Unknown';
-    console.log(`[Source] Getting Flixtor stream via browser for: ${title} (${type} ${id})`);
+    // Try Flixtor via fast AJAX (no browser navigation needed — instant)
+    console.log(`[Source] Getting Flixtor stream via AJAX for: ${type} ${id}`);
 
     try {
-      const result = await browserFlixtorGetStream(title, type, season, episode);
+      const result = await ajaxFlixtorGetStream(id, type, season, episode, req.headers['user-agent']);
       if (result && result.file) {
         servers.push({ name: 'Flixtor VIP', url: result.file, embed: false });
-        console.log(`[Source] Flixtor stream found`);
+        console.log(`[Source] Flixtor stream found via AJAX`);
       }
     } catch (e) {
-      console.error(`[Source] Flixtor browser stream failed: ${e.message}`);
+      console.error(`[Source] Flixtor AJAX stream failed: ${e.message}`);
     }
 
     // Fallback: embed providers (resolved to m3u8 by the frontend via /api/resolve-stream)
