@@ -2688,8 +2688,7 @@ app.get('/api/hls-stream', async (req, res) => {
         headers['Referer'] = 'https://flixtor.to/';
         headers['Origin'] = 'https://flixtor.to';
       } else if (url.includes('1x2.space')) {
-        headers['Referer'] = 'https://play.xpass.top/';
-        headers['Origin'] = 'https://play.xpass.top';
+        delete headers['Referer'];
       }
 
       if (referer) {
@@ -2828,12 +2827,6 @@ app.get('/api/hls-stream', async (req, res) => {
       const is1x2Content = absoluteUrl.includes('1x2.space/content/');
       const isTsSegmentUrl = absoluteUrl.includes('.ts') || absoluteUrl.includes('seg.html') || absoluteUrl.includes('/seg/') || absoluteUrl.includes('enproxy') || isTiktokUrl || is1x2Content;
       const isSegmentUrl = isTsSegmentUrl || absoluteUrl.includes('.aac') || absoluteUrl.includes('.mp4') || absoluteUrl.includes('.m4s') || absoluteUrl.includes('.woff') || absoluteUrl.includes('.woff2');
-
-      // 1x2.space content segments: serve directly from CDN (the CDN blocks server-side proxy)
-      if (is1x2Content) {
-        segmentUrls.push(absoluteUrl);
-        return absoluteUrl;
-      }
 
       if (isSegmentUrl) {
         segmentUrls.push(absoluteUrl);
