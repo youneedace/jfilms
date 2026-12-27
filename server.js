@@ -7,12 +7,20 @@ import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 let puppeteer;
 try {
-  puppeteer = (await import('puppeteer')).default;
+  const puppeteerExtra = (await import('puppeteer-extra')).default;
+  const StealthPlugin = (await import('puppeteer-extra-plugin-stealth')).default;
+  puppeteerExtra.use(StealthPlugin());
+  puppeteer = puppeteerExtra;
+  console.log('[Puppeteer] Loaded puppeteer-extra with stealth plugin');
 } catch (e) {
   try {
-    puppeteer = (await import('puppeteer-core')).default;
+    puppeteer = (await import('puppeteer')).default;
   } catch (e2) {
-    console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
+    try {
+      puppeteer = (await import('puppeteer-core')).default;
+    } catch (e3) {
+      console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
+    }
   }
 }
 import fetch from 'node-fetch';
@@ -2331,12 +2339,20 @@ async function getBrowser() {
 let browserFetchActive = 0;
 const BROWSER_FETCH_MAX_CONCURRENT = 3;
 const browserFetchQueue = [];
+const cdnBrowserPages = new Map(); // origin -> { page, ready, lastUsed }
+const cdnOriginLocks = new Map(); // origin -> Promise chain to serialize per-origin page access
 
 function browserFetchQueued(url) {
   return new Promise((resolve) => {
     const run = () => {
       browserFetchActive++;
-      browserFetchInner(url).then(result => {
+      let origin = 'default';
+      try { origin = new URL(url).origin; } catch {}
+      const prevLock = cdnOriginLocks.get(origin) || Promise.resolve();
+      const nextLock = prevLock.then(() => browserFetchInner(url)).catch(e => ({ ok: false, error: e.message }));
+      cdnOriginLocks.set(origin, nextLock.then(() => {}));
+
+      nextLock.then(result => {
         browserFetchActive--;
         resolve(result);
         if (browserFetchQueue.length > 0) {
@@ -2352,13 +2368,75 @@ function browserFetchQueued(url) {
   });
 }
 
+async function fetchViaPageEvaluate(page, targetUrl) {
+  return await page.evaluate(async (u) => {
+    try {
+      const resp = await fetch(u, { credentials: 'include' });
+      if (!resp.ok) return { ok: false, status: resp.status };
+      const buf = await resp.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      return { ok: true, status: resp.status, data: btoa(binary), length: bytes.length };
+    } catch (err) {
+      return { ok: false, status: 0, error: err.message };
+    }
+  }, targetUrl);
+}
+
 async function browserFetchInner(url) {
   const browser = await getBrowser();
   if (!browser) return { ok: false, error: 'Browser not available' };
 
-  const page = await browser.newPage();
+  let origin = '';
+  let cdnDomain = '';
   try {
-    await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+    const u = new URL(url);
+    origin = u.origin;
+    cdnDomain = u.hostname;
+  } catch {
+    return { ok: false, error: 'Invalid URL' };
+  }
+
+  // Fast path: reuse an already-authenticated page for this CDN origin
+  let entry = cdnBrowserPages.get(origin);
+  if (entry && entry.page && !entry.page.isClosed() && entry.ready) {
+    try {
+      const evalRes = await fetchViaPageEvaluate(entry.page, url);
+      if (evalRes.ok && evalRes.data) {
+        const buf = Buffer.from(evalRes.data, 'base64');
+        const isHTML = buf.slice(0, 80).toString('utf8').toLowerCase().includes('<html');
+        if (!isHTML && buf.length > 0) {
+          entry.lastUsed = Date.now();
+          console.log(`[browserFetch] Fast-path OK (${cdnDomain}): ${buf.length} bytes`);
+          return evalRes;
+        }
+      }
+      console.log(`[browserFetch] Fast-path failed (${evalRes.status || evalRes.error}) for ${cdnDomain}, re-authenticating...`);
+      entry.ready = false;
+    } catch (e) {
+      console.log(`[browserFetch] Fast-path exception for ${cdnDomain}: ${e.message}`);
+      entry.ready = false;
+    }
+  }
+
+  // Close stale page if any
+  if (entry && entry.page && !entry.page.isClosed()) {
+    await entry.page.close().catch(() => {});
+  }
+  cdnBrowserPages.delete(origin);
+
+  const page = await browser.newPage();
+  let capturedBuffer = null;
+
+  try {
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => false });
+    });
+    await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
     await page.setRequestInterception(true);
     page.on('request', req => {
       const rt = req.resourceType();
@@ -2366,23 +2444,88 @@ async function browserFetchInner(url) {
       else req.continue();
     });
 
-    const response = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
+    page.on('response', async resp => {
+      try {
+        if (resp.url() === url && resp.status() === 200) {
+          const buf = await resp.buffer();
+          const isHTML = buf.slice(0, 80).toString('utf8').toLowerCase().includes('<html');
+          if (!isHTML && buf.length > 0) {
+            capturedBuffer = buf;
+          }
+        }
+      } catch {}
+    });
+
+    const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
     const status = response?.status() || 0;
-    if (!response || !response.ok()) {
-      console.log(`[browserFetch] page.goto failed: ${status} for ${url.substring(0, 60)}`);
-      return { ok: false, status, error: `HTTP ${status}` };
+
+    if (response && response.ok()) {
+      const buffer = capturedBuffer || await response.buffer();
+      const isHTML = buffer.slice(0, 80).toString('utf8').toLowerCase().includes('<html');
+      if (!isHTML && buffer.length > 0) {
+        const headerHex = buffer.slice(0, 16).toString('hex');
+        console.log(`[browserFetch] OK: ${buffer.length} bytes, header: ${headerHex}`);
+        cdnBrowserPages.set(origin, { page, ready: true, lastUsed: Date.now() });
+        try {
+          const cookies = await page.cookies();
+          if (cookies.length > 0) {
+            cdnCookies.set(cdnDomain, { cookies: cookies.map(c => `${c.name}=${c.value}`).join('; '), timestamp: Date.now() });
+          }
+        } catch {}
+        return { ok: true, status: 200, data: buffer.toString('base64'), length: buffer.length };
+      }
     }
-    const buffer = await response.buffer();
-    const headerHex = buffer.slice(0, 16).toString('hex');
-    const isTS = buffer[0] === 0x47;
-    const isHTML = buffer.slice(0, 50).toString('utf8').includes('<');
-    console.log(`[browserFetch] OK: ${buffer.length} bytes, header: ${headerHex}, isTS: ${isTS}, isHTML: ${isHTML}`);
-    return { ok: true, status: 200, data: buffer.toString('base64'), length: buffer.length };
+
+    // If Cloudflare challenge (403/503), wait up to 15s for JS challenge to solve
+    if (status === 403 || status === 503) {
+      console.log(`[browserFetch] Hit CF ${status} for ${cdnDomain}, waiting for challenge resolution...`);
+      const deadline = Date.now() + 15000;
+      while (Date.now() < deadline) {
+        if (capturedBuffer) break;
+        try {
+          const cookies = await page.cookies();
+          const hasClearance = cookies.some(c => c.name === 'cf_clearance');
+          const title = await page.title().catch(() => '');
+          if (hasClearance || (title && !title.includes('Just a moment') && !title.includes('Attention Required'))) {
+            // Try fetching the segment from inside the solved page
+            const evalRes = await fetchViaPageEvaluate(page, url);
+            if (evalRes.ok && evalRes.data) {
+              const buf = Buffer.from(evalRes.data, 'base64');
+              const isHTML = buf.slice(0, 80).toString('utf8').toLowerCase().includes('<html');
+              if (!isHTML && buf.length > 0) {
+                console.log(`[browserFetch] CF solved for ${cdnDomain}! Segment: ${buf.length} bytes`);
+                cdnBrowserPages.set(origin, { page, ready: true, lastUsed: Date.now() });
+                if (cookies.length > 0) {
+                  cdnCookies.set(cdnDomain, { cookies: cookies.map(c => `${c.name}=${c.value}`).join('; '), timestamp: Date.now() });
+                }
+                return evalRes;
+              }
+            }
+          }
+        } catch {}
+        await new Promise(r => setTimeout(r, 500));
+      }
+
+      if (capturedBuffer) {
+        console.log(`[browserFetch] CF redirect captured for ${cdnDomain}: ${capturedBuffer.length} bytes`);
+        cdnBrowserPages.set(origin, { page, ready: true, lastUsed: Date.now() });
+        try {
+          const cookies = await page.cookies();
+          if (cookies.length > 0) {
+            cdnCookies.set(cdnDomain, { cookies: cookies.map(c => `${c.name}=${c.value}`).join('; '), timestamp: Date.now() });
+          }
+        } catch {}
+        return { ok: true, status: 200, data: capturedBuffer.toString('base64'), length: capturedBuffer.length };
+      }
+    }
+
+    console.log(`[browserFetch] page.goto failed: ${status} for ${url.substring(0, 60)}`);
+    await page.close().catch(() => {});
+    return { ok: false, status, error: `HTTP ${status}` };
   } catch (e) {
     console.log(`[browserFetch] Error: ${e.message}`);
-    return { ok: false, error: e.message };
-  } finally {
     await page.close().catch(() => {});
+    return { ok: false, error: e.message };
   }
 }
 
@@ -2428,6 +2571,16 @@ setInterval(() => {
   for (const [key, item] of streamCache.entries()) {
     if (now - item.timestamp >= 30 * 60 * 1000) {
       streamCache.delete(key);
+    }
+  }
+
+  // 4. Prune idle cdnBrowserPages (older than 10 minutes)
+  for (const [origin, entry] of cdnBrowserPages.entries()) {
+    if (now - entry.lastUsed >= 10 * 60 * 1000) {
+      if (entry.page && !entry.page.isClosed()) {
+        entry.page.close().catch(() => {});
+      }
+      cdnBrowserPages.delete(origin);
     }
   }
 

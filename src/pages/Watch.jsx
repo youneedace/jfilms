@@ -1146,6 +1146,7 @@ function Watch({ type }) {
         }
       });
       
+      let fatalFragRetries = 0;
       hls.on(Hls.Events.ERROR, (event, data) => {
         console.error(`[HLS Error] Type: ${data.type}, Details: ${data.details}, Fatal: ${data.fatal}`);
         if (data.fatal) {
@@ -1158,6 +1159,15 @@ function Watch({ type }) {
                 setRetryTime(Date.now()); // Force refresh resolved cache on next attempt
                 setSource(null);
                 fetchSource(season, episode, true); 
+                return;
+              }
+              fatalFragRetries++;
+              if (fatalFragRetries > 3) {
+                console.error("[HLS] Too many fatal network errors, falling back to alternative source...");
+                hls.destroy();
+                setRetryTime(Date.now());
+                setError("Video loading failed. Trying alternative server...");
+                fetchSource(season, episode, true);
                 return;
               }
               hls.startLoad();
