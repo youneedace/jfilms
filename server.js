@@ -2458,13 +2458,76 @@ setInterval(() => {
   console.log(`[Cache Pruner] Cleaned up expired cache entries. Current sizes: liveVisitors=${liveVisitors.size}, cache=${cache.size}, streamCache=${streamCache.size}, subtitlesCache=${subtitlesCache.size}, imdbIdCache=${imdbIdCache.size}, tmdbCache=${tmdbCache.size}`);
 }, 5 * 60 * 1000); // Run every 5 minutes
 
+// Rate limiter for CDN domains that rate-limit by IP (e.g., 4pa.top)
+const cdnRateLimiter = {
+  queue: [],
+  active: 0,
+  maxConcurrent: 1,
+  minDelay: 1200,
+  lastRequestTime: 0,
+
+  async acquire() {
+    return new Promise(resolve => {
+      const tryRun = () => {
+        if (this.active < this.maxConcurrent) {
+          const now = Date.now();
+          const elapsed = now - this.lastRequestTime;
+          if (elapsed >= this.minDelay) {
+            this.active++;
+            this.lastRequestTime = Date.now();
+            resolve();
+          } else {
+            setTimeout(tryRun, this.minDelay - elapsed);
+          }
+        } else {
+          this.queue.push(tryRun);
+        }
+      };
+      tryRun();
+    });
+  },
+
+  release() {
+    this.active--;
+    if (this.queue.length > 0) {
+      const next = this.queue.shift();
+      setTimeout(next, this.minDelay);
+    }
+  }
+};
+
+async function fetchWithCdnThrottle(url, options, maxRetries = 3) {
+  const needs4paThrottle = url.includes('4pa.top');
+
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    if (needs4paThrottle) await cdnRateLimiter.acquire();
+
+    try {
+      const response = await fetch(url, options);
+      if (needs4paThrottle) cdnRateLimiter.release();
+
+      if (response.status === 403 && needs4paThrottle && attempt < maxRetries - 1) {
+        const backoff = (attempt + 1) * 2000;
+        console.log(`[CDN Throttle] 403 from 4pa.top, retry ${attempt + 1}/${maxRetries} after ${backoff}ms`);
+        await new Promise(r => setTimeout(r, backoff));
+        continue;
+      }
+      return response;
+    } catch (err) {
+      if (needs4paThrottle) cdnRateLimiter.release();
+      if (attempt === maxRetries - 1) throw err;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+}
+
 // HLS segment prefetching mechanism to prevent buffering on slow hosts
 const playlistSegments = new Map();
 const prefetchQueue = [];
 const activePrefetches = new Set();
 const activePrefetchControllers = new Map(); // maps segmentUrl -> AbortController
 let activePrefetchWorkers = 0;
-const MAX_PREFETCH_WORKERS = 5; // Capped to avoid host rate-limiting/blocking
+const MAX_PREFETCH_WORKERS = 5;
 
 function addPlaylistSegments(playlistUrl, segmentUrls) {
   if (playlistSegments.size > 20) {
@@ -2564,12 +2627,13 @@ async function prefetchSegment(segmentUrl, controller) {
       headers['Origin'] = 'https://play.xpass.top';
     }
 
-    const response = await fetch(segmentUrl, {
+    const fetchFn = segmentUrl.includes('4pa.top') ? fetchWithCdnThrottle : fetch;
+    const response = await fetchFn(segmentUrl, {
       headers,
       agent: getAgent(segmentUrl),
       timeout: (segmentUrl.includes('1x2.space') || segmentUrl.includes('4pa.top')) ? 15000 : 10000,
       signal: controller.signal
-    });
+    }, 2);
     if (response.ok) {
       const buffer = await response.buffer();
       const contentLengthStr = response.headers.get('content-length');
@@ -2646,7 +2710,8 @@ function triggerBackgroundPrefetch(segmentUrl) {
       }
     } catch (e) {}
 
-    const prefetchCount = 6; // Prefetch 6 segments ahead to buffer further ahead for smooth skips
+    const is4paCdn = segments[segmentIndex]?.includes('4pa.top');
+    const prefetchCount = is4paCdn ? 2 : 6;
     for (let i = 1; i <= prefetchCount; i++) {
       const nextIdx = segmentIndex + i;
       if (nextIdx >= segments.length) break;
@@ -2771,12 +2836,13 @@ app.get('/api/hls-stream', async (req, res) => {
         saveSegmentReferer(url, referer);
       }
 
-      let segmentResponse = await fetch(url, {
+      const fetchFn = url.includes('4pa.top') ? fetchWithCdnThrottle : fetch;
+      let segmentResponse = await fetchFn(url, {
         headers,
         agent: getAgent(url),
         timeout: (url.includes('1x2.space') || url.includes('4pa.top')) ? 15000 : 10000,
         signal: controller.signal
-      });
+      }, 3);
 
       // If CDN blocks Node.js fetch (403), use Puppeteer's real browser to fetch
       if (!segmentResponse.ok && (url.includes('1x2.space') || url.includes('4pa.top'))) {
