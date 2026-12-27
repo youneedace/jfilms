@@ -5529,3 +5529,31 @@ httpServer.listen(PORT, () => {
     }).catch(e => console.log('[Startup] Could not load cookie-refresher:', e.message));
   }
 });
+
+// TEMPORARY DEBUG: test CDN fetch with different headers
+app.get('/api/debug-segment', async (req, res) => {
+  const { url: segUrl, ref, noref } = req.query;
+  if (!segUrl) return res.json({ error: 'need url' });
+  
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+  };
+  if (!noref) {
+    headers['Referer'] = ref || 'https://play.xpass.top/';
+  }
+  if (req.query.origin) {
+    headers['Origin'] = req.query.origin;
+  }
+  
+  try {
+    const response = await fetch(segUrl, { headers, agent: getAgent(segUrl), timeout: 10000 });
+    res.json({ 
+      status: response.status, 
+      statusText: response.statusText,
+      headers: Object.fromEntries(response.headers.entries()),
+      bodyPreview: response.status !== 200 ? await response.text().then(t => t.substring(0, 200)) : `OK - ${response.headers.get('content-length')} bytes`
+    });
+  } catch (e) {
+    res.json({ error: e.message });
+  }
+});
