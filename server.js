@@ -2931,17 +2931,99 @@ app.get('/api/hls-stream', async (req, res) => {
         saveSegmentReferer(url, referer);
       }
 
-      const fetchFn = url.includes('4pa.top') ? fetchWithCdnThrottle : fetch;
-      let segmentResponse = await fetchFn(url, {
-        headers,
-        agent: getAgent(url),
-        timeout: (url.includes('1x2.space') || url.includes('4pa.top')) ? 15000 : 10000,
-        signal: controller.signal
-      }, 2);
+      // For 1x2.space CDN: manually handle 302 redirect to avoid node-fetch redirect issues
+      let segmentResponse;
+      const is1x2 = url.includes('1x2.space');
+      if (is1x2) {
+        // Step 1: Get the redirect URL without following it
+        const redirectRes = await fetch(url, {
+          headers,
+          agent: getAgent(url),
+          timeout: 15000,
+          signal: controller.signal,
+          redirect: 'manual'
+        });
+        const redirectTarget = redirectRes.headers.get('location');
+        if (redirectRes.status >= 300 && redirectRes.status < 400 && redirectTarget) {
+          console.log(`[HLS Proxy] 1x2 redirect -> ${redirectTarget.substring(0, 80)}...`);
+          // Step 2: Fetch the actual content from the CDN target directly
+          const cdnHeaders = {
+            'Referer': 'https://play.xpass.top/',
+            'Origin': 'https://play.xpass.top',
+            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'Accept': '*/*',
+            'Accept-Encoding': 'gzip, deflate, br'
+          };
+          segmentResponse = await fetch(redirectTarget, {
+            headers: cdnHeaders,
+            agent: getAgent(redirectTarget),
+            timeout: 15000,
+            signal: controller.signal
+          });
+        } else if (redirectRes.ok) {
+          segmentResponse = redirectRes;
+        } else {
+          segmentResponse = redirectRes;
+        }
+      } else {
+        const fetchFn = url.includes('4pa.top') ? fetchWithCdnThrottle : fetch;
+        segmentResponse = await fetchFn(url, {
+          headers,
+          agent: getAgent(url),
+          timeout: (url.includes('4pa.top')) ? 15000 : 10000,
+          signal: controller.signal
+        }, 2);
+      }
 
-      // If CDN blocks Node.js fetch (403), use Puppeteer's real browser to fetch
-      if (!segmentResponse.ok && (url.includes('1x2.space') || url.includes('4pa.top'))) {
-        console.log(`[HLS Proxy] Node fetch got ${segmentResponse.status}, trying Puppeteer browser fetch...`);
+      // Check for CDN rate-limit placeholder (tiny RIFF/WAV response) + retry once
+      let isRateLimited = false;
+      if (segmentResponse.ok && (is1x2 || url.includes('4pa.top'))) {
+        const buf = await segmentResponse.buffer();
+        if (buf.length < 500) {
+          console.log(`[HLS Proxy] Segment too small (${buf.length} bytes, starts: ${buf.slice(0,4).toString('hex')}), retrying after delay...`);
+          // Retry once after a delay
+          await new Promise(r => setTimeout(r, 1500));
+          try {
+            let retryRes;
+            if (is1x2) {
+              const rr = await fetch(url, { headers, agent: getAgent(url), timeout: 15000, signal: controller.signal, redirect: 'manual' });
+              const rt = rr.headers.get('location');
+              if (rr.status >= 300 && rr.status < 400 && rt) {
+                retryRes = await fetch(rt, {
+                  headers: { 'Referer': 'https://play.xpass.top/', 'Origin': 'https://play.xpass.top', 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36', 'Accept': '*/*' },
+                  agent: getAgent(rt), timeout: 15000, signal: controller.signal
+                });
+              } else {
+                retryRes = rr;
+              }
+            } else {
+              retryRes = await fetch(url, { headers, agent: getAgent(url), timeout: 15000, signal: controller.signal });
+            }
+            if (retryRes.ok) {
+              const retryBuf = await retryRes.buffer();
+              if (retryBuf.length > 500) {
+                console.log(`[HLS Proxy] Retry successful: ${retryBuf.length} bytes`);
+                // Reconstruct a fake response with the buffer
+                segmentResponse = { ok: true, status: 200, headers: retryRes.headers, buffer: () => Promise.resolve(retryBuf) };
+              } else {
+                console.log(`[HLS Proxy] Retry still small: ${retryBuf.length} bytes`);
+                isRateLimited = true;
+              }
+            }
+          } catch (retryErr) {
+            console.log(`[HLS Proxy] Retry failed: ${retryErr.message}`);
+            isRateLimited = true;
+          }
+        } else {
+          // Buffer was fine, reconstruct response with it
+          segmentResponse = { ok: true, status: 200, headers: segmentResponse.headers, buffer: () => Promise.resolve(buf) };
+        }
+      }
+
+      // If CDN blocks Node.js fetch (403) or returns rate-limit placeholder, use Puppeteer
+      if ((!segmentResponse.ok || isRateLimited) && (is1x2 || url.includes('4pa.top'))) {
+        if (!isRateLimited) console.log(`[HLS Proxy] Node fetch got ${segmentResponse.status}, trying Puppeteer browser fetch...`);
+        else console.log(`[HLS Proxy] Rate-limited, trying Puppeteer browser fetch...`);
         try {
           const browserResult = await browserFetchQueued(url);
           if (browserResult.ok && browserResult.data) {
@@ -3002,13 +3084,41 @@ app.get('/api/hls-stream', async (req, res) => {
         }
       }
 
-      if (!segmentResponse.ok) {
+      if (!segmentResponse.ok && !isRateLimited) {
         const errBody = await segmentResponse.text().catch(() => '');
         console.error(`[HLS Proxy] Segment fetch FAILED: ${segmentResponse.status} ${segmentResponse.statusText} for ${url.substring(0, 80)} | Body: ${errBody.substring(0, 100)}`);
         return res.status(segmentResponse.status).send(`Failed to fetch segment: ${segmentResponse.statusText}`);
       }
 
       const buffer = await segmentResponse.buffer();
+
+      // Double-check for rate-limit placeholder (RIFF header or tiny response)
+      if (buffer.length < 500 && (url.includes('1x2.space') || url.includes('4pa.top'))) {
+        console.log(`[HLS Proxy] Segment buffer too small (${buffer.length} bytes), rate-limited. Trying Puppeteer...`);
+        try {
+          const browserResult = await browserFetchQueued(url);
+          if (browserResult.ok && browserResult.data) {
+            const browserBuffer = Buffer.from(browserResult.data, 'base64');
+            if (browserBuffer.length > 500) {
+              let bFinal = browserBuffer;
+              if (browserBuffer.length > 50 && browserBuffer[0] === 0x89 && browserBuffer[1] === 0x50 && browserBuffer[2] === 0x4e && browserBuffer[3] === 0x47) {
+                const iendPos = browserBuffer.indexOf(Buffer.from('IEND'));
+                const pngEnd = iendPos >= 0 ? iendPos + 8 : 67;
+                bFinal = browserBuffer.slice(pngEnd);
+              }
+              res.setHeader('Content-Type', ext === 'ts' ? 'video/mp2t' : 'video/mp4');
+              res.setHeader('Content-Length', bFinal.length);
+              res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+              res.send(bFinal);
+              return;
+            }
+          }
+        } catch (e) {
+          console.log(`[HLS Proxy] Puppeteer fallback failed: ${e.message}`);
+        }
+        return res.status(503).send('Segment rate-limited');
+      }
+
       let finalBuffer = buffer;
       const hasPngHeader = buffer.length > 50 &&
           buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
