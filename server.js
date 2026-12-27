@@ -2327,36 +2327,34 @@ async function getBrowser() {
   return browserInstance;
 }
 
-// Fetch a URL using Puppeteer's real browser (bypasses TLS fingerprinting/CDN blocks)
-async function browserFetch(url, timeout = 15000) {
+// Fetch a URL using Puppeteer page.goto (real browser TLS fingerprint, bypasses CORS)
+async function browserFetch(url) {
   const browser = await getBrowser();
-  if (!browser) throw new Error('Browser not available');
+  if (!browser) return { ok: false, error: 'Browser not available' };
 
   const page = await browser.newPage();
   try {
     await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
 
-    // Use page.evaluate to fetch within the browser context
-    const result = await page.evaluate(async (fetchUrl) => {
-      try {
-        const resp = await fetch(fetchUrl);
-        if (!resp.ok) {
-          return { ok: false, status: resp.status, statusText: resp.statusText };
-        }
-        const arrayBuffer = await resp.arrayBuffer();
-        // Convert to base64 to pass back to Node
-        const bytes = new Uint8Array(arrayBuffer);
-        let binary = '';
-        for (let i = 0; i < bytes.length; i++) {
-          binary += String.fromCharCode(bytes[i]);
-        }
-        return { ok: true, status: 200, data: btoa(binary), length: bytes.length };
-      } catch (e) {
-        return { ok: false, error: e.message };
+    // Disable loading images/css/fonts for faster segment fetch
+    await page.setRequestInterception(true);
+    page.on('request', req => {
+      const rt = req.resourceType();
+      if (rt === 'image' || rt === 'stylesheet' || rt === 'font') {
+        req.abort();
+      } else {
+        req.continue();
       }
-    }, url);
+    });
 
-    return result;
+    const response = await page.goto(url, { waitUntil: 'load', timeout: 15000 });
+    if (!response || !response.ok()) {
+      return { ok: false, status: response?.status() || 0, statusText: response?.statusText() || 'unknown' };
+    }
+    const buffer = await response.buffer();
+    return { ok: true, status: 200, data: buffer.toString('base64'), length: buffer.length };
+  } catch (e) {
+    return { ok: false, error: e.message };
   } finally {
     await page.close().catch(() => {});
   }
