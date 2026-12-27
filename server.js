@@ -7,12 +7,20 @@ import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 let puppeteer;
 try {
-  puppeteer = (await import('puppeteer')).default;
+  const pExtra = (await import('puppeteer-extra')).default;
+  const StealthPlugin = (await import('puppeteer-extra-plugin-stealth')).default;
+  pExtra.use(StealthPlugin());
+  puppeteer = pExtra;
+  console.log('[Puppeteer] Using puppeteer-extra with stealth plugin');
 } catch (e) {
   try {
-    puppeteer = (await import('puppeteer-core')).default;
+    puppeteer = (await import('puppeteer')).default;
   } catch (e2) {
-    console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
+    try {
+      puppeteer = (await import('puppeteer-core')).default;
+    } catch (e3) {
+      console.warn('[Puppeteer] Not available - stream extraction will use HTTP fallback');
+    }
   }
 }
 import fetch from 'node-fetch';
@@ -353,6 +361,8 @@ const HEADERS_BASE = {
 };
 
 let inMemoryCookies = '';
+let lastCookieRefresh = 0;
+let cookieRefreshInProgress = false;
 
 function getFlixtorCookie() {
   if (inMemoryCookies) return inMemoryCookies;
@@ -363,6 +373,79 @@ function getFlixtorCookie() {
     return data.cookieString || '';
   } catch (e) {
     return '_clrnc=3abba7c177d070ecb1238eadf3308262';
+  }
+}
+
+async function refreshFlixtorCookies() {
+  if (cookieRefreshInProgress) return false;
+  if (Date.now() - lastCookieRefresh < 10 * 60 * 1000) return false;
+  if (!puppeteer) return false;
+
+  cookieRefreshInProgress = true;
+  lastCookieRefresh = Date.now();
+  let browser = null;
+
+  try {
+    console.log('[Flixtor Cookies] Launching stealth browser to get cookies from server IP...');
+    browser = await puppeteer.launch({
+      headless: 'new',
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
+             '--disable-blink-features=AutomationControlled']
+    });
+
+    const page = await browser.newPage();
+    await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+
+    const existingCookies = getFlixtorCookie();
+    const vipMatch = existingCookies.match(/vipLogin=([^;]+)/);
+    if (vipMatch) {
+      await page.setCookie({
+        name: 'vipLogin',
+        value: decodeURIComponent(vipMatch[1]),
+        domain: '.flixtor.to',
+        path: '/'
+      });
+    }
+
+    console.log('[Flixtor Cookies] Navigating to flixtor.to...');
+    await page.goto('https://flixtor.to/', { waitUntil: 'networkidle2', timeout: 30000 });
+    await page.waitForTimeout(5000);
+
+    const title = await page.title();
+    console.log(`[Flixtor Cookies] Page title: ${title}`);
+
+    if (title.includes('Just a moment') || title.includes('Attention Required')) {
+      console.log('[Flixtor Cookies] Cloudflare challenge detected, waiting longer...');
+      await page.waitForTimeout(10000);
+    }
+
+    const cookies = await page.cookies('https://flixtor.to');
+    const cookieParts = [];
+    for (const c of cookies) {
+      cookieParts.push(`${c.name}=${c.value}`);
+    }
+
+    if (cookieParts.length > 0) {
+      const hasCfClearance = cookies.some(c => c.name === 'cf_clearance');
+      console.log(`[Flixtor Cookies] Got ${cookies.length} cookies, cf_clearance: ${hasCfClearance}`);
+
+      if (hasCfClearance) {
+        inMemoryCookies = cookieParts.join('; ');
+        console.log('[Flixtor Cookies] Cookies refreshed from server IP');
+        cookieRefreshInProgress = false;
+        return true;
+      }
+    }
+
+    console.log('[Flixtor Cookies] Could not get cf_clearance cookie');
+    cookieRefreshInProgress = false;
+    return false;
+  } catch (err) {
+    console.error('[Flixtor Cookies] Error:', err.message);
+    cookieRefreshInProgress = false;
+    return false;
+  } finally {
+    if (browser) try { await browser.close(); } catch {}
   }
 }
 
@@ -3636,9 +3719,16 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     let streamSource = 'none';
     let flixtorError = null;
 
-    // Try Flixtor VIP stream first
+    // Try Flixtor VIP stream first — refresh cookies from server IP if needed
     try {
-      const flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
+      let flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
+      if (!flixtorId && !cookieRefreshInProgress) {
+        console.log('[Source] Flixtor ID lookup failed, refreshing cookies from server IP...');
+        const refreshed = await refreshFlixtorCookies();
+        if (refreshed) {
+          flixtorId = await getFlixtorId(type, id, req.headers['user-agent']);
+        }
+      }
       if (flixtorId) {
         const watchUrl = type === 'tv'
           ? `${FLIXTOR}/watch/tv/${flixtorId}/season-${season}/episode-${episode}`
