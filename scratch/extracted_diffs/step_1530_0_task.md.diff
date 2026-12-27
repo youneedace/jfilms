@@ -1,8 +1,0 @@
-@@ -7,6 +7,7 @@
-   - `[x]` Restyle category section headers with left-side gold line markers in [Home.jsx](file:///Users/nic/Desktop/jfilms/src/pages/Home.jsx)
-   - `[x]` Revamp continue watching layout cards and neon gold progress trackers in [Home.jsx](file:///Users/nic/Desktop/jfilms/src/pages/Home.jsx)
-   - `[x]` Restyle anime category controls and tabs in [Home.jsx](file:///Users/nic/Desktop/jfilms/src/pages/Home.jsx)
-+  - `[x]` Center share popup modal in the viewport on mobile screens using a flexbox container layout
- - `[x]` Compile frontend and deploy to GCP production VM
-   - `[x]` Run `npm run build` locally
-   - `[x]` Deploy compiled assets and code changes to remote VM `34.30.11.2`

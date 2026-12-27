@@ -1,9 +1,0 @@
-@@ -660,7 +660,7 @@
-                           : 'border-white/10 opacity-40 hover:opacity-100 hover:scale-105 hover:border-white/30'
-                       }`}
-                     >
--                      <img src={item.poster} className="w-full h-full object-cover object-center" alt="" loading="lazy" />
-+                      <img src={item.poster} className="w-full h-full object-cover object-center" alt="" loading="lazy" decoding="async" />
-                       <div className={`absolute inset-0 transition-opacity duration-500 ${i === heroIndex ? 'bg-white/5' : 'bg-black/20'}`} />
-                     </button>
-                   ))}

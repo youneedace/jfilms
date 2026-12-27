@@ -1,5 +1,0 @@
-@@ -13,4 +13,5 @@
-   - `[x]` Deploy compiled assets and code changes to remote VM `34.30.11.2`
-   - `[x]` Restart remote PM2 backend service
-   - `[x]` Verify application availability and test endpoints
-+  - `[x]` Implement media hover query isolations and mobile blur performance tuning in [index.css](file:///Users/nic/Desktop/jfilms/src/index.css)

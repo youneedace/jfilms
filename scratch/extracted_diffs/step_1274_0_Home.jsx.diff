@@ -1,9 +1,0 @@
-@@ -92,7 +92,7 @@
-   return (
-     <section className="animate-in fade-in duration-700 content-visibility-auto">
-       <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
--        <h2 className="text-2xl font-black text-white tracking-tight uppercase">{title}</h2>
-+        <h2 className="text-2xl font-black text-white tracking-tight uppercase border-l-4 border-[#f5c518] pl-3.5 flex items-center gap-2 select-none">{title}</h2>
-         {tabs && (
-           <div className="flex items-center gap-2 p-1 rounded-full overflow-x-auto scrollbar-hide max-w-full glass-panel">
-             {tabs.map(t => (
