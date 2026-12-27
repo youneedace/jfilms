@@ -3389,10 +3389,9 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
       const streamData = await streamRes.json();
 
       if (streamData.success && streamData.url) {
-        const proxiedUrl = `/api/hls-stream?url=${encodeURIComponent(streamData.url)}`;
         servers.push({
           name: 'JFilms Premium',
-          url: proxiedUrl,
+          url: streamData.url,
           embed: false
         });
         console.log(`[Source] Stream resolved successfully for ${type} ${id}`);
