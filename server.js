@@ -438,7 +438,11 @@ async function getFlixtorId(type, tmdbId, clientUA) {
       const title = tmdbInfo.title || tmdbInfo.name;
       console.log(`[Flixtor Map] Searching Flixtor for: ${title}`);
       const searchHtml = await curlFetch(`${FLIXTOR}/ajax/psearch?q=${encodeURIComponent(title)}`, clientUA ? { 'User-Agent': clientUA } : {});
+      if (!searchHtml || searchHtml.includes('<!DOCTYPE') || searchHtml.includes('cf-') || searchHtml.length < 10) {
+        console.log(`[Flixtor Map] Search returned invalid/blocked response (${searchHtml?.length || 0} chars): ${(searchHtml || '').substring(0, 120)}`);
+      }
       const searchResults = parsePsearchHtml(searchHtml);
+      console.log(`[Flixtor Map] Found ${searchResults.length} results: ${searchResults.map(r => `${r.title} (${r.year}) [${r.type}] id=${r.id}`).join(', ')}`);
       const matches = searchResults.filter(r => r.type === type);
       if (matches.length > 0) {
         let matchedId = matches[0].id;
@@ -2839,6 +2843,10 @@ app.get('/api/hls-stream', async (req, res) => {
       }
 
       const buffer = await segmentResponse.buffer();
+      // Debug: log segment fetch results to diagnose bad content
+      if (buffer.length < 1000 || (buffer[0] !== 0x47 && !(buffer[0] === 0x89 && buffer[1] === 0x50))) {
+        console.log(`[HLS Proxy] Segment suspicious: ${buffer.length} bytes, first 50 chars: ${buffer.slice(0, 50).toString('utf8').replace(/[^\x20-\x7E]/g, '?')}, URL: ${url.substring(0, 80)}`);
+      }
       let finalBuffer = buffer;
       const hasPngHeader = buffer.length > 120 &&
           buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
