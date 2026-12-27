@@ -425,29 +425,68 @@ function parsePsearchHtml(html) {
   return results;
 }
 
-async function browserFlixtorFetch(url, extraHeaders = {}) {
+let flixtorPage = null;
+let flixtorPageReady = false;
+
+async function ensureFlixtorPage() {
   const browser = await getBrowser();
   if (!browser) throw new Error('Browser not available');
-  const page = await browser.newPage();
-  try {
-    const cookie = getFlixtorCookie();
-    const cookiePairs = cookie.split('; ').map(pair => {
-      const [name, ...rest] = pair.split('=');
-      return { name: name.trim(), value: rest.join('='), domain: '.flixtor.to', path: '/' };
-    }).filter(c => c.name && c.value);
-    if (cookiePairs.length > 0) await page.setCookie(...cookiePairs);
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
-    await page.setExtraHTTPHeaders({
-      'Accept': 'application/json, text/javascript, */*; q=0.01',
-      'X-Requested-With': 'XMLHttpRequest',
-      ...extraHeaders
-    });
-    const response = await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
-    const text = await response.text();
-    return text;
-  } finally {
-    await page.close().catch(() => {});
+
+  if (flixtorPage && !flixtorPage.isClosed()) {
+    if (flixtorPageReady) return flixtorPage;
   }
+
+  flixtorPageReady = false;
+  if (flixtorPage && !flixtorPage.isClosed()) await flixtorPage.close().catch(() => {});
+
+  const page = await browser.newPage();
+  flixtorPage = page;
+
+  await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+
+  const cookie = getFlixtorCookie();
+  const cookiePairs = cookie.split('; ').map(pair => {
+    const [name, ...rest] = pair.split('=');
+    return { name: name.trim(), value: rest.join('='), domain: '.flixtor.to', path: '/' };
+  }).filter(c => c.name && c.value);
+  if (cookiePairs.length > 0) await page.setCookie(...cookiePairs);
+
+  console.log('[Flixtor Browser] Navigating to flixtor.to to establish session...');
+  await page.goto('https://flixtor.to/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  // Wait for Cloudflare challenge to resolve
+  await page.waitForFunction(() => !document.title.includes('Just a moment'), { timeout: 30000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 2000));
+
+  const title = await page.title();
+  console.log(`[Flixtor Browser] Page loaded, title: "${title}"`);
+
+  // Check if VIP is active
+  const pageContent = await page.content();
+  const isVip = pageContent.includes('isVip":true') || pageContent.includes('vip-badge') || pageContent.includes('VIP');
+  console.log(`[Flixtor Browser] VIP status: ${isVip}`);
+
+  flixtorPageReady = true;
+  return page;
+}
+
+async function browserFlixtorFetch(url) {
+  const page = await ensureFlixtorPage();
+  const result = await page.evaluate(async (fetchUrl) => {
+    try {
+      const resp = await fetch(fetchUrl, {
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          'Accept': 'application/json, text/javascript, */*; q=0.01'
+        },
+        credentials: 'include'
+      });
+      return await resp.text();
+    } catch (e) {
+      return `ERROR: ${e.message}`;
+    }
+  }, url);
+  console.log(`[Flixtor Browser] Fetch result (${result.length} chars): ${result.substring(0, 120)}`);
+  return result;
 }
 
 async function getFlixtorId(type, tmdbId, clientUA) {
