@@ -3674,8 +3674,8 @@ app.get('/api/source/:type/:id', authenticate, async (req, res) => {
     const { type, id } = req.params;
     const { season = 1, episode = 1 } = req.query;
     
-    // Check database stream resolution status
-    if (req.query.fallback !== 'true') {
+    // Database stream resolution cache bypassed — always try Flixtor live
+    if (false) {
       try {
         const dbId = type === 'tv' ? `tv_${id}_s${season}e${episode}` : id.toString();
         const dbStatus = db.prepare('SELECT is_available FROM stream_resolutions WHERE tmdb_id = ?').get(dbId);
