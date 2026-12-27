@@ -2643,11 +2643,23 @@ async function ensureEdgeDebugging() {
     return false;
   }
 
-  console.log(`[Stream Resolver] Launching Edge: ${edgePath}`);
+  // Kill existing Edge — it won't accept --remote-debugging-port if already running
+  try {
+    console.log('[Stream Resolver] Closing existing Edge instances...');
+    execSync('taskkill /F /IM msedge.exe', { encoding: 'utf8', timeout: 5000, stdio: 'ignore' });
+    await new Promise(r => setTimeout(r, 2000));
+  } catch (e) {
+    // No Edge running, that's fine
+  }
+
+  // Use the real Edge profile so VIP cookies are preserved
+  const edgeUserData = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'Edge', 'User Data');
+  console.log(`[Stream Resolver] Launching Edge with debug port: ${edgePath}`);
   const edgeProc = spawn(edgePath, [
     '--remote-debugging-port=9222',
     '--restore-last-session',
     '--no-first-run',
+    `--user-data-dir=${edgeUserData}`,
   ], {
     detached: true,
     stdio: 'ignore',
