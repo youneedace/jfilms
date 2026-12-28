@@ -417,78 +417,216 @@ function decryptFlixtor(h) {
 
 // Fast AJAX-based Flixtor stream resolver — no browser navigation, instant response
 async function ajaxFlixtorGetStream(tmdbId, type, season, episode, clientUA) {
-  const flixtorId = await getFlixtorId(type, tmdbId, clientUA);
-  if (!flixtorId) {
-    console.log(`[Flixtor AJAX] No Flixtor ID found for TMDB ${tmdbId}`);
-    return null;
-  }
+  // Try the old ID lookup first (cached or curl)
+  let flixtorId = await getFlixtorId(type, tmdbId, clientUA);
 
-  const apiType = type === 'tv' ? 'e' : 'm';
-  const ajaxUrl = type === 'tv'
-    ? `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}/${season}/${episode}`
-    : `${FLIXTOR}/ajax/v4/${apiType}/${flixtorId}`;
+  // Helper to try fetching the stream with a given Flixtor ID
+  async function tryStreamWithId(id) {
+    const apiType = type === 'tv' ? 'e' : 'm';
+    const ajaxUrl = type === 'tv'
+      ? `${FLIXTOR}/ajax/v4/${apiType}/${id}/${season}/${episode}`
+      : `${FLIXTOR}/ajax/v4/${apiType}/${id}`;
+    console.log(`[Flixtor AJAX] Fetching stream: ${ajaxUrl}`);
 
-  console.log(`[Flixtor AJAX] Fetching stream: ${ajaxUrl}`);
-
-  // Try curl first (fastest — direct HTTP call with VIP cookies)
-  let raw = '';
-  try {
-    raw = await curlFetch(ajaxUrl, {
-      'Referer': `${FLIXTOR}/watch/${type === 'tv' ? 'tv' : 'movie'}/${flixtorId}`,
-    });
-  } catch (e) {
-    console.log(`[Flixtor AJAX] curl failed: ${e.message}`);
-  }
-
-  // If curl got blocked by Cloudflare, use the stealth browser to make the AJAX call
-  if (!raw || raw.includes('<!DOCTYPE') || raw.includes('cf-') || raw.includes('challenge-platform') || raw.length < 10) {
-    console.log(`[Flixtor AJAX] curl blocked, using stealth browser fetch...`);
+    let raw = '';
     try {
-      const browser = await getBrowser();
-      if (!browser) throw new Error('No browser available');
-      const page = await browser.newPage();
+      raw = await curlFetch(ajaxUrl, {
+        'Referer': `${FLIXTOR}/watch/${type === 'tv' ? 'tv' : 'movie'}/${id}`,
+      });
+    } catch (e) {}
+
+    if (!raw || raw.includes('<!DOCTYPE') || raw.includes('cf-') || raw.length < 10) {
+      // Use established page for AJAX
       try {
-        // Navigate to Flixtor first to establish cookies/session
-        await page.goto(`${FLIXTOR}/`, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
-
-        // Make the AJAX call from within the page context (bypasses Cloudflare)
+        const page = await ensureFlixtorPage();
         raw = await page.evaluate(async (url) => {
-          const resp = await fetch(url, {
-            headers: {
-              'X-Requested-With': 'XMLHttpRequest',
-              'Accept': 'application/json, text/javascript, */*; q=0.01',
-            },
-            credentials: 'include',
-          });
-          return resp.text();
+          try {
+            const resp = await fetch(url, {
+              headers: { 'X-Requested-With': 'XMLHttpRequest' },
+              credentials: 'include',
+            });
+            return resp.text();
+          } catch(e) { return ''; }
         }, ajaxUrl);
-      } finally {
-        await page.close().catch(() => {});
-      }
-    } catch (e) {
-      console.error(`[Flixtor AJAX] Browser fetch failed: ${e.message}`);
-      return null;
+      } catch (e) {}
     }
+
+    if (!raw || raw.includes('VIP Only') || raw.includes('alert-info') || raw.length < 10) return null;
+    try {
+      const decoded = decryptFlixtor(raw.trim());
+      const parsed = JSON.parse(decoded);
+      if (parsed && parsed.file) {
+        console.log(`[Flixtor AJAX] Got stream URL: ${parsed.file.substring(0, 80)}...`);
+        return { file: parsed.file, flixtorId: id };
+      }
+      return null;
+    } catch (e) { return null; }
   }
 
-  if (!raw || raw.includes('VIP Only') || raw.includes('alert-info')) {
-    console.log(`[Flixtor AJAX] Response blocked or VIP-only`);
-    return null;
+  // If we got an ID from search, try it
+  if (flixtorId) {
+    const result = await tryStreamWithId(flixtorId);
+    if (result) return result;
   }
+
+  // ===== NEW: Navigate directly to the movie page and intercept the stream =====
+  // Skip search entirely — go to flixtor.to/watch/movie/IMDB_ID or browse to find it
+  console.log(`[Flixtor Direct] Search failed or returned wrong ID, trying direct navigation...`);
 
   try {
-    const decoded = decryptFlixtor(raw.trim());
-    const parsed = JSON.parse(decoded);
-    if (parsed && parsed.file) {
-      console.log(`[Flixtor AJAX] Got stream URL: ${parsed.file.substring(0, 80)}...`);
-      return { file: parsed.file, flixtorId };
+    const tmdbType = type === 'tv' ? 'tv' : 'movie';
+    const tmdbInfo = await fetchTMDB(`/${tmdbType}/${tmdbId}`);
+    const imdbId = tmdbInfo?.imdb_id || '';
+    const title = tmdbInfo?.title || tmdbInfo?.name || '';
+    const year = (tmdbInfo?.release_date || tmdbInfo?.first_air_date || '').substring(0, 4);
+    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+    const page = await ensureFlixtorPage();
+
+    // Set up response interception for the AJAX stream endpoint
+    let streamData = null;
+    const streamPromise = new Promise((resolve) => {
+      const timeout = setTimeout(() => resolve(null), 20000);
+      const handler = async (response) => {
+        const url = response.url();
+        if (url.includes('/ajax/v4/m/') || url.includes('/ajax/v4/e/')) {
+          try {
+            const text = await response.text();
+            if (text && text.length > 10 && !text.includes('<!DOCTYPE')) {
+              console.log(`[Flixtor Direct] Intercepted stream AJAX: ${url}`);
+              // Extract the Flixtor ID from the intercepted URL
+              const idMatch = url.match(/\/ajax\/v4\/[me]\/(\d+)/);
+              const interceptedId = idMatch ? idMatch[1] : null;
+              page.off('response', handler);
+              clearTimeout(timeout);
+              // Decrypt it
+              try {
+                const decoded = decryptFlixtor(text.trim());
+                const parsed = JSON.parse(decoded);
+                if (parsed && parsed.file) {
+                  console.log(`[Flixtor Direct] Got stream: ${parsed.file.substring(0, 80)}...`);
+                  resolve({ file: parsed.file, flixtorId: interceptedId });
+                  return;
+                }
+              } catch(e) {}
+            }
+          } catch(e) {}
+        }
+      };
+      page.on('response', handler);
+    });
+
+    // Try multiple URL patterns to find the movie page on Flixtor
+    const urlsToTry = [];
+    if (imdbId) {
+      // Flixtor sometimes supports /watch/movie/IMDB_ID
+      urlsToTry.push(`${FLIXTOR}/watch/${type === 'tv' ? 'tv' : 'movie'}/${imdbId}`);
     }
-    console.log(`[Flixtor AJAX] No 'file' in decoded response`);
-    return null;
-  } catch (e) {
-    console.error(`[Flixtor AJAX] Decrypt/parse failed: ${e.message}`);
-    return null;
+    // Try slug-based URLs
+    if (slug && year) {
+      urlsToTry.push(`${FLIXTOR}/watch/${type === 'tv' ? 'tv' : 'movie'}/${slug}-${year}`);
+    }
+    // Try the search page URL
+    urlsToTry.push(`${FLIXTOR}/search/${encodeURIComponent(title)}`);
+    // Try the filter page
+    urlsToTry.push(`${FLIXTOR}/filter?keyword=${encodeURIComponent(title)}&type%5B%5D=${type === 'tv' ? 'tv' : 'movie'}`);
+
+    for (const tryUrl of urlsToTry) {
+      console.log(`[Flixtor Direct] Trying: ${tryUrl}`);
+      try {
+        const resp = await page.goto(tryUrl, { waitUntil: 'domcontentloaded', timeout: 12000 });
+        await new Promise(r => setTimeout(r, 2000));
+
+        // Check if we landed on a watch page (has a video player or stream AJAX fired)
+        const pageUrl = page.url();
+        console.log(`[Flixtor Direct] Landed on: ${pageUrl}`);
+
+        if (pageUrl.includes('/watch/')) {
+          // We're on a watch page! Extract the Flixtor ID from the URL
+          const urlParts = pageUrl.split('/').filter(Boolean);
+          const watchIdx = urlParts.indexOf('watch');
+          if (watchIdx >= 0 && urlParts[watchIdx + 2]) {
+            const directId = urlParts[watchIdx + 2];
+            if (/^\d+$/.test(directId)) {
+              console.log(`[Flixtor Direct] Found Flixtor ID from URL: ${directId}`);
+              // Cache it
+              const cacheKey = `${type}_${tmdbId}`;
+              flixtorIdMap.set(cacheKey, directId);
+
+              // Wait a bit for the stream AJAX to fire, or call it ourselves
+              const intercepted = await Promise.race([
+                streamPromise,
+                new Promise(r => setTimeout(() => r(null), 3000))
+              ]);
+              if (intercepted) return intercepted;
+
+              // Stream didn't auto-fire, call it ourselves
+              return await tryStreamWithId(directId);
+            }
+          }
+        }
+
+        // Check if we're on a search/filter results page
+        if (pageUrl.includes('/search/') || pageUrl.includes('/filter')) {
+          // Scrape search results from the page
+          const results = await page.evaluate((targetTitle, targetYear, targetType) => {
+            const normalize = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            const items = [];
+            // Look for movie/show cards with links
+            document.querySelectorAll('a[href*="/watch/"], [data-href*="/watch/"]').forEach(el => {
+              const href = el.getAttribute('href') || el.getAttribute('data-href') || '';
+              const parts = href.split('/').filter(Boolean);
+              const watchIdx = parts.indexOf('watch');
+              if (watchIdx >= 0 && parts[watchIdx + 2]) {
+                const elType = parts[watchIdx + 1] === 'tv' ? 'tv' : 'movie';
+                const id = parts[watchIdx + 2];
+                // Get title from various sources
+                let elTitle = '';
+                const titleEl = el.querySelector('.title, h3, h4, strong, .film-name, .name');
+                if (titleEl) elTitle = titleEl.textContent.trim();
+                if (!elTitle) elTitle = el.getAttribute('title') || '';
+                if (!elTitle) { const img = el.querySelector('img'); if (img) elTitle = img.alt || ''; }
+                // Get year
+                let elYear = '';
+                const yearEl = el.querySelector('.caption, .year, .meta, small');
+                if (yearEl) elYear = yearEl.textContent.replace(/\D/g, '').substring(0, 4);
+                if (id && !items.find(i => i.id === id)) {
+                  items.push({ id, type: elType, title: elTitle, year: elYear });
+                }
+              }
+            });
+            // Find best match
+            const titleNorm = normalize(targetTitle);
+            const typeMatches = items.filter(i => i.type === targetType);
+            // Exact title + year
+            let match = typeMatches.find(i => normalize(i.title) === titleNorm && i.year === targetYear);
+            if (!match) match = typeMatches.find(i => normalize(i.title).includes(titleNorm) && i.year === targetYear);
+            if (!match) match = typeMatches.find(i => normalize(i.title) === titleNorm);
+            if (!match) match = typeMatches.find(i => normalize(i.title).includes(titleNorm));
+            if (!match && typeMatches.length > 0) match = typeMatches[0];
+            return match ? { id: match.id, title: match.title, year: match.year } : null;
+          }, title, year, type);
+
+          if (results) {
+            console.log(`[Flixtor Direct] Found from search page: ${results.title} (${results.year}) id=${results.id}`);
+            const cacheKey = `${type}_${tmdbId}`;
+            flixtorIdMap.set(cacheKey, results.id);
+            return await tryStreamWithId(results.id);
+          }
+        }
+      } catch (e) {
+        console.log(`[Flixtor Direct] ${tryUrl} failed: ${e.message}`);
+      }
+    }
+
+    // Navigate back to homepage for future use
+    await page.goto(`${FLIXTOR}/`, { waitUntil: 'domcontentloaded', timeout: 10000 }).catch(() => {});
+  } catch(e) {
+    console.error(`[Flixtor Direct] Error: ${e.message}`);
   }
+
+  console.log(`[Flixtor AJAX] No Flixtor ID found for TMDB ${tmdbId}`);
+  return null;
 }
 
 // Fetch a Flixtor URL using the stealth browser (bypasses Cloudflare)
